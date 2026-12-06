@@ -1882,4 +1882,51 @@ describe("EnvironmentRegistry routes", () => {
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );
+
+  it.effect("routes platform remove and setEnabled through optional platform hooks", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([RELAY_TARGET]);
+      const removedIds: Array<EnvironmentId> = [];
+      const toggled: Array<{ readonly environmentId: EnvironmentId; readonly enabled: boolean }> =
+        [];
+
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.start;
+        const cloudRegistration = new BearerConnectionRegistration({
+          target: BEARER_TARGET,
+          profile: BEARER_PROFILE,
+          credential: BEARER_CREDENTIAL,
+        });
+        yield* registry.reconcilePlatform(
+          [new PrimaryConnectionRegistration({ target: TARGET }), cloudRegistration],
+          {
+            onRemove: (environmentId) =>
+              Effect.sync(() => {
+                removedIds.push(environmentId);
+                return environmentId === BEARER_TARGET.environmentId;
+              }),
+            onSetEnabled: (environmentId, enabled) =>
+              Effect.sync(() => {
+                toggled.push({ environmentId, enabled });
+              }),
+          },
+        );
+
+        // Unhandled platform environment still rejects removal.
+        const error = yield* Effect.flip(registry.remove(TARGET.environmentId));
+        expect(error._tag).toBe("PlatformEnvironmentRemovalError");
+        expect(removedIds).toEqual([TARGET.environmentId]);
+
+        // Handled platform environment succeeds without throwing.
+        yield* registry.remove(BEARER_TARGET.environmentId);
+        expect(removedIds).toEqual([TARGET.environmentId, BEARER_TARGET.environmentId]);
+
+        // Platform setEnabled invokes the platform hook; non-platform setEnabled does not.
+        yield* registry.setEnabled(BEARER_TARGET.environmentId, false);
+        yield* registry.setEnabled(RELAY_TARGET.environmentId, false);
+        expect(toggled).toEqual([{ environmentId: BEARER_TARGET.environmentId, enabled: false }]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
 });

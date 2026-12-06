@@ -25,6 +25,7 @@ import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
+import { useFideCliFeeds } from "~/fide/fideCliFeeds";
 
 export function useAutoBalanceUpdateBanner(
   environments: readonly EnvironmentPresentation[],
@@ -40,11 +41,12 @@ export function useAutoBalanceUpdateBanner(
     const state = updateStates[index];
     return state ? [{ environment, state }] : [];
   });
+  const fideFeeds = useFideCliFeeds();
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string | ServerUpdateState>>(
     () => new Set(),
   );
   const machines = states.flatMap(({ environment, state }) => {
-    const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig, m);
+    const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig, m, fideFeeds);
     const dismissKey = mismatch
       ? buildVersionMismatchDismissalKey(environment.environmentId, mismatch)
       : null;

@@ -96,7 +96,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { RemoveT3ConnectEnvironmentDialog } from "../clerk/RemoveT3ConnectEnvironmentDialog";
+import { FideRemoveRelayEnvironmentDialog as RemoveT3ConnectEnvironmentDialog } from "~/fide/FideRemoveRelayEnvironmentDialog";
 import { authEnvironment } from "~/state/auth";
 import { environmentCatalog } from "~/connection/catalog";
 import {
@@ -153,10 +153,20 @@ import {
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
+import { fideCloudAuth } from "~/fide/FideCloudProvider";
+import { useFideCloudSandboxEnvironmentIds } from "~/fide/FideCloudConnectionScope";
+import {
+  FideSandboxAccessNote,
+  FideUnavailableAccessEnvironment,
+} from "~/fide/FideConnectControls";
+import { FideSandboxList } from "~/fide/FideSandboxList";
+import { FideSavedRelayRows } from "~/fide/FideSavedRelayRows";
+import { FideEnvironmentsWorkspaceScope } from "~/fide/FideWorkspaceSettingsPages";
 import {
   type ConnectDeviceRevokeRequest,
   RevokeConnectDeviceDialog,
 } from "./RevokeConnectDeviceDialog";
+import { useFideCliFeeds } from "~/fide/fideCliFeeds";
 
 // Sessions T3 Connect minted for a device signed in to the linked account.
 const CLOUD_CONNECT_SESSION_SUBJECT = "cloud-connect";
@@ -197,9 +207,20 @@ function AccessSettings() {
       typeof search.machine === "string" ? EnvironmentId.make(search.machine) : null,
   });
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState(linkedEnvironmentId);
+  const { isReady: catalogReady } = useEnvironments();
   const { candidates, environment: accessEnvironment } =
     useAccessEnvironment(selectedEnvironmentId);
   const accessEnvironmentId = accessEnvironment?.environmentId ?? null;
+  if (selectedEnvironmentId !== null && accessEnvironmentId !== selectedEnvironmentId) {
+    return (
+      <FideUnavailableAccessEnvironment
+        environmentId={selectedEnvironmentId}
+        catalogReady={catalogReady}
+        candidates={candidates}
+        onSelectEnvironment={setSelectedEnvironmentId}
+      />
+    );
+  }
   const picker =
     candidates.length > 1 && accessEnvironmentId !== null ? (
       <div className="flex min-w-0 items-center gap-1.5 px-3 text-sm text-muted-foreground sm:px-4">
@@ -294,8 +315,11 @@ function ConnectionsSettingsContent({
   const savedEnvironments = environments.filter(
     (environment) => environment.entry.target._tag !== "PrimaryConnectionTarget",
   );
+  const sandboxEnvironmentIds = useFideCloudSandboxEnvironmentIds();
   const listedEnvironments = savedEnvironments.filter(
-    (environment) => !isDesktopLocalConnectionTarget(environment.entry.target),
+    (environment) =>
+      !isDesktopLocalConnectionTarget(environment.entry.target) &&
+      !sandboxEnvironmentIds.includes(environment.environmentId),
   );
   const savedUpdateStates = useAtomValue(
     environmentUpdateStatesAtom(
@@ -306,9 +330,10 @@ function ConnectionsSettingsContent({
     environment,
     updateStatus: savedUpdateStates[index]!.status,
   }));
+  const fideFeeds = useFideCliFeeds();
   const savedServerUpdateTargets = savedServerUpdateStates.flatMap(
     ({ environment, updateStatus }): ServerUpdateTarget[] => {
-      const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig, m);
+      const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig, m, fideFeeds);
       const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
       const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
       if (
@@ -417,7 +442,11 @@ function ConnectionsSettingsContent({
     "remoteClients",
     m,
   );
-  const primaryVersionMismatch = resolveServerConfigVersionMismatch(primaryServerConfig, m);
+  const primaryVersionMismatch = resolveServerConfigVersionMismatch(
+    primaryServerConfig,
+    m,
+    fideFeeds,
+  );
   const primaryServerUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(primaryEnvironmentId),
   );
@@ -1330,6 +1359,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
               </div>
             ) : null}
+            <FideSandboxAccessNote environmentId={accessEnvironmentId} />
             {canManageLocalBackend ? (
               <SettingsRow
                 title={gt`Version`}
@@ -1805,6 +1835,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}
+      <FideEnvironmentsWorkspaceScope />
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt`Environments`}
@@ -1849,6 +1880,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         {environmentsView === "map" ? (
           <EnvironmentsMap
             footerId={searchableSetting("linked-environments").id}
+            excludeConnectEnvironmentIds={sandboxEnvironmentIds}
             onAddEnvironment={openAddEnvironment}
             renderSavedEnvironment={(environment) =>
               listedEnvironments.some(
@@ -1870,6 +1902,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 only={environmentId}
                 primaryEnvironmentId={primaryEnvironmentId}
                 savedEnvironments={savedEnvironments}
+                excludeEnvironmentIds={sandboxEnvironmentIds}
               />
             )}
           />
@@ -1885,12 +1918,18 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 onAddRoute={openAddRoute}
               />
             ))}
-            <CloudRemoteEnvironmentRows
-              primaryEnvironmentId={primaryEnvironmentId}
-              savedEnvironments={savedEnvironments}
-            />
+            {!fideCloudAuth || hasCloudPublicConfig() ? (
+              <CloudRemoteEnvironmentRows
+                primaryEnvironmentId={primaryEnvironmentId}
+                savedEnvironments={savedEnvironments}
+                excludeEnvironmentIds={sandboxEnvironmentIds}
+                empty={fideCloudAuth ? null : undefined}
+              />
+            ) : null}
           </>
         )}
+        <FideSavedRelayRows />
+        <FideSandboxList onAddRoute={openAddRoute} />
       </SettingsSection>
       {hasCloudPublicConfig() ? (
         <RemoveT3ConnectEnvironmentDialog

@@ -36,6 +36,7 @@ import {
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
 } from "../../versionSkew";
+import { useFideCliFeeds } from "~/fide/fideCliFeeds";
 
 export type EnvironmentUnavailableState = {
   readonly environmentId: EnvironmentId;
@@ -144,7 +145,8 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     handleDisconnectActiveEnvironment,
   );
   const autoBalanceUpdateBanner = useAutoBalanceUpdateBanner(autoUpdateEnvironments);
-  const versionMismatch = resolveServerConfigVersionMismatch(serverConfig, messages);
+  const fideFeeds = useFideCliFeeds();
+  const versionMismatch = resolveServerConfigVersionMismatch(serverConfig, messages, fideFeeds);
   const versionMismatchServerName =
     hasMultipleRegisteredEnvironments && activeThreadEnvironmentId !== null
       ? (activeEnvironment?.label ?? serverConfig?.environment.label ?? activeThreadEnvironmentId)

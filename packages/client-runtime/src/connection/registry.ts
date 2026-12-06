@@ -37,6 +37,7 @@ import type {
 } from "./model.ts";
 import { ConnectionBlockedError } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
+import type { PlatformConnectionHooks } from "../platform/source.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionDriver from "./driver.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -126,6 +127,7 @@ export class EnvironmentRegistry extends Context.Service<
     ) => Effect.Effect<void, ConnectionBlockedError>;
     readonly reconcilePlatform: (
       registrations: ReadonlyArray<PlatformConnectionRegistration>,
+      hooks?: PlatformConnectionHooks,
     ) => Effect.Effect<void>;
     readonly remove: (
       environmentId: EnvironmentId,
@@ -873,11 +875,14 @@ export const make = Effect.gen(function* () {
 
   const reconcileLock = yield* Semaphore.make(1);
   let appliedPlatformRegistrations: ReadonlyArray<PlatformConnectionRegistration> | undefined;
+  let platformHooks: PlatformConnectionHooks | undefined;
   // Untraced: platforms repeat unchanged registrations every few seconds, and a
   // span per poll would make idle clients export traces continuously.
   const reconcilePlatform = Effect.fnUntraced(function* (
     platformRegistrations: ReadonlyArray<PlatformConnectionRegistration>,
+    hooks?: PlatformConnectionHooks,
   ) {
+    platformHooks = hooks;
     if (Equal.equals(appliedPlatformRegistrations, platformRegistrations)) return;
     appliedPlatformRegistrations = undefined;
     if (yield* applyPlatformRegistrations(platformRegistrations)) {
@@ -890,6 +895,9 @@ export const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
   ) {
     if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+      if (platformHooks?.onRemove !== undefined && (yield* platformHooks.onRemove(environmentId))) {
+        return;
+      }
       return yield* new PlatformEnvironmentRemovalError({
         environmentId,
       });
@@ -1142,7 +1150,11 @@ export const make = Effect.gen(function* () {
         if (entry.enabled === enabled && !retryUnsupported) {
           return;
         }
-        if (!(yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+        if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+          if (platformHooks?.onSetEnabled !== undefined) {
+            yield* platformHooks.onSetEnabled(environmentId, enabled);
+          }
+        } else {
           yield* registrations.setEnabled(environmentId, enabled);
         }
         // A cached rejection can outlive a server update.

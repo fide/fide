@@ -19,6 +19,7 @@ import { Route as ApproveAgentRouteImport } from './routes/approve-agent'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
+import { Route as ConnectDeviceRouteImport } from './routes/connect_.device'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
@@ -26,6 +27,7 @@ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-reques
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
+import { Route as HostingBoatCallbackRouteImport } from './routes/hosting.boat.callback'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsWorkspaceRouteImport } from './routes/_chat.settings.workspace'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
@@ -111,6 +113,11 @@ const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
   path: '/projects/$projectKey',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConnectDeviceRoute = ConnectDeviceRouteImport.update({
+  id: '/connect_/device',
+  path: '/connect/device',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatWorkflowsRoute = ChatWorkflowsRouteImport.update({
   id: '/workflows',
   path: '/workflows',
@@ -147,6 +154,11 @@ const ThreadsEnvironmentIdThreadIdRoute =
     path: '/threads/$environmentId/$threadId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const HostingBoatCallbackRoute = HostingBoatCallbackRouteImport.update({
+  id: '/hosting/boat/callback',
+  path: '/hosting/boat/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatSettingsWorktreesRoute = ChatSettingsWorktreesRouteImport.update({
   id: '/worktrees',
   path: '/worktrees',
@@ -346,6 +358,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof ChatSettingsRouteWithChildren
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
+  '/connect/device': typeof ConnectDeviceRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -381,6 +394,7 @@ export interface FileRoutesByFullPath {
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/hosting/boat/callback': typeof HostingBoatCallbackRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -398,6 +412,7 @@ export interface FileRoutesByTo {
   '/settings': typeof ChatSettingsRouteWithChildren
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
+  '/connect/device': typeof ConnectDeviceRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -434,6 +449,7 @@ export interface FileRoutesByTo {
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/hosting/boat/callback': typeof HostingBoatCallbackRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -453,6 +469,7 @@ export interface FileRoutesById {
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
+  '/connect_/device': typeof ConnectDeviceRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -489,6 +506,7 @@ export interface FileRoutesById {
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/workspace': typeof ChatSettingsWorkspaceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/hosting/boat/callback': typeof HostingBoatCallbackRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -509,6 +527,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/usage'
     | '/workflows'
+    | '/connect/device'
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
@@ -544,6 +563,7 @@ export interface FileRouteTypes {
     | '/settings/voice'
     | '/settings/workspace'
     | '/settings/worktrees'
+    | '/hosting/boat/callback'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesByTo: FileRoutesByTo
@@ -561,6 +581,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/usage'
     | '/workflows'
+    | '/connect/device'
     | '/projects/$projectKey'
     | '/'
     | '/$environmentId/$threadId'
@@ -597,6 +618,7 @@ export interface FileRouteTypes {
     | '/settings/voice'
     | '/settings/workspace'
     | '/settings/worktrees'
+    | '/hosting/boat/callback'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   id:
@@ -615,6 +637,7 @@ export interface FileRouteTypes {
     | '/_chat/settings'
     | '/_chat/usage'
     | '/_chat/workflows'
+    | '/connect_/device'
     | '/projects/$projectKey'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
@@ -651,6 +674,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/voice'
     | '/_chat/settings/workspace'
     | '/_chat/settings/worktrees'
+    | '/hosting/boat/callback'
     | '/threads/$environmentId/$threadId'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesById: FileRoutesById
@@ -664,7 +688,9 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
+  ConnectDeviceRoute: typeof ConnectDeviceRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
+  HostingBoatCallbackRoute: typeof HostingBoatCallbackRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
 }
 
@@ -740,6 +766,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/connect_/device': {
+      id: '/connect_/device'
+      path: '/connect/device'
+      fullPath: '/connect/device'
+      preLoaderRoute: typeof ConnectDeviceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat/workflows': {
       id: '/_chat/workflows'
       path: '/workflows'
@@ -787,6 +820,13 @@ declare module '@tanstack/react-router' {
       path: '/threads/$environmentId/$threadId'
       fullPath: '/threads/$environmentId/$threadId'
       preLoaderRoute: typeof ThreadsEnvironmentIdThreadIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hosting/boat/callback': {
+      id: '/hosting/boat/callback'
+      path: '/hosting/boat/callback'
+      fullPath: '/hosting/boat/callback'
+      preLoaderRoute: typeof HostingBoatCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_chat/settings/worktrees': {
@@ -1149,7 +1189,9 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
+  ConnectDeviceRoute: ConnectDeviceRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
+  HostingBoatCallbackRoute: HostingBoatCallbackRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,
 }
 export const routeTree = rootRouteImport

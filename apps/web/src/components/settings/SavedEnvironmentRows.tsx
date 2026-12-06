@@ -8,7 +8,7 @@ import {
   RouteIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import {
   AuthRelayWriteScope,
   type EnvironmentId,
@@ -66,6 +66,13 @@ import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "..
 import { environmentCatalog } from "~/connection/catalog";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { readEnvironmentScope } from "~/state/session";
+import { FideRemoveEnvironmentMenuLabel } from "~/fide/FideRemoveEnvironmentMenuLabel";
+import {
+  FideAccessAudienceNote,
+  FideSavedRelayAccessBadge,
+  FideSharingAccessMenuItem,
+  useFideRelayUnlinkAction,
+} from "~/fide/FideConnectControls";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { APP_VERSION } from "~/branding";
 import { useManagedPolicy } from "~/state/managedPolicy";
@@ -79,6 +86,7 @@ import {
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
+import { useFideCliFeeds, useFideSavedServerUpdateState } from "~/fide/fideCliFeeds";
 
 type SavedBackendListRowProps = {
   environment: EnvironmentPresentation;
@@ -198,7 +206,12 @@ export function SavedBackendListRow({
     copyTraceIdToClipboard(traceId, { traceId });
   };
   const { copyToClipboard: copyMcpUrl } = useCopyMcpUrl();
-  const versionMismatch = resolveServerConfigVersionMismatch(environment.serverConfig, messages);
+  const fideFeeds = useFideCliFeeds();
+  const versionMismatch = resolveServerConfigVersionMismatch(
+    environment.serverConfig,
+    messages,
+    fideFeeds,
+  );
   const serverUpdateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
   const resumingServerUpdate =
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
@@ -214,6 +227,11 @@ export function SavedBackendListRow({
   if (discoveredDescriptor !== undefined && discoveredDescriptor !== lastDescriptor) {
     setLastDescriptor(discoveredDescriptor);
   }
+  const { outdatedTarget, updateCheckFailure } = useFideSavedServerUpdateState(
+    environment.serverConfig,
+    lastDescriptor,
+    APP_VERSION,
+  );
   const discoveredRelayHttpBaseUrl =
     relayDiscovery.environments.get(environmentId)?.environment.endpoint.httpBaseUrl;
   const [lastRelayHttpBaseUrl, setLastRelayHttpBaseUrl] = useState(discoveredRelayHttpBaseUrl);
@@ -224,6 +242,7 @@ export function SavedBackendListRow({
     setLastRelayHttpBaseUrl(discoveredRelayHttpBaseUrl);
   }
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
+  const fideUnlink = useFideRelayUnlinkAction(environmentId);
   const {
     diagnosis: currentDiagnosis,
     state: connectionState,
@@ -268,12 +287,17 @@ export function SavedBackendListRow({
     versionMismatch
       ? `\n${gt`Update available: ${{ serverVersion: versionMismatch.serverVersion }} → ${{ clientVersion: versionMismatch.clientVersion }}`}`
       : ""
-  }`;
+  }${updateCheckFailure === null ? "" : `\n${updateCheckFailure}`}`;
 
   return (
     <EnvironmentRow
       kind={machineKind}
       label={environment.label}
+      badge={
+        environment.relayManaged ? (
+          <FideSavedRelayAccessBadge environmentId={environmentId} />
+        ) : undefined
+      }
       dimmed={!enabled}
       subtitle={
         <span className="flex min-w-0 items-center gap-1">
@@ -399,6 +423,7 @@ export function SavedBackendListRow({
     >
       {unsupported &&
       environment.entry.serverUpdateRequired === true &&
+      outdatedTarget.status === "available" &&
       serverUpdateState.status !== "running" ? (
         <OutdatedServerUpdateAction
           environmentId={environmentId}
@@ -406,7 +431,7 @@ export function SavedBackendListRow({
             context: "names a T3 server inside sentences such as {serverLabel} updated",
           })`${{ label: environment.label }} server`}
           fromVersion={lastDescriptor?.serverVersion}
-          targetVersion={APP_VERSION}
+          targetVersion={outdatedTarget.version}
           label={serverUpdateState.status === "failed" ? gt`Retry update` : gt`Update`}
         />
       ) : null}
@@ -469,6 +494,9 @@ export function SavedBackendListRow({
             <RouteIcon />
             {routesOpen ? gt`Hide routes` : gt`Routes`}
           </MenuItem>
+          {environment.connection.phase === "connected" ? (
+            <FideSharingAccessMenuItem environmentId={environmentId} />
+          ) : null}
           {mcpUrl ? (
             <MenuItem onClick={() => copyMcpUrl(mcpUrl, { url: mcpUrl })}>
               <T>Copy MCP URL</T>
@@ -480,11 +508,17 @@ export function SavedBackendListRow({
             </MenuItem>
           ) : null}
           <MenuSeparator />
+          {fideUnlink.menuItem}
           <MenuItem variant="destructive" onClick={() => onRemove(environment)}>
-            {isRemoving ? gt`Removing…` : gt`Remove from this device…`}
+            <FideRemoveEnvironmentMenuLabel
+              environmentId={environmentId}
+              isRemoving={isRemoving}
+              upstreamLabel={isRemoving ? gt`Removing…` : gt`Remove from this device…`}
+            />
           </MenuItem>
         </MenuPopup>
       </Menu>
+      {fideUnlink.dialog}
       <RenameEnvironmentDialog
         open={renameOpen}
         onOpenChange={setRenameOpen}
@@ -822,6 +856,7 @@ function ConfiguredCloudLinkRow({
           {signedOut || connectDenial !== undefined ? null : (
             <T3ConnectTunnelUsage tunnelLimit={tunnelLimit} />
           )}
+          <FideAccessAudienceNote environmentId={environmentId} />
         </SettingsRow>
       ) : linkRevoked ? (
         <SettingsRow
@@ -960,10 +995,14 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
 export function CloudRemoteEnvironmentRows({
   primaryEnvironmentId,
   savedEnvironments,
+  excludeEnvironmentIds,
+  empty,
   only,
 }: {
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly savedEnvironments: ReadonlyArray<EnvironmentPresentation>;
+  readonly excludeEnvironmentIds?: ReadonlyArray<string> | undefined;
+  readonly empty?: ReactNode;
   readonly only?: EnvironmentId;
 }) {
   if (only !== undefined) {
@@ -972,6 +1011,7 @@ export function CloudRemoteEnvironmentRows({
         only={only}
         primaryEnvironmentId={primaryEnvironmentId}
         savedEnvironments={savedEnvironments}
+        excludeEnvironmentIds={excludeEnvironmentIds}
       />
     );
   }
@@ -979,9 +1019,14 @@ export function CloudRemoteEnvironmentRows({
     <CloudEnvironmentConnectRows
       primaryEnvironmentId={primaryEnvironmentId}
       savedEnvironments={savedEnvironments}
-      empty={<EmptyRemoteEnvironments />}
+      excludeEnvironmentIds={excludeEnvironmentIds}
+      empty={empty !== undefined ? empty : <EmptyRemoteEnvironments />}
     />
   ) : savedEnvironments.length === 0 ? (
-    <EmptyRemoteEnvironments cloudEnabled={false} />
+    empty !== undefined ? (
+      empty
+    ) : (
+      <EmptyRemoteEnvironments cloudEnabled={false} />
+    )
   ) : null;
 }

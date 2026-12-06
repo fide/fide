@@ -19,6 +19,8 @@ import {
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
+import { type FideCliFeeds, fideServerUpdateTarget } from "~/fide/fideCliUpdates";
+import { fideVersionComparison } from "~/fide/fideServerVersion";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
 
 export interface UpdateEverythingMachine {
@@ -96,8 +98,10 @@ export function resolveFleetTargetVersion(
  * release before it restarts, so no registry precheck runs here. */
 export function collectServerUpdateTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
-  targetVersion: string,
+  requestedTargetVersion: string,
   resolve: MessageResolver = m,
+  // Fide: Fide servers update to their release feed's version; see fideServerUpdateTarget.
+  fideFeeds?: FideCliFeeds,
 ): {
   readonly targets: ServerUpdateTarget[];
   readonly skipped: SkippedMachine[];
@@ -107,14 +111,25 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
+    const skip = (reason: string) =>
+      skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
+    const fideTarget = fideServerUpdateTarget(config, requestedTargetVersion, fideFeeds);
+    if (fideTarget.status !== "available") {
+      if (fideTarget.status === "failed") skip(fideTarget.reason);
+      continue;
+    }
+    const targetVersion = fideTarget.version;
     if (
       config !== null &&
-      resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
+      resolveVersionMismatch(
+        config.environment.serverVersion,
+        targetVersion,
+        resolve,
+        fideVersionComparison(config),
+      ) === null
     ) {
       continue;
     }
-    const skip = (reason: string) =>
-      skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
     const unavailable = unavailableReason(machine, resolve);
     if (config === null || unavailable !== null) {
       skip(unavailable ?? resolve(msg("not connected")));
@@ -545,7 +560,12 @@ export function resolveRestoredRetry(
   if (
     current.connected &&
     config !== null &&
-    resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
+    resolveVersionMismatch(
+      config.environment.serverVersion,
+      targetVersion,
+      m,
+      fideVersionComparison(config),
+    ) === null
   ) {
     return "current";
   }

@@ -99,7 +99,9 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
       yield* watchDiscoveredCompatibility().pipe(Effect.forkScoped);
       yield* registry.start;
       yield* platformSource.registrations.pipe(
-        Stream.runForEach(registry.reconcilePlatform),
+        Stream.runForEach((registrations) =>
+          registry.reconcilePlatform(registrations, platformSource.hooks),
+        ),
         Effect.forkScoped,
       );
     }).pipe(Effect.withSpan("clientRuntime.connection.application.start")),

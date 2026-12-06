@@ -39,6 +39,7 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import { FideVersionDescription } from "../../fide/FideBuildInfo";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
@@ -346,8 +347,9 @@ function AboutVersionSection() {
   const description =
     action === "download" || action === "install"
       ? gt`Update available.`
-      : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ??
-        gt`Current version of the application.`);
+      : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ?? (
+          <FideVersionDescription text={gt`Current version of the application.`} />
+        ));
 
   return (
     <>
@@ -2526,7 +2528,9 @@ export function AboutSettingsPanel() {
             <SettingsRow
               id={setting("app-version").id}
               title={<AboutVersionTitle />}
-              description={gt`Current version of the application.`}
+              description={
+                <FideVersionDescription text={gt`Current version of the application.`} />
+              }
             />
           </>
         )}

@@ -50,6 +50,7 @@ import {
   useUpdateEverythingRun,
 } from "./updateEverythingRun";
 import { type ReportLocalUpdateError, useUpdateEverything } from "./useUpdateEverything";
+import { refreshFideCliFeeds } from "~/fide/fideCliFeeds";
 
 type SidebarUpdatePopoverChangeDetails = Parameters<
   NonNullable<ComponentProps<typeof Popover>["onOpenChange"]>
@@ -380,6 +381,7 @@ function SidebarUpdateControl() {
         );
       });
     setProviderCheck("button");
+    refreshFideCliFeeds();
     const providersChecked = checkProviderUpdates().finally(() => setProviderCheck(null));
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
   };

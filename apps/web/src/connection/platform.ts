@@ -318,6 +318,8 @@ const authenticateDesktopSshEnvironment = Effect.fn(
       if (
         error._tag === "ConnectionBlockedError" ||
         descriptor.serverVersion === APP_VERSION ||
+        // Fide: a Fide server never runs APP_VERSION, so naming it as the fix would mislead.
+        descriptor.capabilities.fideServer === true ||
         !error.detail.includes("[ssh_http:500]")
       ) {
         return error;

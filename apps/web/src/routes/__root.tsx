@@ -174,8 +174,10 @@ function RootRouteBranch() {
   if (
     pathname === "/pair" ||
     pathname === "/connect" ||
+    pathname === "/connect/device" ||
     pathname === "/connect-agent" ||
-    pathname === "/approve-agent"
+    pathname === "/approve-agent" ||
+    pathname === "/login"
   ) {
     return <Outlet />;
   }

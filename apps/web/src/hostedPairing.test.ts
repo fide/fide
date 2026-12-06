@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   buildHostedPairingUrl,
+  configuredHostedAppUrl,
   hasHostedPairingRequest,
   readHostedPairingRequest,
 } from "./hostedPairing";
@@ -9,6 +10,12 @@ import {
 describe("hostedPairing", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("uses Fide's hosted app when no build override is provided", () => {
+    vi.stubEnv("VITE_HOSTED_APP_URL", "");
+
+    expect(configuredHostedAppUrl()).toBe("https://fide.work");
   });
 
   it("reads hosted pairing host and query token parameters", () => {

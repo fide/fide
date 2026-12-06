@@ -1,13 +1,13 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { connectCliAuthRoutesEnabled } from "../cloud/connectCliAuth";
-import { ConnectCliAuthorizeSurface } from "../components/cloud/ConnectCliAuthSurface";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { FideConnectCliSurface } from "../fide/FideConnectCli";
 
 export const Route = createFileRoute("/connect")({
   beforeLoad: () => {
-    if (!connectCliAuthRoutesEnabled()) {
+    if (!hasCloudPublicConfig()) {
       throw redirect({ to: "/", replace: true });
     }
   },
-  component: ConnectCliAuthorizeSurface,
+  component: FideConnectCliSurface,
 });

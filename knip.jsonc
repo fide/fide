@@ -119,6 +119,11 @@
         "test/fixtures/**/*.mjs",
         "src/fide/clerkShim.tsx",
       ],
+      // Upstream surfaces superseded by `src/fide/` but kept intact for clean merges.
+      "ignore": [
+        "src/components/cloud/ConnectCliAuthSurface.tsx",
+        "src/components/clerk/RemoveT3ConnectEnvironmentDialog.tsx",
+      ],
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.

@@ -217,7 +217,8 @@ function routeKindLabel(kind: ConnectionRouteKind, gt: GT): string {
     case "ssh":
       return "SSH";
     case "public":
-      return gt({ context: "kind of network route: a public internet address" })`Public`;
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- Fide route label; avoids implying unauthenticated public access
+      return "Direct HTTPS";
   }
 }
 
@@ -266,7 +267,7 @@ function useConnectMachines() {
   };
 }
 
-function useFleetGraph() {
+function useFleetGraph(excludeConnectEnvironmentIds?: ReadonlyArray<string>) {
   const gt = useGT();
   const m = useMessages();
   const { environments } = useEnvironments();
@@ -340,7 +341,11 @@ function useFleetGraph() {
     clientLabel: isElectron ? gt`This device` : gt`This browser`,
     environments: inputs,
     connectMachines: machines
-      .filter((machine) => machine.connectOnly)
+      .filter(
+        (machine) =>
+          machine.connectOnly &&
+          !(excludeConnectEnvironmentIds?.includes(machine.environmentId) ?? false),
+      )
       .map((machine) => ({
         environmentId: machine.environmentId,
         label: machine.label,
@@ -398,9 +403,12 @@ export function EnvironmentsMap(
   props: Pick<
     FleetDetailsProps,
     "renderSavedEnvironment" | "renderConnectMachine" | "onAddEnvironment"
-  > & { readonly footerId?: string },
+  > & {
+    readonly footerId?: string;
+    readonly excludeConnectEnvironmentIds?: ReadonlyArray<string>;
+  },
 ) {
-  const { graph, environments, connectProblem } = useFleetGraph();
+  const { graph, environments, connectProblem } = useFleetGraph(props.excludeConnectEnvironmentIds);
   const [expanded, setExpanded] = useState(NO_STACKS);
   const stacks = fleetStacks(graph, expanded);
   const key = fleetShapeKey(graph, stacks);

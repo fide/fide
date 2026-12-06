@@ -872,7 +872,7 @@ const REGULAR: FleetMetrics = {
 const COMPACT: FleetMetrics = {
   app: 124,
   wire: 28,
-  pill: 72,
+  pill: 82,
   pillGap: 14,
   card: 148,
   target: 146,

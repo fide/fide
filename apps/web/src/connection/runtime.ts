@@ -13,7 +13,7 @@ import { isGuestPage } from "../guestPage";
 
 import * as Runtime from "../lib/runtime";
 import * as BackgroundActivityReporter from "../lib/backgroundActivityReporter";
-import * as ConnectionPlatform from "./platform";
+import * as ConnectionPlatform from "../fide/connectionPlatform";
 
 const layerProvidedConnectionPlatform = ConnectionPlatform.layer.pipe(Layer.provide(Runtime.layer));
 

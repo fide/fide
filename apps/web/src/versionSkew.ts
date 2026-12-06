@@ -10,6 +10,8 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { APP_VERSION } from "./branding";
+import { type FideCliFeeds, resolveTargetServerVersion } from "./fide/fideCliUpdates";
+import { fideVersionComparison } from "./fide/fideServerVersion";
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 import { m, type MessageResolver } from "./i18n/messages";
 
@@ -50,6 +52,8 @@ export function resolveVersionMismatch(
   serverVersion: string | null | undefined,
   clientVersion: string = APP_VERSION,
   resolve: MessageResolver = m,
+  // Fide: see apps/web/src/fide/fideServerVersion.ts.
+  options: { readonly comparePrerelease?: boolean } = {},
 ): VersionMismatch | null {
   const normalizedClientVersion = normalizeVersion(clientVersion);
   const normalizedServerVersion = normalizeVersion(serverVersion);
@@ -60,8 +64,9 @@ export function resolveVersionMismatch(
   const clientCore = versionCore(normalizedClientVersion);
   const serverCore = versionCore(normalizedServerVersion);
   const compareNightlyBuilds =
-    parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
-    parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly";
+    options.comparePrerelease === true ||
+    (parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
+      parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly");
   const serverIsBehind =
     parseSemver(clientCore) && parseSemver(serverCore)
       ? compareSemverVersions(
@@ -84,9 +89,19 @@ export function resolveVersionMismatch(
 
 export function resolveServerConfigVersionMismatch(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
+  // Fide: a Fide server's target is its release feed's, never APP_VERSION; read with useFideCliFeeds.
+  fideFeeds: FideCliFeeds,
 ): VersionMismatch | null {
-  return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
+  if (!serverConfig) return null;
+  const target = resolveTargetServerVersion(serverConfig, APP_VERSION, fideFeeds);
+  if (target.status !== "available") return null;
+  return resolveVersionMismatch(
+    serverConfig.environment.serverVersion,
+    target.version,
+    resolve,
+    fideVersionComparison(serverConfig),
+  );
 }
 
 export function resolveServerSelfUpdateCapability(

@@ -46,6 +46,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { presentSavedCloudEnvironmentConnection } from "./cloudEnvironmentConnectionPresentation";
+import { FideDiscoveredRelayMenu, FideRelayAccessBadge } from "~/fide/FideConnectControls";
 
 const EMPTY_DISCOVERY_REFRESH_INTERVAL_MS = 5_000;
 
@@ -81,6 +82,7 @@ function RemoteEnvironmentRowsSkeleton() {
 export function CloudEnvironmentConnectRows({
   primaryEnvironmentId,
   savedEnvironments,
+  excludeEnvironmentIds,
   showSavedEnvironments = false,
   refreshWhileEmpty = false,
   empty = null,
@@ -92,6 +94,7 @@ export function CloudEnvironmentConnectRows({
   readonly only?: EnvironmentId;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly savedEnvironments: ReadonlyArray<SavedCloudEnvironmentConnection>;
+  readonly excludeEnvironmentIds?: ReadonlyArray<string> | undefined;
   readonly showSavedEnvironments?: boolean;
   readonly refreshWhileEmpty?: boolean;
   readonly empty?: ReactNode;
@@ -216,6 +219,7 @@ export function CloudEnvironmentConnectRows({
     (only === undefined || environmentId === only) &&
     environmentId !== primaryEnvironmentId &&
     !desktopLocalIds.has(environmentId) &&
+    !(excludeEnvironmentIds?.includes(environmentId) ?? false) &&
     (showSavedEnvironments || !savedById.has(environmentId)) &&
     !(selection && savedWithoutRelay.has(environmentId));
   const visibleEnvironments = [...discovered.values()].filter(({ environment }) =>
@@ -420,7 +424,10 @@ export function CloudEnvironmentConnectRows({
             className="size-4 shrink-0 text-muted-foreground"
           />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{environment.label}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-sm font-medium">{environment.label}</span>
+              <FideRelayAccessBadge accessMode={environment.accessMode} />
+            </span>
             {unsupportedDetail !== null ? (
               <span className="mt-0.5 block text-xs text-muted-foreground">
                 {unsupportedDetail}
@@ -487,6 +494,7 @@ export function CloudEnvironmentConnectRows({
                 className="size-4 shrink-0 text-muted-foreground"
               />
               <p className="truncate text-sm font-medium">{environment.label}</p>
+              <FideRelayAccessBadge accessMode={environment.accessMode} />
             </div>
             <p
               className={cn(
@@ -503,32 +511,35 @@ export function CloudEnvironmentConnectRows({
               {statusText}
             </p>
           </div>
-          {unsupported && !savedEnvironment ? (
-            <SharedTooltipTrigger
-              render={<span className="inline-flex" tabIndex={0} />}
-              label={unsupportedDetail ?? gt`Client not supported`}
-            >
-              <Button size="sm" disabled>
-                <T context="verb, adds an environment">Add</T>
+          <div className="flex shrink-0 items-center gap-1">
+            {unsupported && !savedEnvironment ? (
+              <SharedTooltipTrigger
+                render={<span className="inline-flex" tabIndex={0} />}
+                label={unsupportedDetail ?? gt`Client not supported`}
+              >
+                <Button size="sm" disabled>
+                  <T context="verb, adds an environment">Add</T>
+                </Button>
+              </SharedTooltipTrigger>
+            ) : savedConnection ? (
+              <Button size="sm" variant="outline" disabled>
+                {savedConnection.buttonLabel}
               </Button>
-            </SharedTooltipTrigger>
-          ) : savedConnection ? (
-            <Button size="sm" variant="outline" disabled>
-              {savedConnection.buttonLabel}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              disabled={connectingEnvironmentIds.size > 0}
-              onClick={() => void connectEnvironment(environment)}
-            >
-              {connectingEnvironmentIds.has(environment.environmentId)
-                ? gt`Adding…`
-                : savedWithoutRelay.has(environment.environmentId)
-                  ? gt`Add route`
-                  : gt({ context: "verb, adds an environment" })`Add`}
-            </Button>
-          )}
+            ) : (
+              <Button
+                size="sm"
+                disabled={connectingEnvironmentIds.size > 0}
+                onClick={() => void connectEnvironment(environment)}
+              >
+                {connectingEnvironmentIds.has(environment.environmentId)
+                  ? gt`Adding…`
+                  : savedWithoutRelay.has(environment.environmentId)
+                    ? gt`Add route`
+                    : gt({ context: "verb, adds an environment" })`Add`}
+              </Button>
+            )}
+            <FideDiscoveredRelayMenu environment={environment} />
+          </div>
         </div>
       </div>
     );
