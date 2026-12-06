@@ -1,37 +1,36 @@
 <svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="arrowStart" markerWidth="5" markerHeight="5" refX="1.2" refY="2.5" orient="auto" markerUnits="strokeWidth">
-      <path d="M4.5 0.6L1 2.5L4.5 4.4" fill="none" stroke="#DDF7FF" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M4.5 0.6L1 2.5L4.5 4.4" fill="none" stroke="#5EEAD4" stroke-width="0.8" stroke-linecap="round"/>
     </marker>
     <marker id="arrowEnd" markerWidth="5" markerHeight="5" refX="3.8" refY="2.5" orient="auto" markerUnits="strokeWidth">
-      <path d="M0.5 0.6L4 2.5L0.5 4.4" fill="none" stroke="#DDF7FF" stroke-width="0.8" stroke-linecap="round"/>
+      <path d="M0.5 0.6L4 2.5L0.5 4.4" fill="none" stroke="#5EEAD4" stroke-width="0.8" stroke-linecap="round"/>
     </marker>
   </defs>
 
-  <g stroke="#DDF7FF" stroke-linecap="round" stroke-linejoin="round">
-    <g opacity="0.9" stroke-width="0.44">
-      <path d="M15.5309 31V25.6M64.3309 31V25.6M68.1653 31V25.6M107.365 31V25.6"/>
-      <path d="M16.9 27.2H62.96" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
-      <path d="M69.54 27.2H105.99" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
-      <path d="M33.4509 97.3V103M46.4109 97.3V103M65.3653 97.3V103M109.925 97.3V103"/>
-      <path d="M34.82 101.1H45.04" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
-      <path d="M66.74 101.1H108.55" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
-      <path d="M10.2 37H6.1M10.2 47.6H6.1M10.2 93H6.1"/>
-      <path d="M7.9 38.4V46.2" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
-      <path d="M7.9 49V91.6" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+  <g stroke="#5EEAD4" stroke-linecap="round" stroke-linejoin="round">
+    <g opacity="0.82" stroke-width="0.44">
+      <path d="M25.5 22V16.6M43.7 22V16.6M54.9 22V16.6M102.5 22V16.6"/>
+      <path d="M26.9 18.2H42.3" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+      <path d="M56.3 18.2H101.1" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+      <path d="M25.5 106V111.5M102.5 106V111.5"/>
+      <path d="M26.9 109.5H101.1" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+      <path d="M22 25.5H14.8M22 43.7H14.8M22 102.5H14.8"/>
+      <path d="M16.5 26.9V42.3" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
+      <path d="M16.5 45.1V101.1" marker-start="url(#arrowStart)" marker-end="url(#arrowEnd)"/>
     </g>
 
-    <g opacity="0.58" stroke-width="0.34">
-      <path d="M12.5 35.1H66.8M39.9309 94.8V44.5M64.3309 34.2V49.9M68.1653 34.2V49.9" stroke-dasharray="1.6 1.6"/>
-      <path d="M65.3653 65.2H109.925M87.2 32.7V98.2" stroke-dasharray="1.2 2"/>
-      <circle cx="87.2" cy="65.2" r="20.8"/>
-      <circle cx="87.2" cy="65.2" r="1.1"/>
+    <g opacity="0.48" stroke-width="0.34">
+      <path d="M22 34.6H105M34.6 22V105" stroke-dasharray="1.6 1.6"/>
+      <path d="M43.7 64H105M64 22V105" stroke-dasharray="1.2 2"/>
+      <circle cx="64" cy="64" r="15.5"/>
+      <circle cx="64" cy="64" r="1.1"/>
     </g>
 
-    <g opacity="0.76" stroke-width="0.4">
-      <path d="M24 20V24M22 22H26M101 17V21M99 19H103M114 106V110M112 108H116"/>
-      <path d="M54 107L57 110M57 107L54 110M16 74L19 77M19 74L16 77"/>
-      <path d="M74 22H82M78 18V26" stroke-dasharray="0.7 1.1"/>
+    <g opacity="0.65" stroke-width="0.4">
+      <path d="M16 14V18M14 16H18M110 14V18M108 16H112M112 106V110M110 108H114"/>
+      <path d="M54 114L57 117M57 114L54 117M109 78L112 81M112 78L109 81"/>
+      <path d="M84 94H92M88 90V98" stroke-dasharray="0.7 1.1"/>
     </g>
   </g>
 </svg>

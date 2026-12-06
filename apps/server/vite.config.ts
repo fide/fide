@@ -9,6 +9,8 @@ import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-vers
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
 import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.ts";
+import { fideAgentTextPlugin } from "../../packages/shared/src/fide/agentTextBuild.ts";
+import { fideServerUiStatusPlugin } from "../../packages/shared/src/fide/uiTextBuild.ts";
 
 // NSIS install time tracks file count, not bytes.
 import { cliAssets } from "../../scripts/lib/cli-assets.ts";
@@ -99,6 +101,8 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
+        fideAgentTextPlugin(),
+        fideServerUiStatusPlugin(),
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",

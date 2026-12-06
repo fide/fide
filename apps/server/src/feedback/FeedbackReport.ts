@@ -1,5 +1,6 @@
 import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import { toUpstreamToolName } from "@t3tools/shared/fide/agentNames";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
@@ -216,17 +217,19 @@ export type FeedbackReport = typeof FeedbackReport.Type;
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `t3-code-direct` for T3 tools it keeps out of Code Mode.
-const T3_PREFIX = /^(?:mcp__t3[-_]?code(?:[-_]direct)?__|t3[-_]?code(?:[-_]direct)?[.:/])/iu;
+const T3_PREFIX =
+  /^(?:mcp__(?:t3[-_]?code|fide)(?:[-_]direct)?__|(?:t3[-_]?code|fide)(?:[-_]direct)?[.:/])/iu;
 
 /** The bare name of a registered T3 tool however a provider prefixed it, else undefined. */
 export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {
-  const tool = resolveT3McpToolId(name) ?? name.replace(T3_PREFIX, "");
+  const tool = toUpstreamToolName(resolveT3McpToolId(name) ?? name.replace(T3_PREFIX, ""));
   if (toolNames.includes(tool)) return tool;
-  // OpenCode 2 prefixes tools with `t3-code-<thread>_`, underscores and all: the longest name wins.
-  if (!/^t3-code-/iu.test(name)) return undefined;
-  return toolNames
+  // OpenCode 2 prefixes tools with `t3-code-<thread>_` or `fide-<thread>_`, underscores and all: the longest name wins.
+  if (!/^(?:t3-code|fide)-/iu.test(name)) return undefined;
+  const longest = toolNames
     .filter((candidate) => name.endsWith(`_${candidate}`))
     .toSorted((a, b) => b.length - a.length)[0];
+  return longest === undefined ? undefined : toUpstreamToolName(longest);
 };
 
 /**

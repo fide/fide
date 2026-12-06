@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Tests use Node's glob matcher to verify electron-builder exclusions.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -363,6 +364,53 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("ships the root MIT notice alongside the desktop app on every installer target", () =>
+    Effect.gen(function* () {
+      for (const [platform, target] of [
+        ["mac", "dmg"],
+        ["mac", "zip"],
+        ["linux", "AppImage"],
+        ["linux", "deb"],
+        ["win", "nsis"],
+      ] as const) {
+        const config = yield* createBuildConfig(
+          platform,
+          target,
+          "1.2.3",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.deepInclude(config.extraResources as unknown[], { from: "LICENSE", to: "LICENSE" });
+      }
+    }),
+  );
+
+  it.effect("packages the Linux launcher and AppStream metadata as fide-desktop", () =>
+    Effect.gen(function* () {
+      const linux = yield* createBuildConfig(
+        "linux",
+        "deb",
+        "0.0.33",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.nestedPropertyVal(linux, "linux.executableName", "fide-desktop");
+      const { fpm } = linux.deb as { readonly fpm: ReadonlyArray<string> };
+      assert.isTrue(fpm.some((entry) => entry.endsWith("=/usr/share/doc/fide-desktop/copyright")));
+      const metainfoDestination = "=/usr/share/metainfo/work.fide.desktop.metainfo.xml";
+      const metainfo = fpm.find((entry) => entry.endsWith(metainfoDestination));
+      if (metainfo === undefined) throw new Error("Missing packaged AppStream metadata");
+      const fs = yield* FileSystem.FileSystem;
+      const xml = yield* fs.readFileString(metainfo.slice(0, -metainfoDestination.length));
+      assert.include(xml, '<launchable type="desktop-id">fide-desktop.desktop</launchable>');
+      assert.include(xml, '<icon type="stock">fide-desktop</icon>');
+      assert.include(xml, "<binary>fide-desktop</binary>");
+    }),
+  );
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>
@@ -857,7 +905,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("packages the macOS preview's PR bundle as untrusted", () =>
+  // Fide deletes .github/workflows, so there is no workflow to read there.
+  it.effect.skipIf(
+    !NodeFS.existsSync(
+      new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
+    ),
+  )("packages the macOS preview's PR bundle as untrusted", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -895,7 +948,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
 
     assert.deepStrictEqual(configuration, {
-      appId: "com.t3tools.t3code",
+      appId: "work.fide.desktop",
       teamId: "ABC1234567",
       rpDomains: ["example.clerk.accounts.dev"],
       provisioningProfilePath: "/tmp/t3code.provisionprofile",
@@ -918,7 +971,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "clerk.example.com",
       "example.clerk.accounts.dev",
     ]);
-    assert.include(entitlements, "<string>ABC1234567.com.t3tools.t3code</string>");
+    assert.include(entitlements, "<string>ABC1234567.work.fide.desktop</string>");
     assert.include(entitlements, "<string>webcredentials:clerk.example.com</string>");
     assert.include(entitlements, "<string>webcredentials:example.clerk.accounts.dev</string>");
     assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");

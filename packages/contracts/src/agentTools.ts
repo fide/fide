@@ -30,6 +30,8 @@ const T3_MCP_SERVER_NAME = "t3-code";
 const RESERVED_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
   T3_MCP_SERVER_NAME,
   "t3-code-direct",
+  "fide",
+  "fide-direct",
 ]);
 
 export const McpServerName = TrimmedNonEmptyString.check(

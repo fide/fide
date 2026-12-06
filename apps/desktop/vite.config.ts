@@ -1,6 +1,7 @@
 import "vite-plus/test/config";
 import * as NodeOS from "node:os";
 
+import { fideUiTextPlugin } from "@t3tools/shared/fide/uiTextBuild";
 import { defaultInclude, defineConfig } from "vite-plus";
 import { Rolldown } from "vite-plus/pack";
 
@@ -94,6 +95,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      plugins: [fideUiTextPlugin()],
       define: publicConfigDefine,
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
@@ -111,6 +113,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      plugins: [fideUiTextPlugin()],
       define: publicConfigDefine,
       entry: [
         "src/backend/DesktopBackendRecoveryWorker.ts",
@@ -133,6 +136,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      plugins: [fideUiTextPlugin()],
       entry: ["src/boot.ts", "src/compileCache.ts", "src/serverCompileCache.ts"],
       clean: false,
       deps: {
@@ -145,6 +149,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      plugins: [fideUiTextPlugin()],
       define: publicConfigDefine,
       entry: ["src/preload.ts"],
       deps: {
@@ -158,8 +163,8 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      plugins: [fideUiTextPlugin(), pageWorldFunction()],
       entry: ["src/preview-pick-preload.ts"],
-      plugins: [pageWorldFunction()],
       deps: {
         alwaysBundle: (id) => id === "@t3tools/shared/keybindingMatching",
       },
@@ -170,6 +175,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      plugins: [fideUiTextPlugin()],
       entry: ["src/preview-pip-preload.ts"],
     },
     {
@@ -179,6 +185,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      plugins: [fideUiTextPlugin()],
       entry: ["src/mac-permission-preload.ts"],
     },
   ],

@@ -1,3 +1,4 @@
+import { MOBILE_APP_IDENTITY } from "../../apps/mobile/appIdentity.ts";
 import { expect } from "e2e";
 
 import { MOBILE } from "../e2e.config.ts";
@@ -16,9 +17,12 @@ test(
     const environment = await runPromise(
       environmentId(`http://${MOBILE.host}:${MOBILE.serverPort}`),
     );
-    await device.openLink(`t3code-dev://threads/${environment}/${threadId}/terminal`, {
-      app: "com.t3tools.t3code.dev",
-    });
+    await device.openLink(
+      `${MOBILE_APP_IDENTITY.development.scheme}://threads/${environment}/${threadId}/terminal`,
+      {
+        app: MOBILE_APP_IDENTITY.development.id,
+      },
+    );
     await device.alert("accept").catch(() => {});
 
     // The keyboard toolbar shows with the software keyboard; ctrl starts past its right edge.

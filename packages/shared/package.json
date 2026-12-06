@@ -511,6 +511,22 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
+    "./fide/agentNames": {
+      "types": "./src/fide/agentNames.ts",
+      "import": "./src/fide/agentNames.ts"
+    },
+    "./fide/agentText": {
+      "types": "./src/fide/agentText.ts",
+      "import": "./src/fide/agentText.ts"
+    },
+    "./fide/i18nFilter": {
+      "types": "./src/fide/i18nFilter.ts",
+      "import": "./src/fide/i18nFilter.ts"
+    },
+    "./fide/uiTextBuild": {
+      "types": "./src/fide/uiTextBuild.ts",
+      "import": "./src/fide/uiTextBuild.ts"
+    },
     "./t3McpToolPresentation": {
       "types": "./src/t3McpToolPresentation.ts",
       "import": "./src/t3McpToolPresentation.ts"

@@ -1,3 +1,4 @@
+import { MOBILE_APP_IDENTITY } from "../../apps/mobile/appIdentity.ts";
 import { expect } from "e2e";
 
 import { IOS, test } from "./t3-mobile.ts";
@@ -14,7 +15,9 @@ test(
     await screen.getByText("Terminal work", { exact: false }).first().waitFor({ timeout: 120_000 });
 
     const openSettings = async (page: string) => {
-      await device.openLink(`t3code-dev://settings/${page}`, { app: "com.t3tools.t3code.dev" });
+      await device.openLink(`${MOBILE_APP_IDENTITY.development.scheme}://settings/${page}`, {
+        app: MOBILE_APP_IDENTITY.development.id,
+      });
       await device.alert("accept").catch(() => {});
     };
     await openSettings("language");

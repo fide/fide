@@ -105,8 +105,7 @@ function NightlySkyArt({ compact = false }: { compact?: boolean }) {
   const idPrefix = useId().replaceAll(":", "");
   const skyId = `${idPrefix}-stage-night-sky`;
   const glowId = `${idPrefix}-stage-night-glow`;
-  const cloudId = `${idPrefix}-stage-night-cloud`;
-  const softId = `${idPrefix}-stage-night-soft`;
+  const orbitId = `${idPrefix}-stage-night-orbit`;
   const starsId = `${idPrefix}-stage-night-stars`;
   const glowsId = `${idPrefix}-stage-night-glows`;
 
@@ -149,18 +148,17 @@ function NightlySkyArt({ compact = false }: { compact?: boolean }) {
           />
           <stop offset="1" style={{ stopColor: "var(--stage-night-bottom)" }} stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={cloudId} x1="0" y1="60" x2="288" y2="96" gradientUnits="userSpaceOnUse">
-          <stop style={{ stopColor: "var(--stage-night-highlight)" }} stopOpacity="0.5" />
-          <stop
-            offset="0.52"
-            style={{ stopColor: "var(--stage-night-secondary)" }}
-            stopOpacity="0.62"
+        <pattern id={orbitId} width="320" height="96" patternUnits="userSpaceOnUse">
+          <g style={{ stroke: "var(--stage-night-highlight)" }} strokeOpacity="0.28">
+            <circle cx="216" cy="58" r="46" strokeDasharray="3.5 3.5" strokeWidth="0.7" />
+            <circle cx="216" cy="58" r="62" strokeOpacity="0.18" strokeWidth="0.5" />
+          </g>
+          <path
+            d="M236.5 14.5A6.5 6.5 0 1 0 243.8 21.8A5.2 5.2 0 1 1 236.5 14.5Z"
+            style={{ fill: "var(--stage-night-line)" }}
+            fillOpacity="0.78"
           />
-          <stop offset="1" style={{ stopColor: "var(--stage-night-tertiary)" }} stopOpacity="0.5" />
-        </linearGradient>
-        <filter id={softId} x="-24" y="-24" width="336" height="144" filterUnits="userSpaceOnUse">
-          <feGaussianBlur stdDeviation="4" />
-        </filter>
+        </pattern>
         <pattern id={starsId} width="288" height="96" patternUnits="userSpaceOnUse">
           <g style={{ fill: "var(--stage-night-line)" }}>
             {NIGHTLY_STARS.map((star) => (
@@ -195,20 +193,7 @@ function NightlySkyArt({ compact = false }: { compact?: boolean }) {
       <rect width="100%" height="96" fill={`url(#${skyId})`} />
       <rect width="100%" height="96" fill={`url(#${glowsId})`} />
       <rect width="100%" height="96" fill={`url(#${starsId})`} />
-
-      <g filter={`url(#${softId})`}>
-        <path
-          d="M-12 88C-12 74 0 63 14 63C18 50 30 41 44 41C58 41 70 49 74 62C79 57 86 54 94 54C110 54 123 66 124 82C132 83 138 88 141 96H-12V88Z"
-          fill={`url(#${cloudId})`}
-        />
-      </g>
-      <g filter={`url(#${softId})`}>
-        <path
-          d="M150 96C151 84 161 75 173 75C176 64 186 57 198 57C210 57 220 64 223 75C231 75 238 80 241 87C250 87 257 91 260 96H150Z"
-          fill={`url(#${cloudId})`}
-          fillOpacity="0.8"
-        />
-      </g>
+      <rect width="100%" height="96" fill={`url(#${orbitId})`} />
     </svg>
   );
 }

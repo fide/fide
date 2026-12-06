@@ -1,14 +1,14 @@
 # Brand icons
 
-The three Icon Composer projects are the source of truth for full application icons:
+Fide uses the Icon Composer projects under `assets/` with the Fide mark:
 
-- `dev/app-icon.icon`
-- `nightly/app-icon.icon`
-- `prod/app-icon.icon`
+- `dev/app-icon.icon` (graphite drafting grid with `Assets/text.svg`)
+- `nightly/app-icon.icon` (midnight lunar sky with `Assets/text.svg`)
+- `prod/app-icon.icon` (black background with `Assets/fide-f.svg`; `Assets/text.svg` carries the same mark for the Android exporter)
 
-Each project uses `text.svg` for the T3 mark and `background.svg` when the background is a vector layer. Additional layers use semantic names that describe their role and placement.
+Nightly hosted web and desktop releases use the nightly artwork, including the web client bundled with the nightly desktop app. Stable releases use the production artwork.
 
-Run `vp run icons:export` from the repository root to regenerate the tracked iOS, Linux, Windows, and web assets. The development web exports are also copied to `apps/web/public` for the browser favicon, web app manifest icons, and splash screen. Run `vp run icons:check` to verify that the generated assets and public copies match their sources without changing files.
+Run `vp run icons:export` from the repository root to regenerate the tracked iOS, Linux, Windows, and web assets. The production web exports are also copied to `apps/web/public` for the browser favicon, web app manifest icons, and splash screen. Run `vp run icons:check` to verify that the generated assets and public copies match their sources without changing files.
 
 Exporting requires Icon Composer 2 or newer on macOS. The script selects the newest compatible exporter from Xcode or a standalone Icon Composer installation and pins design generation 26. Set `ICON_COMPOSER_TOOL` to the full path of `Icon Composer.app/Contents/Executables/ictool` to override automatic discovery.
 

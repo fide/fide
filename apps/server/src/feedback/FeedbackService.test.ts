@@ -37,6 +37,7 @@ import {
   FEEDBACK_AWAITING_APPROVAL_NOTE,
   FeedbackInput,
   FeedbackStorageError,
+  resolveT3ToolName,
 } from "./FeedbackReport.ts";
 import { listFeedbackReports } from "./FeedbackList.ts";
 import * as Feedback from "./FeedbackService.ts";
@@ -107,6 +108,21 @@ const turnItems = [
   item(6, { type: "dynamic_tool", toolName: "t3-code-thread_1_t3_feedback", status: "running" }),
 ];
 
+it("resolves Fide-named tools to the upstream name that reports are stored under", () => {
+  const tools = ["fide_feedback", "t3_feedback", "fide_thread_read", "t3_thread_read"];
+  for (const name of [
+    "mcp__fide__fide_thread_read",
+    "mcp__fide-direct__fide_thread_read",
+    "fide.fide_thread_read",
+    "fide_thread_read",
+    "fide-thread_1_fide_thread_read",
+  ]) {
+    expect(resolveT3ToolName(name, tools), name).toBe("t3_thread_read");
+  }
+  expect(resolveT3ToolName("mcp__fide__fide_feedback", tools)).toBe("t3_feedback");
+  expect(resolveT3ToolName("fide-thread_1_fide_feedback", tools)).toBe("t3_feedback");
+  expect(resolveT3ToolName("mcp__fide__fide_unknown", tools)).toBeUndefined();
+});
 const harness = Effect.gen(function* () {
   const mode = yield* Ref.make<AgentFeedbackMode>("auto");
   // As in the service: updates and snapshots share one lock, and a read outside the lock can

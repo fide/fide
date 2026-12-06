@@ -1,3 +1,4 @@
+import { MOBILE_HOSTED_ORIGIN } from "../../../appIdentity";
 import * as Dialog from "../../components/ui/Dialog";
 import { buildNewThreadLink, type LinkedPrompt } from "@t3tools/shared/promptLinks";
 import { msg } from "gt-react-native";
@@ -46,7 +47,11 @@ export async function applyLinkedPromptToThreadDraft(
 }
 
 export async function copyPromptLink(prompt: string): Promise<void> {
-  if (!(await tryCopyTextWithHaptic(buildNewThreadLink({ prompt }), { target: "prompt link" }))) {
+  if (
+    !(await tryCopyTextWithHaptic(buildNewThreadLink({ prompt, origin: MOBILE_HOSTED_ORIGIN }), {
+      target: "prompt link",
+    }))
+  ) {
     Dialog.alert(m(msg("Could not copy")), m(msg("Try again.")));
   }
 }

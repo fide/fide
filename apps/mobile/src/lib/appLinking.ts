@@ -1,4 +1,7 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
+import { MOBILE_APP_IDENTITY } from "../../appIdentity";
+
+const mobileSchemes = Object.values(MOBILE_APP_IDENTITY).map(({ scheme }) => scheme);
 
 /**
  * The Expo dev client launches the app via
@@ -12,7 +15,7 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
   return (
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
-    !/^t3code(-dev|-preview)?:\/*$/.test(url) &&
+    !mobileSchemes.some((scheme) => route.replace(/\/+$/, "") === `${scheme}:`) &&
     (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))
   );
 }

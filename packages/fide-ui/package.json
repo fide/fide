@@ -1,0 +1,48 @@
+{
+  "name": "@fide-work/ui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared Fide UI primitives on Base UI and Tailwind.",
+  "license": "MIT",
+  "author": "Fide Holdings, Inc.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./site-header-spec": {
+      "types": "./src/site-header-spec.ts",
+      "import": "./src/site-header-spec.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#ui/*": "./src/*"
+  },
+  "scripts": {
+    "test": "vp test run --config ../../vite.config.ts --dir .",
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2"
+  },
+  "peerDependencies": {
+    "@base-ui/react": "^1.9.0",
+    "lucide-react": ">=0.564.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "lucide-react": "^0.564.0",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

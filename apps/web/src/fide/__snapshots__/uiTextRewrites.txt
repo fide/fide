@@ -1,0 +1,2097 @@
+apps/web/src/cloud/cloudLinkState.ts
+  - "Could not read T3 Connect link state."
+  + "Could not read Fide Connect link state."
+apps/web/src/cloud/linkEnvironment.ts
+  - "T3 Code cannot install the relay client automatically on "
+  + "Fide cannot install the relay client automatically on "
+apps/web/src/cloud/linkEnvironment.ts
+  - "T3 Code cannot install the relay client automatically on "
+  + "Fide cannot install the relay client automatically on "
+apps/web/src/cloud/linkEnvironment.ts
+  - "Could not check T3 Connect."
+  + "Could not check Fide Connect."
+apps/web/src/cloud/linkEnvironment.ts
+  - "Could not check T3 Connect: "
+  + "Could not check Fide Connect: "
+apps/web/src/cloud/linkEnvironment.ts
+  - "Disconnected locally, but T3 Connect did not confirm it removed this environment"
+  + "Disconnected locally, but Fide Connect did not confirm it removed this environment"
+apps/web/src/cloud/relayFailureReason.ts
+  - "T3 Connect timed out. Try again."
+  + "Fide Connect timed out. Try again."
+apps/web/src/cloud/relayFailureReason.ts
+  - "Could not reach T3 Connect. Check your network."
+  + "Could not reach Fide Connect. Check your network."
+apps/web/src/cloud/relayFailureReason.ts
+  - "T3 Connect is unavailable. Try again."
+  + "Fide Connect is unavailable. Try again."
+apps/web/src/cloud/relayFailureReason.ts
+  - "T3 Connect timed out. Try again."
+  + "Fide Connect timed out. Try again."
+apps/web/src/cloud/relayFailureReason.ts
+  - "T3 Connect is unavailable. Try again."
+  + "Fide Connect is unavailable. Try again."
+apps/web/src/cloud/useCloudLinkController.ts
+  - "Could not update T3 Connect access."
+  + "Could not update Fide Connect access."
+apps/web/src/cloud/useCloudLinkController.ts
+  - "[t3-connect] Could not update T3 Connect"
+  + "[t3-connect] Could not update Fide Connect"
+apps/web/src/cloud/useCloudLinkController.ts
+  - "Could not update T3 Connect"
+  + "Could not update Fide Connect"
+apps/web/src/cloud/useCloudLinkController.ts
+  - "This connection needs permission to view and manage T3 Connect settings."
+  + "This connection needs permission to view and manage Fide Connect settings."
+apps/web/src/cloud/useCloudLinkController.ts
+  - "Wait until the current T3 Connect settings can be read."
+  + "Wait until the current Fide Connect settings can be read."
+apps/web/src/cloud/useCloudLinkController.ts
+  - "Disconnected here, but T3 Connect still lists it. Remove it in Account."
+  + "Disconnected here, but Fide Connect still lists it. Remove it in Account."
+apps/web/src/cloud/useCloudLinkController.ts
+  - "Sign in to T3 Connect before enabling this."
+  + "Sign in to Fide Connect before enabling this."
+apps/web/src/cloud/useCloudLinkController.ts
+  - "This connection needs the relay configuration permission to configure T3 Connect."
+  + "This connection needs the relay configuration permission to configure Fide Connect."
+apps/web/src/components/ChatView.tsx
+  - "Update this environment's T3 Code server to use side chats."
+  + "Update this environment's Fide server to use side chats."
+apps/web/src/components/CommandPalette.tsx
+  - "An agent investigates a T3 Code problem and helps file an issue"
+  + "An agent investigates a Fide problem and helps file an issue"
+apps/web/src/components/CommandPalette.tsx
+  - "Use T3 Code in another app (MCP)"
+  + "Use Fide in another app (MCP)"
+apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/EnvironmentContextChip.tsx
+  - "T3 Code environment"
+  + "Fide environment"
+apps/web/src/components/GitHubStarPrompt.tsx
+  - "It really helps T3 Code grow."
+  + "It really helps Fide grow."
+apps/web/src/components/GitHubStarPrompt.tsx
+  - "Enjoying T3 Code?"
+  + "Enjoying Fide?"
+apps/web/src/components/HostedEmptyState.tsx
+  - "t3 connect"
+  + "fide connect"
+apps/web/src/components/HostedEmptyState.tsx
+  - "t3 pair"
+  + "fide pair"
+apps/web/src/components/RightPanelTabs.tsx
+  - "Browser previews are only available in the T3 Code desktop app."
+  + "Browser previews are only available in the Fide desktop app."
+apps/web/src/components/ServerUpdateAction.tsx
+  - "Update the T3 Code desktop apps on "
+  + "Update the Fide desktop apps on "
+apps/web/src/components/ServerUpdateAction.tsx
+  - ", then restart t3 with your usual options."
+  + ", then restart fide with your usual options."
+apps/web/src/components/ServerUpdateAction.tsx
+  - "Stop t3 on "
+  + "Stop fide on "
+apps/web/src/components/ServerUpdateAction.tsx
+  - "\\` using the same subcommand and options. This does not update an installed t3 command."
+  + "\\` using the same subcommand and options. This does not update an installed fide command."
+apps/web/src/components/ServerUpdateAction.tsx
+  - "Update the T3 Code desktop app that runs the "
+  + "Update the Fide desktop app that runs the "
+apps/web/src/components/auth/ApproveAgentSurface.tsx
+  - "T3 Connect sign-in did not load. Check your connection, then try again."
+  + "Fide Connect sign-in did not load. Check your connection, then try again."
+apps/web/src/components/auth/ApproveAgentSurface.tsx
+  - "Connecting to T3 Connect"
+  + "Connecting to Fide Connect"
+apps/web/src/components/auth/ApproveAgentSurface.tsx
+  - "Sign in to T3 Connect with the account this environment is linked to."
+  + "Sign in to Fide Connect with the account this environment is linked to."
+apps/web/src/components/auth/ConnectAgentSurface.tsx
+  - "\n                Get one from Use T3 Code in another app (MCP), Settings → Sharing & access, or"
+  + "\n                Get one from Use Fide in another app (MCP), Settings → Sharing & access, or"
+apps/web/src/components/auth/ConnectAgentSurface.tsx
+  - "t3 auth pairing create"
+  + "fide auth pairing create"
+apps/web/src/components/chat/FeedbackRequestCard.tsx
+  - "Feedback for the T3 team"
+  + "Feedback for the Fide team"
+apps/web/src/components/chat/FeedbackRequestCard.tsx
+  - "Send this report to the T3 team?"
+  + "Send this report to the Fide team?"
+apps/web/src/components/chat/McpAppFrame.tsx
+  - "T3 could not ask for approval here."
+  + "Fide could not ask for approval here."
+apps/web/src/components/chat/McpSignInCard.tsx
+  - " needs a sign-in in T3 Code"
+  + " needs a sign-in in Fide"
+apps/web/src/components/chat/QueuedRunsControl.tsx
+  - "Sent by T3 Code"
+  + "Sent by Fide"
+apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+  - "Update this environment's T3 Code server to browse pull requests."
+  + "Update this environment's Fide server to browse pull requests."
+apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+  - "Update this environment's T3 Code server to browse issues."
+  + "Update this environment's Fide server to browse issues."
+apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
+  - "Where T3 Code keeps its data and worktrees"
+  + "Where Fide keeps its data and worktrees"
+apps/web/src/components/chat/TimelineAssistantRows.tsx
+  - "T3 Code"
+  + "Fide"
+apps/web/src/components/chat/TimelineAssistantRows.tsx
+  - "T3 Code"
+  + "Fide"
+apps/web/src/components/chat/TimelineUserMessageRow.tsx
+  - "Sent by T3 Code"
+  + "Sent by Fide"
+apps/web/src/components/chat/TriageDraftHero.tsx
+  - "\n                The agent reads T3 Code's logs and source here, and asks before it applies a fix or\n                posts anything.\n              "
+  + "\n                The agent reads Fide's logs and source here, and asks before it applies a fix or\n                posts anything.\n              "
+apps/web/src/components/chat/turnDetailAnnouncement.ts
+  - "T3 Code"
+  + "Fide"
+apps/web/src/components/chat/useSystemComposerBanners.tsx
+  - "noun, the T3 Code server"
+  + "noun, the Fide server"
+apps/web/src/components/clerk/MobileClientsUserProfilePage.logic.ts
+  - " · T3 Code "
+  + " · Fide "
+apps/web/src/components/clerk/MobileClientsUserProfilePage.tsx
+  - "\n            Install T3 Code on your phone and sign in to T3 Connect to get push notifications and\n            Live Activities.\n          "
+  + "\n            Install Fide on your phone and sign in to Fide Connect to get push notifications and\n            Live Activities.\n          "
+apps/web/src/components/clerk/RemoveT3ConnectEnvironmentDialog.tsx
+  - "T3 Connect settings"
+  + "Fide Connect settings"
+apps/web/src/components/clerk/RemoveT3ConnectEnvironmentDialog.tsx
+  - "T3 Connect settings"
+  + "Fide Connect settings"
+apps/web/src/components/clerk/RemoveT3ConnectEnvironmentDialog.tsx
+  - "\n                  It stays on your T3 Connect account and keeps its host space. Deregister it in"
+  + "\n                  It stays on your Fide Connect account and keeps its host space. Deregister it in"
+apps/web/src/components/clerk/RemoveT3ConnectEnvironmentDialog.tsx
+  - "It's no longer on your T3 Connect account."
+  + "It's no longer on your Fide Connect account."
+apps/web/src/components/clerk/RemoveT3ConnectEnvironmentDialog.tsx
+  - "\n                  This doesn't change your T3 Connect account. To deregister it there, use"
+  + "\n                  This doesn't change your Fide Connect account. To deregister it there, use"
+apps/web/src/components/clerk/T3ConnectAccountPages.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/clerk/T3ConnectSidebarSignIn.tsx
+  - "Retry T3 Connect"
+  + "Retry Fide Connect"
+apps/web/src/components/clerk/T3ConnectSidebarSignIn.tsx
+  - "Sign in to T3 Connect"
+  + "Sign in to Fide Connect"
+apps/web/src/components/clerk/T3ConnectUserProfilePage.tsx
+  - "\n                  T3 Connect access will be revoked, any managed tunnel will be removed, and a host\n                  space will become available. Local connections on your devices are not changed.\n                "
+  + "\n                  Fide Connect access will be revoked, any managed tunnel will be removed, and a host\n                  space will become available. Local connections on your devices are not changed.\n                "
+apps/web/src/components/clerk/T3ConnectUserProfilePage.tsx
+  - "T3 Connect access was revoked and a host space is now available."
+  + "Fide Connect access was revoked and a host space is now available."
+apps/web/src/components/clerk/T3ConnectUserProfilePage.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/clerk/T3ConnectUserProfilePage.tsx
+  - "Could not load T3 Connect environments"
+  + "Could not load Fide Connect environments"
+apps/web/src/components/clerk/T3ConnectUserProfilePage.tsx
+  - "No T3 Connect environments"
+  + "No Fide Connect environments"
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "T3 Connect route added"
+  + "Fide Connect route added"
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - " falls back to T3 Connect when its other routes are unreachable."
+  + " falls back to Fide Connect when its other routes are unreachable."
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - " through T3 Connect."
+  + " through Fide Connect."
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "Could not connect the T3 Connect environment."
+  + "Could not connect the Fide Connect environment."
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "Could not load T3 Connect environments"
+  + "Could not load Fide Connect environments"
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "Saved without T3 Connect"
+  + "Saved without Fide Connect"
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "T3 Connect · "
+  + "Fide Connect · "
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "T3 Connect · "
+  + "Fide Connect · "
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "T3 Connect · "
+  + "Fide Connect · "
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "T3 Connect · "
+  + "Fide Connect · "
+apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx
+  - "T3 Connect · "
+  + "Fide Connect · "
+apps/web/src/components/cloud/ConnectCliAuthSurface.tsx
+  - "The link is missing its authorization request. Re-run `t3 connect` in your terminal and open the freshly printed URL."
+  + "The link is missing its authorization request. Re-run `fide connect` in your terminal and open the freshly printed URL."
+apps/web/src/components/cloud/ConnectCliAuthSurface.tsx
+  - "Redirecting to authorize T3 Connect for your CLI…"
+  + "Redirecting to authorize Fide Connect for your CLI…"
+apps/web/src/components/cloud/ConnectCliAuthSurface.tsx
+  - "Sign in to continue authorizing T3 Connect for your CLI."
+  + "Sign in to continue authorizing Fide Connect for your CLI."
+apps/web/src/components/cloud/ConnectOnboardingDialog.tsx
+  - "T3 Connect enabled"
+  + "Fide Connect enabled"
+apps/web/src/components/cloud/ConnectOnboardingDialog.tsx
+  - "This environment is available to your other devices through T3 Connect."
+  + "This environment is available to your other devices through Fide Connect."
+apps/web/src/components/cloud/ConnectOnboardingDialog.tsx
+  - "Set up T3 Connect"
+  + "Set up Fide Connect"
+apps/web/src/components/cloud/ConnectOnboardingDialog.tsx
+  - "Make this environment available to your other devices through T3 Connect."
+  + "Make this environment available to your other devices through Fide Connect."
+apps/web/src/components/cloud/ConnectOnboardingDialog.tsx
+  - "Devices that sign in to your T3 Connect account wait until someone already connected here approves them."
+  + "Devices that sign in to your Fide Connect account wait until someone already connected here approves them."
+apps/web/src/components/cloud/RelayClientInstallDialog.tsx
+  - "T3 Code is preparing this environment for secure access through T3 Connect."
+  + "Fide is preparing this environment for secure access through Fide Connect."
+apps/web/src/components/cloud/RelayClientInstallDialog.tsx
+  - "T3 Code needs the relay client to make this environment available through T3 Connect."
+  + "Fide needs the relay client to make this environment available through Fide Connect."
+apps/web/src/components/cloud/RelayClientInstallDialog.tsx
+  - "Keep T3 Code open while the relay client is installed."
+  + "Keep Fide open while the relay client is installed."
+apps/web/src/components/cloud/RelayClientInstallDialog.tsx
+  - "\n                  T3 Code will download and install version"
+  + "\n                  Fide will download and install version"
+apps/web/src/components/cloud/TunnelUsage.tsx
+  - "T3 Connect tunnels in use"
+  + "Fide Connect tunnels in use"
+apps/web/src/components/desktop/SshPasswordPromptDialog.tsx
+  - "\n              . T3 Code passes your response to the local SSH process and keeps it in memory to\n              reuse for this host. T3 Code does not write it to disk.\n            "
+  + "\n              . Fide passes your response to the local SSH process and keeps it in memory to\n              reuse for this host. Fide does not write it to disk.\n            "
+apps/web/src/components/desktopUpdate.logic.ts
+  - "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build."
+  + "This Mac has Apple Silicon, but Fide is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build."
+apps/web/src/components/desktopUpdate.logic.ts
+  - "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build."
+  + "This Mac has Apple Silicon, but Fide is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build."
+apps/web/src/components/desktopUpdate.logic.ts
+  - "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build."
+  + "This Mac has Apple Silicon, but Fide is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build."
+apps/web/src/components/desktopUpdate.logic.ts
+  - " and restart T3 Code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing."
+  + " and restart Fide?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing."
+apps/web/src/components/desktopUpdate.logic.ts
+  - "Install update and restart T3 Code?\\n\\nAny running tasks will be interrupted. Make sure you're ready before continuing."
+  + "Install update and restart Fide?\\n\\nAny running tasks will be interrupted. Make sure you're ready before continuing."
+apps/web/src/components/issue/IssuesPage.tsx
+  - "Update this environment's T3 Code server to browse issues."
+  + "Update this environment's Fide server to browse issues."
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Use T3 Code in another app (MCP)"
+  + "Use Fide in another app (MCP)"
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "T3 Code"
+  + "Fide"
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "T3 Connect is not available in this build."
+  + "Fide Connect is not available in this build."
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "'s T3 Connect is offline"
+  + "'s Fide Connect is offline"
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Can't check T3 Connect on "
+  + "Can't check Fide Connect on "
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Checking T3 Connect…"
+  + "Checking Fide Connect…"
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Sign in to T3 Connect"
+  + "Sign in to Fide Connect"
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "T3 Connect gives "
+  + "Fide Connect gives "
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Sign in to T3 Connect"
+  + "Sign in to Fide Connect"
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Update T3 Code on "
+  + "Update Fide on "
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Turn on T3 Connect for "
+  + "Turn on Fide Connect for "
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Your T3 Connect account is out of tunnels."
+  + "Your Fide Connect account is out of tunnels."
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "t3 connect link"
+  + "fide connect link"
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "\n                  Restart T3 Code on "
+  + "\n                  Restart Fide on "
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "When the app opens the sign-in page, choose what it may do and approve with your T3 Connect account."
+  + "When the app opens the sign-in page, choose what it may do and approve with your Fide Connect account."
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - " opens the sign-in page, choose what it may do and approve with your T3 Connect account."
+  + " opens the sign-in page, choose what it may do and approve with your Fide Connect account."
+apps/web/src/components/mcp/mcpGate.ts
+  - "Could not reach T3 Connect."
+  + "Could not reach Fide Connect."
+apps/web/src/components/onboarding/FirstRunGate.tsx
+  - "T3 Code could not confirm this workspace."
+  + "Fide could not confirm this workspace."
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Welcome to T3 Code"
+  + "Welcome to Fide"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "\n          T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the"
+  + "\n          Fide collects pseudonymous product usage data to improve the app. To opt out, see the"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "\n              T3 Code can read your "
+  + "\n              Fide can read your "
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Use T3 Code on your phone"
+  + "Use Fide on your phone"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "T3 Code app for iPhone and Android"
+  + "Fide app for iPhone and Android"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Checking T3 Connect…"
+  + "Checking Fide Connect…"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Could not check T3 Connect."
+  + "Could not check Fide Connect."
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Check T3 Connect"
+  + "Check Fide Connect"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "T3 Connect is on for this computer. Sign in to the app with the same account."
+  + "Fide Connect is on for this computer. Sign in to the app with the same account."
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "T3 Connect is on, but the app cannot reach this computer."
+  + "Fide Connect is on, but the app cannot reach this computer."
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Check T3 Connect"
+  + "Check Fide Connect"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Set up T3 Connect"
+  + "Set up Fide Connect"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Sign in to T3 Connect here, then in the app with the same account."
+  + "Sign in to Fide Connect here, then in the app with the same account."
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "Sign in to T3 Connect"
+  + "Sign in to Fide Connect"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "t3"
+  + "fide"
+apps/web/src/components/onboarding/WelcomePage.tsx
+  - "t3"
+  + "fide"
+apps/web/src/components/preview/PreviewPanel.tsx
+  - "Preview is only available in the T3 Code desktop app."
+  + "Preview is only available in the Fide desktop app."
+apps/web/src/components/preview/PreviewView.tsx
+  - "This tab is open in the T3 Code desktop app."
+  + "This tab is open in the Fide desktop app."
+apps/web/src/components/promptLinks/HostedPromptLinkLanding.tsx
+  - "It opens in T3 Code if you're connected to the machine it runs on."
+  + "It opens in Fide if you're connected to the machine it runs on."
+apps/web/src/components/promptLinks/HostedPromptLinkLanding.tsx
+  - "T3 Code removed "
+  + "Fide removed "
+apps/web/src/components/promptLinks/HostedPromptLinkLanding.tsx
+  - "T3 Code removed "
+  + "Fide removed "
+apps/web/src/components/promptLinks/HostedPromptLinkLanding.tsx
+  - "Get T3 Code"
+  + "Get Fide"
+apps/web/src/components/promptLinks/NewThreadLinkView.tsx
+  - "T3 Code could not open a new thread."
+  + "Fide could not open a new thread."
+apps/web/src/components/promptLinks/NewThreadLinkView.tsx
+  - "This machine cannot clone from a link. Update T3 Code on it, or clone the repository from the command palette."
+  + "This machine cannot clone from a link. Update Fide on it, or clone the repository from the command palette."
+apps/web/src/components/promptLinks/linkedPrompt.ts
+  - "T3 Code removed "
+  + "Fide removed "
+apps/web/src/components/promptLinks/linkedPrompt.ts
+  - "T3 Code removed "
+  + "Fide removed "
+apps/web/src/components/pullRequest/PullRequestsPage.tsx
+  - "Update your T3 Code servers to browse pull requests."
+  + "Update your Fide servers to browse pull requests."
+apps/web/src/components/settings/AcpSessionManagementSection.tsx
+  - "Resume agent-owned conversations as T3 threads."
+  + "Resume agent-owned conversations as Fide threads."
+apps/web/src/components/settings/AddEnvironmentDialog.tsx
+  - " falls back to T3 Connect when its other routes are unreachable."
+  + " falls back to Fide Connect when its other routes are unreachable."
+apps/web/src/components/settings/AddEnvironmentDialog.tsx
+  - "This machine is on your T3 Connect account. Use it as a fallback route."
+  + "This machine is on your Fide Connect account. Use it as a fallback route."
+apps/web/src/components/settings/AddEnvironmentDialog.tsx
+  - "Add T3 Connect"
+  + "Add Fide Connect"
+apps/web/src/components/settings/AddEnvironmentDialog.tsx
+  - ", in its Settings → Sharing & access or with \\`t3 auth pairing create\\`, and enter it here."
+  + ", in its Settings → Sharing & access or with \\`fide auth pairing create\\`, and enter it here."
+apps/web/src/components/settings/BrowserImportWizard.tsx
+  - "\n            Let T3 Code read "
+  + "\n            Let Fide read "
+apps/web/src/components/settings/BrowserImportWizard.tsx
+  - ", T3 Code needs Full Disk Access. Turn it\n            on in System Settings, then come back to finish the import. You can revoke it again once\n            the import is done.\n          "
+  + ", Fide needs Full Disk Access. Turn it\n            on in System Settings, then come back to finish the import. You can revoke it again once\n            the import is done.\n          "
+apps/web/src/components/settings/BrowserImportWizard.tsx
+  - "Access is still required. Quit and reopen T3 Code if you just allowed it, then retry the import."
+  + "Access is still required. Quit and reopen Fide if you just allowed it, then retry the import."
+apps/web/src/components/settings/BrowserImportWizard.tsx
+  - "If access doesn't update after you allow it, quit and reopen T3 Code, then retry the import."
+  + "If access doesn't update after you allow it, quit and reopen Fide, then retry the import."
+apps/web/src/components/settings/CaptureShortcutConfig.tsx
+  - "\n              Allow T3 Code to read your desktop settings. You'll review any changes here before\n              saving.\n            "
+  + "\n              Allow Fide to read your desktop settings. You'll review any changes here before\n              saving.\n            "
+apps/web/src/components/settings/CaptureShortcutConfig.tsx
+  - "Restart T3 Code to finish connecting your shortcut."
+  + "Restart Fide to finish connecting your shortcut."
+apps/web/src/components/settings/CaptureShortcutConfig.tsx
+  - "T3 Code also reads any files included by this file."
+  + "Fide also reads any files included by this file."
+apps/web/src/components/settings/CaptureShortcutConfig.tsx
+  - "\n              Turn capture off in T3 Code to stop it. Remove the shortcut from "
+  + "\n              Turn capture off in Fide to stop it. Remove the shortcut from "
+apps/web/src/components/settings/ChatGptWelcomeCoordinator.tsx
+  - "\n              Eligible usage in T3 Code uses your ChatGPT plan. Manage your shared usage and any\n              credit settings in ChatGPT.\n            "
+  + "\n              Eligible usage in Fide uses your ChatGPT plan. Manage your shared usage and any\n              credit settings in ChatGPT.\n            "
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - "Could not install t3"
+  + "Could not install fide"
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - "Could not remove t3"
+  + "Could not remove fide"
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - "Could not add t3 to PATH"
+  + "Could not add fide to PATH"
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - "Another t3 at "
+  + "Another fide at "
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - " runs first in a new terminal. Remove it to use T3 Code's."
+  + " runs first in a new terminal. Remove it to use Fide's."
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - "Run T3 Code's CLI as `t3` from any terminal."
+  + "Run Fide's CLI as `fide` from any terminal."
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - ", which is not on your PATH yet. Add its folder to your PATH to run \\`t3\\`."
+  + ", which is not on your PATH yet. Add its folder to your PATH to run \\`fide\\`."
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - "verb, uninstalls the t3 command"
+  + "verb, uninstalls the fide command"
+apps/web/src/components/settings/CliCommandSettingsRow.tsx
+  - "verb, installs the t3 command"
+  + "verb, installs the fide command"
+apps/web/src/components/settings/CodexSetupSection.tsx
+  - "Managed by T3 Code · v"
+  + "Managed by Fide · v"
+apps/web/src/components/settings/CodexSetupSection.tsx
+  - "Managed by T3 Code."
+  + "Managed by Fide."
+apps/web/src/components/settings/CodexSetupSection.tsx
+  - "T3 Code downloads and manages Codex for you."
+  + "Fide downloads and manages Codex for you."
+apps/web/src/components/settings/CodexSetupSection.tsx
+  - "If sign-in doesn't return to T3 Code, paste the URL from the final localhost page."
+  + "If sign-in doesn't return to Fide, paste the URL from the final localhost page."
+apps/web/src/components/settings/CodexSetupSection.tsx
+  - "Use T3 desktop for automatic return"
+  + "Use Fide desktop for automatic return"
+apps/web/src/components/settings/CodexSetupSection.tsx
+  - "Selected by T3 Code."
+  + "Selected by Fide."
+apps/web/src/components/settings/ConnectDeviceApprovalSettings.tsx
+  - "T3 Connect devices"
+  + "Fide Connect devices"
+apps/web/src/components/settings/ConnectDeviceApprovalSettings.tsx
+  - "No device has connected through T3 Connect yet."
+  + "No device has connected through Fide Connect yet."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "Run only the WSL backend. T3 Code restarts when this changes."
+  + "Run only the WSL backend. Fide restarts when this changes."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "Let your other devices connect to T3 Code over the network. Pair devices to give them access. T3 Code will restart."
+  + "Let your other devices connect to Fide over the network. Pair devices to give them access. Fide will restart."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "Devices connected over your local network will disconnect. Existing tunnels, such as T3 Connect or Tailscale HTTPS, keep working. T3 Code will restart."
+  + "Devices connected over your local network will disconnect. Existing tunnels, such as Fide Connect or Tailscale HTTPS, keep working. Fide will restart."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "T3 Code will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL."
+  + "Fide will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in T3 Code until you re-enable WSL."
+  + "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Fide until you re-enable WSL."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "T3 Code will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted."
+  + "Fide will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "T3 Code will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again."
+  + "Fide will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "T3 Code will restart and bring the Windows backend back up alongside WSL."
+  + "Fide will restart and bring the Windows backend back up alongside WSL."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "T3 Code will restart the local backend without Tailscale Serve."
+  + "Fide will restart the local backend without Tailscale Serve."
+apps/web/src/components/settings/ConnectionsSettings.tsx
+  - "\n                    T3 Code will restart the local backend with Tailscale Serve enabled and ask\n                    Tailscale to proxy HTTPS traffic to this backend.\n                  "
+  + "\n                    Fide will restart the local backend with Tailscale Serve enabled and ask\n                    Tailscale to proxy HTTPS traffic to this backend.\n                  "
+apps/web/src/components/settings/DatabaseStorageNotice.tsx
+  - "T3 Code there restarts and is back in about "
+  + "Fide there restarts and is back in about "
+apps/web/src/components/settings/DatabaseStorageNotice.tsx
+  - "Restarts T3 Code there. It will be offline for about "
+  + "Restarts Fide there. It will be offline for about "
+apps/web/src/components/settings/DatabaseStorageNotice.tsx
+  - "\n                    T3 Code on "
+  + "\n                    Fide on "
+apps/web/src/components/settings/DiagnosticsSettings.tsx
+  - "The process is not a child of the T3 Server. It might already have exited."
+  + "The process is not a child of the Fide Server. It might already have exited."
+apps/web/src/components/settings/DiagnosticsSettings.tsx
+  - "Approximate active CPU time for the T3 server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves."
+  + "Approximate active CPU time for the Fide server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves."
+apps/web/src/components/settings/EnvironmentRow.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/settings/EnvironmentsMap.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/settings/EnvironmentsMap.tsx
+  - ", on your T3 Connect account, not added to this app. "
+  + ", on your Fide Connect account, not added to this app. "
+apps/web/src/components/settings/EnvironmentsMapDetails.tsx
+  - "Could not load T3 Connect environments"
+  + "Could not load Fide Connect environments"
+apps/web/src/components/settings/IntegrationsSettings.tsx
+  - "T3 Code"
+  + "Fide"
+apps/web/src/components/settings/IntegrationsSettings.tsx
+  - "Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on your git host."
+  + "Clicking a pull request link opens it in Fide. Turn off to open pull request links like any other link, on your git host."
+apps/web/src/components/settings/IntegrationsSettings.tsx
+  - "Reset open pull requests in T3 Code to default"
+  + "Reset open pull requests in Fide to default"
+apps/web/src/components/settings/IntegrationsSettings.tsx
+  - "Open pull requests in T3 Code"
+  + "Open pull requests in Fide"
+apps/web/src/components/settings/KeybindingsSettings.tsx
+  - "\n        T3 Code does not recognize this condition yet. It can still be saved, but it may not match\n        unless the runtime provides it.\n      "
+  + "\n        Fide does not recognize this condition yet. It can still be saved, but it may not match\n        unless the runtime provides it.\n      "
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links."
+  + "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to Fide Connect to use guest links."
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "\n          Share a thread with a guest who watches it live in a browser and sends messages you\n          approve. Needs T3 Connect: sign in and link this machine in"
+  + "\n          Share a thread with a guest who watches it live in a browser and sends messages you\n          approve. Needs Fide Connect: sign in and link this machine in"
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again."
+  + "Run multi-step workflows from files in the workflows folder of this server's Fide home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again."
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "Agents reach HTTP MCP servers through T3 Code, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts."
+  + "Agents reach HTTP MCP servers through Fide, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts."
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "\n          . An alpha that may change or break. T3 Code never installs Simlock.\n        "
+  + "\n          . An alpha that may change or break. Fide never installs Simlock.\n        "
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache."
+  + "On a Mac, clone new worktrees from a checkout cached in the Fide home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache."
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "Agents send no feedback to the T3 team."
+  + "Agents send no feedback to the Fide team."
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "When you ask, agents show you a short report about T3 Code and send it to the T3 team if you approve."
+  + "When you ask, agents show you a short report about Fide and send it to the Fide team if you approve."
+apps/web/src/components/settings/LabsSettingsPanel.tsx
+  - "Agents also report T3 Code problems they hit on their own, such as a T3 tool that failed."
+  + "Agents also report Fide problems they hit on their own, such as a Fide tool that failed."
+apps/web/src/components/settings/LinkMachineSelect.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx
+  - "Link another machine running T3 Code, such as a VPS, so agents here can launch and drive threads there."
+  + "Link another machine running Fide, such as a VPS, so agents here can launch and drive threads there."
+apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx
+  - "From Sharing & access there, or t3 pair"
+  + "From Sharing & access there, or fide pair"
+apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx
+  - "Revoke \"T3 Code · …\" in "
+  + "Revoke \"Fide · …\" in "
+apps/web/src/components/settings/LocalEnvironmentSetting.tsx
+  - "Run agents on this computer. Turn off to use T3 Code only with remote environments."
+  + "Run agents on this computer. Turn off to use Fide only with remote environments."
+apps/web/src/components/settings/LocalEnvironmentSetting.tsx
+  - "T3 Code will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history, and remote environments are unaffected."
+  + "Fide will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history, and remote environments are unaffected."
+apps/web/src/components/settings/LocalEnvironmentSetting.tsx
+  - "T3 Code will restart and start running a server on this computer again."
+  + "Fide will restart and start running a server on this computer again."
+apps/web/src/components/settings/McpServerDialog.tsx
+  - " to T3 Code"
+  + " to Fide"
+apps/web/src/components/settings/McpServerDialog.tsx
+  - "Every agent gets it from T3 Code. The agent's own config stays as it is."
+  + "Every agent gets it from Fide. The agent's own config stays as it is."
+apps/web/src/components/settings/McpServerDialog.tsx
+  - "How T3 Code reaches it"
+  + "How Fide reaches it"
+apps/web/src/components/settings/McpServerDialog.tsx
+  - "\n                    Use a client you registered with the server, for servers such as Google's that\n                    don't let T3 Code register one.\n                  "
+  + "\n                    Use a client you registered with the server, for servers such as Google's that\n                    don't let Fide register one.\n                  "
+apps/web/src/components/settings/McpServerDialog.tsx
+  - "\n                    T3 Code registers a client itself when the server signs in with OAuth and allows\n                    it.\n                  "
+  + "\n                    Fide registers a client itself when the server signs in with OAuth and allows\n                    it.\n                  "
+apps/web/src/components/settings/McpServerDialog.tsx
+  - "T3 Code doesn't keep these settings: "
+  + "Fide doesn't keep these settings: "
+apps/web/src/components/settings/McpServerDialog.tsx
+  - "T3 Code already has a server with this name."
+  + "Fide already has a server with this name."
+apps/web/src/components/settings/MultipleAccountsNote.tsx
+  - " accounts in T3 Code."
+  + " accounts in Fide."
+apps/web/src/components/settings/NotificationSettings.tsx
+  - "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open."
+  + "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while Fide is open."
+apps/web/src/components/settings/ProviderSettingsForm.tsx
+  - "Leave blank to let T3 Code spawn the server when needed."
+  + "Leave blank to let Fide spawn the server when needed."
+apps/web/src/components/settings/ProviderSettingsForm.tsx
+  - "Leave blank to let T3 Code spawn the server when needed."
+  + "Leave blank to let Fide spawn the server when needed."
+apps/web/src/components/settings/ProviderSettingsPanel.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/settings/ProviderSettingsPanel.tsx
+  - "This environment does not support this setting. Update T3 Code on it."
+  + "This environment does not support this setting. Update Fide on it."
+apps/web/src/components/settings/ResourceTelemetryDiagnostics.tsx
+  - "T3 process"
+  + "Fide process"
+apps/web/src/components/settings/ResourceTelemetryDiagnostics.tsx
+  - "T3 system footprint"
+  + "Fide system footprint"
+apps/web/src/components/settings/ResourceTelemetryDiagnostics.tsx
+  - "\n              Native counters identify which process is reading or writing. These application-level\n              counters identify known T3 operations so process spikes can be correlated with\n              specific persistence and logging paths.\n            "
+  + "\n              Native counters identify which process is reading or writing. These application-level\n              counters identify known Fide operations so process spikes can be correlated with\n              specific persistence and logging paths.\n            "
+apps/web/src/components/settings/RevokeConnectDeviceDialog.tsx
+  - "\n            Approval for new devices is off, so a revoked device signed in to your T3 Connect\n            account can connect again on its own.\n          "
+  + "\n            Approval for new devices is off, so a revoked device signed in to your Fide Connect\n            account can connect again on its own.\n          "
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "names a T3 server inside sentences such as {serverLabel} updated"
+  + "names a Fide server inside sentences such as {serverLabel} updated"
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "names a T3 server inside sentences such as {serverLabel} updated"
+  + "names a Fide server inside sentences such as {serverLabel} updated"
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: "
+  + "Fide Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: "
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Enable T3 Connect"
+  + "Enable Fide Connect"
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Your session does not have permission to manage T3 Connect access."
+  + "Your session does not have permission to manage Fide Connect access."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "This connection needs the relay configuration permission to configure T3 Connect."
+  + "This connection needs the relay configuration permission to configure Fide Connect."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect linked"
+  + "Fide Connect linked"
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect tunnel disabled"
+  + "Fide Connect tunnel disabled"
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect unlinked"
+  + "Fide Connect unlinked"
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "This environment is available through T3 Connect."
+  + "This environment is available through Fide Connect."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "This environment is no longer available through T3 Connect."
+  + "This environment is no longer available through Fide Connect."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect keeps webhook requests for up to 24 hours while this environment is offline."
+  + "Fide Connect keeps webhook requests for up to 24 hours while this environment is offline."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Sign in to make this environment available to your other devices through T3 Connect."
+  + "Sign in to make this environment available to your other devices through Fide Connect."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "This environment was removed from T3 Connect. Turn it on to link it again."
+  + "This environment was removed from Fide Connect. Turn it on to link it again."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect is on, but other devices cannot reach this environment."
+  + "Fide Connect is on, but other devices cannot reach this environment."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "This environment is available to your other devices through T3 Connect."
+  + "This environment is available to your other devices through Fide Connect."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect is on. Reachability has not been checked yet."
+  + "Fide Connect is on. Reachability has not been checked yet."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it."
+  + "Fide Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn Fide Connect on to repair it."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Make this environment available to your other devices through T3 Connect."
+  + "Make this environment available to your other devices through Fide Connect."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "This environment was removed from T3 Connect. Run \\`t3 connect link\\` on the host to link it again."
+  + "This environment was removed from Fide Connect. Run \\`fide connect link\\` on the host to link it again."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Run \\`t3 connect link\\` on the host, then restart T3 Code there."
+  + "Run \\`fide connect link\\` on the host, then restart Fide there."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Send activity to mobile notifications and Live Activities without T3 Connect."
+  + "Send activity to mobile notifications and Live Activities without Fide Connect."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: T3 Connect only forwards requests and stores nothing."
+  + "Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: Fide Connect only forwards requests and stores nothing."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Devices that sign in to your T3 Connect account wait until someone already connected here approves them."
+  + "Devices that sign in to your Fide Connect account wait until someone already connected here approves them."
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Require approval for new T3 Connect devices"
+  + "Require approval for new Fide Connect devices"
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/settings/SavedEnvironmentRows.tsx
+  - "Click “Add environment” to pair another environment, or connect one from T3 Connect."
+  + "Click “Add environment” to pair another environment, or connect one from Fide Connect."
+apps/web/src/components/settings/ScheduledTasksSettings.tsx
+  - "This environment runs an older T3 Code. Update it to schedule a one-time task, or pick another schedule."
+  + "This environment runs an older Fide. Update it to schedule a one-time task, or pick another schedule."
+apps/web/src/components/settings/SecretsSettings.tsx
+  - "\n              Update T3 Code on "
+  + "\n              Update Fide on "
+apps/web/src/components/settings/SettingsPanels.logic.ts
+  - "Open pull requests in T3 Code"
+  + "Open pull requests in Fide"
+apps/web/src/components/settings/SettingsPanels.tsx
+  - "How we handle your data, including the pseudonymous product usage data T3 Code collects."
+  + "How we handle your data, including the pseudonymous product usage data Fide collects."
+apps/web/src/components/settings/SettingsPanels.tsx
+  - "Notices for dependencies, assets, and optional tools used by T3 Code."
+  + "Notices for dependencies, assets, and optional tools used by Fide."
+apps/web/src/components/settings/SnapShotSettings.tsx
+  - "T3 Code already uses this for \""
+  + "Fide already uses this for \""
+apps/web/src/components/settings/SnapShotSetupDialog.tsx
+  - "The T3 Code GNOME extension lets you capture other windows and bring them into your draft. Sign out once after installing."
+  + "The Fide GNOME extension lets you capture other windows and bring them into your draft. Sign out once after installing."
+apps/web/src/components/settings/SnapShotSetupDialog.tsx
+  - "Enable T3 Code SnapShots to start capturing windows."
+  + "Enable Fide SnapShots to start capturing windows."
+apps/web/src/components/settings/SnapShotSetupDialog.tsx
+  - "Check T3 Code SnapShots in GNOME Extensions, then try again."
+  + "Check Fide SnapShots in GNOME Extensions, then try again."
+apps/web/src/components/settings/SnapShotSetupDialog.tsx
+  - "T3 Code's capture helper lets you capture other apps and return to your draft. It's included with T3 Code."
+  + "Fide's capture helper lets you capture other apps and return to your draft. It's included with Fide."
+apps/web/src/components/settings/SnapShotSetupDialog.tsx
+  - "Included with T3 Code. No download needed."
+  + "Included with Fide. No download needed."
+apps/web/src/components/settings/StorageSettings.tsx
+  - "Folder where new worktrees are created, on any drive, such as D:\\\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder."
+  + "Folder where new worktrees are created, on any drive, such as D:\\\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the Fide home folder."
+apps/web/src/components/settings/ThemeImportDialog.tsx
+  - "Drop T3 Code or VS Code .json files"
+  + "Drop Fide or VS Code .json files"
+apps/web/src/components/settings/ThemePreviewCircles.tsx
+  - "T3 Code"
+  + "Fide"
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Agents stop getting it from T3 Code, and T3 Code signs out of it."
+  + "Agents stop getting it from Fide, and Fide signs out of it."
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Agents stop getting it from T3 Code."
+  + "Agents stop getting it from Fide."
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Turned off in settings. T3 Code still holds its sign-in."
+  + "Turned off in settings. Fide still holds its sign-in."
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Plain HTTP to another machine; T3 Code won't send it a sign-in."
+  + "Plain HTTP to another machine; Fide won't send it a sign-in."
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Signed in. Every agent reaches it through T3 Code."
+  + "Signed in. Every agent reaches it through Fide."
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "\n          Servers your agents load from their own configs. Add one to T3 Code and every agent gets\n          it, with one sign-in kept by T3 Code. The agent's own config stays as it is.\n        "
+  + "\n          Servers your agents load from their own configs. Add one to Fide and every agent gets\n          it, with one sign-in kept by Fide. The agent's own config stays as it is.\n        "
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Already in T3 Code. From "
+  + "Already in Fide. From "
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Uses SSE, which T3 Code doesn't support. From "
+  + "Uses SSE, which Fide doesn't support. From "
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - " to T3 Code"
+  + " to Fide"
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Add to T3 Code"
+  + "Add to Fide"
+apps/web/src/components/settings/UpdateTrackSwitchDialog.tsx
+  - "If T3 Code does not reopen after it restarts, open it again."
+  + "If Fide does not reopen after it restarts, open it again."
+apps/web/src/components/settings/providerStatus.ts
+  - "This provider is installed but disabled for new sessions in T3 Code."
+  + "This provider is installed but disabled for new sessions in Fide."
+apps/web/src/components/settings/scopedSettings.ts
+  - "This environment does not support this setting. Update T3 Code on it."
+  + "This environment does not support this setting. Update Fide on it."
+apps/web/src/components/settings/settingsSearch.ts
+  - "beta share guest invite link teammate watch t3 connect tunnel"
+  + "beta share guest invite link teammate watch fide connect tunnel"
+apps/web/src/components/settings/settingsSearch.ts
+  - "t3 command"
+  + "fide command"
+apps/web/src/components/settings/settingsSearch.ts
+  - "Open pull requests in T3 Code"
+  + "Open pull requests in Fide"
+apps/web/src/components/settings/settingsSearch.ts
+  - "T3 Connect"
+  + "Fide Connect"
+apps/web/src/components/settings/settingsSearch.ts
+  - "t3 connect devices approve deny trust revoke pairing code security account"
+  + "fide connect devices approve deny trust revoke pairing code security account"
+apps/web/src/components/settings/settingsSearch.ts
+  - "webhook automations offline queue mailbox t3 connect"
+  + "webhook automations offline queue mailbox fide connect"
+apps/web/src/components/settings/settingsSearch.ts
+  - "add pair backend host code ssh config agent tunnel saved t3 connect"
+  + "add pair backend host code ssh config agent tunnel saved fide connect"
+apps/web/src/components/sidebar/SidebarChrome.tsx
+  - "T3 Code home"
+  + "Fide home"
+apps/web/src/components/sidebar/SidebarFolderDrop.tsx
+  - "T3 Code could not read the folder's path."
+  + "Fide could not read the folder's path."
+apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx
+  - " left where T3 Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
+  + " left where Fide keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
+apps/web/src/components/sidebar/UpdateEverythingDialog.tsx
+  - "\n                T3 Code "
+  + "\n                Fide "
+apps/web/src/components/sidebar/UpdateEverythingDialog.tsx
+  - "T3 Code"
+  + "Fide"
+apps/web/src/components/sidebar/updateEverything.logic.ts
+  - "update T3 Code on that machine"
+  + "update Fide on that machine"
+apps/web/src/components/sidebar/updateEverything.logic.ts
+  - "t3 update --channel "
+  + "fide update --channel "
+apps/web/src/components/sidebar/updateEverythingRun.tsx
+  - "T3 Code is still on "
+  + "Fide is still on "
+apps/web/src/components/usage/UsageAccessDialog.tsx
+  - "T3 Code reads these from each agent, system-wide. Pick which agents to allow."
+  + "Fide reads these from each agent, system-wide. Pick which agents to allow."
+apps/web/src/components/usage/UsageAccessReads.tsx
+  - "Asks Grok Build for your account's usage, using the API key you gave T3 Code."
+  + "Asks Grok Build for your account's usage, using the API key you gave Fide."
+apps/web/src/components/workflows/WorkflowsPage.tsx
+  - "a T3 Code server to pick"
+  + "a Fide server to pick"
+apps/web/src/connection/clientMetadata.ts
+  - "T3 Code Desktop"
+  + "Fide Desktop"
+apps/web/src/connection/clientMetadata.ts
+  - "T3 Code Web"
+  + "Fide Web"
+apps/web/src/connection/platform.ts
+  - " runs T3 Code "
+  + " runs Fide "
+apps/web/src/connection/platform.ts
+  - ", and that server could not accept its pairing. Restart the T3 server on "
+  + ", and that server could not accept its pairing. Restart the Fide server on "
+apps/web/src/connection/platform.ts
+  - "Sign in to T3 Connect to connect this environment."
+  + "Sign in to Fide Connect to connect this environment."
+apps/web/src/connection/platform.ts
+  - "The T3 Connect session is unavailable."
+  + "The Fide Connect session is unavailable."
+apps/web/src/desktopAppActivation.ts
+  - "T3 Code could not add the project."
+  + "Fide could not add the project."
+apps/web/src/desktopAppActivation.ts
+  - "T3 Code could not open a new thread for the project."
+  + "Fide could not open a new thread for the project."
+apps/web/src/desktopAppActivation.ts
+  - "T3 Code could not open a new thread for the project."
+  + "Fide could not open a new thread for the project."
+apps/web/src/hooks/useOpenLocalWorkspace.ts
+  - "T3 Code could not add the project."
+  + "Fide could not add the project."
+apps/web/src/hooks/useStartTriage.ts
+  - "npx t3 triage"
+  + "npx fide triage"
+apps/web/src/hooks/useStartTriage.ts
+  - "T3 Code could not open a new thread."
+  + "Fide could not open a new thread."
+apps/web/src/lib/bootError.ts
+  - "npx t3 triage"
+  + "npx fide triage"
+apps/web/src/lib/bootError.ts
+  - "t3 triage"
+  + "fide triage"
+apps/web/src/lib/bootError.ts
+  - "Could not update T3 Code."
+  + "Could not update Fide."
+apps/web/src/lib/bootError.ts
+  - "T3 Code failed to start."
+  + "Fide failed to start."
+apps/web/src/lib/bootError.ts
+  - "T3 Code failed to start"
+  + "Fide failed to start"
+apps/web/src/lib/bootError.ts
+  - "T3 Code failed to start"
+  + "Fide failed to start"
+apps/web/src/lib/bootError.ts
+  - "Download and reinstall T3 Code"
+  + "Download and reinstall Fide"
+apps/web/src/lib/bootError.ts
+  - "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report."
+  + "Run this on the computer that runs Fide. Your agent can check the local logs and help you file a bug report."
+apps/web/src/shortcuts/chatRouteCommands.ts
+  - "Open T3 Code in the desktop app to use the in-app preview."
+  + "Open Fide in the desktop app to use the in-app preview."
+apps/web/src/state/desktopCliCommand.ts
+  - "The t3 command is unavailable."
+  + "The fide command is unavailable."
+apps/web/src/state/desktopCliCommand.ts
+  - "Failed to load the t3 command state."
+  + "Failed to load the fide command state."
+apps/web/src/versionSkew.ts
+  - "Version mismatch. Try syncing the client and server to the same T3 Code version."
+  + "Version mismatch. Try syncing the client and server to the same Fide version."
+apps/desktop/src/app/DesktopApp.ts
+  - "T3 Code failed to start"
+  + "Fide failed to start"
+apps/desktop/src/app/DesktopApp.ts
+  - "bootstrap found another server owning the T3 home"
+  + "bootstrap found another server owning the Fide home"
+apps/desktop/src/app/DesktopApp.ts
+  - "This T3 home is unavailable"
+  + "This Fide home is unavailable"
+apps/desktop/src/app/DesktopApp.ts
+  - "skipped installing the t3 command without the shell PATH"
+  + "skipped installing the fide command without the shell PATH"
+apps/desktop/src/app/DesktopAppActivation.ts
+  - "T3 Code could not process the desktop app request."
+  + "Fide could not process the desktop app request."
+apps/desktop/src/app/DesktopAppActivationBroker.ts
+  - "T3 Code is shutting down."
+  + "Fide is shutting down."
+apps/desktop/src/app/DesktopAppActivationBroker.ts
+  - "The T3 Code window closed before it opened the project."
+  + "The Fide window closed before it opened the project."
+apps/desktop/src/app/DesktopAppActivationBroker.ts
+  - "The command closed before T3 Code was ready."
+  + "The command closed before Fide was ready."
+apps/desktop/src/app/DesktopAppActivationBroker.ts
+  - "T3 Code is shutting down."
+  + "Fide is shutting down."
+apps/desktop/src/app/DesktopCliCommand.ts
+  - "T3 Code cannot put "
+  + "Fide cannot put "
+apps/desktop/src/app/DesktopCliCommand.ts
+  - "T3 Code cannot add "
+  + "Fide cannot add "
+apps/desktop/src/app/DesktopCliCommand.ts
+  - " runs first; T3 Code leaves it in place."
+  + " runs first; Fide leaves it in place."
+apps/desktop/src/app/DesktopCliCommand.ts
+  - "\\n# Added by T3 Code\\n"
+  + "\\n# Added by Fide\\n"
+apps/desktop/src/app/DesktopCliCommand.ts
+  - "left the t3 command to Settings on an existing install"
+  + "left the fide command to Settings on an existing install"
+apps/desktop/src/app/DesktopCliCommand.ts
+  - "left another T3 Code app's t3 command in place"
+  + "left another Fide app's fide command in place"
+apps/desktop/src/app/DesktopCliCommand.ts
+  - "left the t3 command to Settings beside another t3"
+  + "left the fide command to Settings beside another t3"
+apps/desktop/src/app/DesktopCliCommand.ts
+  - "installed the t3 command on first launch"
+  + "installed the fide command on first launch"
+apps/desktop/src/app/DesktopCliCommand.ts
+  - "did not install the t3 command on first launch"
+  + "did not install the fide command on first launch"
+apps/desktop/src/app/DesktopCliShim.ts
+  - "T3 Code has moved or been removed. Open the app once to update this command."
+  + "Fide has moved or been removed. Open the app once to update this command."
+apps/desktop/src/app/DesktopLegacyLocalStorage.ts
+  - "T3 Code (Alpha)"
+  + "Fide (Alpha)"
+apps/desktop/src/app/DesktopLinuxUrlHandler.ts
+  - "# Written by T3 Code: opens links in the AppImage without mounting it again."
+  + "# Written by Fide: opens links in the AppImage without mounting it again."
+apps/desktop/src/app/DesktopStartupRecovery.ts
+  - ". T3 Code restarts when the download is done."
+  + ". Fide restarts when the download is done."
+apps/desktop/src/app/DesktopStartupRecovery.ts
+  - "%). T3 Code restarts when the download is done."
+  + "%). Fide restarts when the download is done."
+apps/desktop/src/app/DesktopStartupRecovery.ts
+  - "Your organization's managed policy stopped T3 Code from starting. Send the details below to your IT administrator."
+  + "Your organization's managed policy stopped Fide from starting. Send the details below to your IT administrator."
+apps/desktop/src/app/DesktopStartupRecovery.ts
+  - "T3 Code could not start"
+  + "Fide could not start"
+apps/desktop/src/app/DesktopStartupRecovery.ts
+  - ". T3 Code tries again in the background. Logs: "
+  + ". Fide tries again in the background. Logs: "
+apps/desktop/src/app/DesktopStartupRecovery.ts
+  - "T3 Code "
+  + "Fide "
+apps/desktop/src/app/DesktopStartupRecovery.ts
+  - "T3 Code could not start"
+  + "Fide could not start"
+apps/desktop/src/backend/DesktopBackendPool.ts
+  - "T3 Code will use the Windows backend for this launch and retry WSL the next time the app starts."
+  + "Fide will use the Windows backend for this launch and retry WSL the next time the app starts."
+apps/desktop/src/backend/DesktopBackendPool.ts
+  - "Falling back to the Windows backend so T3 Code can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed."
+  + "Falling back to the Windows backend so Fide can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed."
+apps/desktop/src/backend/DesktopBackendPool.ts
+  - "This T3 home is unavailable"
+  + "This Fide home is unavailable"
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "Another T3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+  + "Another Fide server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `fide update`. If the older launcher cannot update, run `fide service uninstall` and optionally reinstall with `fide service install` from a current CLI. Use `npx fide@latest` if `fide` is missing or outdated, and pass `--base-dir` with the service's Fide home to each command. Then reopen Fide. You can also set a separate T3CODE_HOME and pair with the running server."
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "The T3 Code background service is using this T3 home (PID "
+  + "The Fide background service is using this Fide home (PID "
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "). Stop it with \\`t3 service uninstall\\`, passing \\`--base-dir\\` with this T3 home, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+  + "). Stop it with \\`fide service uninstall\\`, passing \\`--base-dir\\` with this Fide home, and reopen Fide. You can also set a separate T3CODE_HOME and pair with the running server."
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "The T3 Code background service is using this T3 home (PID "
+  + "The Fide background service is using this Fide home (PID "
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "). Stop it with \\`t3 service uninstall\\`, passing \\`--base-dir\\` with this T3 home, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+  + "). Stop it with \\`fide service uninstall\\`, passing \\`--base-dir\\` with this Fide home, and reopen Fide. You can also set a separate T3CODE_HOME and pair with the running server."
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "Another T3 Code server (for example \\`t3 serve\\`, or one started over SSH) is using this T3 home (PID "
+  + "Another Fide server (for example \\`fide serve\\`, or one started over SSH) is using this Fide home (PID "
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+  + "). If a Fide app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Fide. You can also set a separate T3CODE_HOME and pair with the running server."
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "Another T3 Code server (for example \\`t3 serve\\`, or one started over SSH) is using this T3 home (PID "
+  + "Another Fide server (for example \\`fide serve\\`, or one started over SSH) is using this Fide home (PID "
+apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server."
+  + "). If a Fide app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Fide. You can also set a separate T3CODE_HOME and pair with the running server."
+apps/desktop/src/backend/DesktopLocalEnvironmentAuth.ts
+  - "T3 Code Desktop"
+  + "Fide Desktop"
+apps/desktop/src/electron/WindowsForeground.ts
+  - "Windows refused to activate the T3 Code window."
+  + "Windows refused to activate the Fide window."
+apps/desktop/src/permissions/MacPermissionHelper.ts
+  - "\" alt=\"\" draggable=\"false\">T3 Code</button>\n</main></body></html>"
+  + "\" alt=\"\" draggable=\"false\">Fide</button>\n</main></body></html>"
+apps/desktop/src/permissions/MacPermissionHelper.ts
+  - "↑ Drag T3 Code into the list above"
+  + "↑ Drag Fide into the list above"
+apps/desktop/src/permissions/MacPermissionHelper.ts
+  - "Drag T3 Code to System Settings, or click to reveal in Finder"
+  + "Drag Fide to System Settings, or click to reveal in Finder"
+apps/desktop/src/permissions/MacPermissionHelper.ts
+  - "The packaged T3 Code icon is missing."
+  + "The packaged Fide icon is missing."
+apps/desktop/src/preview/BrowserSession.ts
+  - "macOS blocked T3 Code from using your camera and microphone"
+  + "macOS blocked Fide from using your camera and microphone"
+apps/desktop/src/preview/BrowserSession.ts
+  - "macOS blocked T3 Code from using your microphone"
+  + "macOS blocked Fide from using your microphone"
+apps/desktop/src/preview/BrowserSession.ts
+  - "macOS blocked T3 Code from using your camera"
+  + "macOS blocked Fide from using your camera"
+apps/desktop/src/preview/BrowserSession.ts
+  - "T3 Code could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again."
+  + "Fide could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again."
+apps/desktop/src/preview/BrowserSession.ts
+  - "Allow T3 Code in System Settings › Privacy & Security, then restart T3 Code."
+  + "Allow Fide in System Settings › Privacy & Security, then restart Fide."
+apps/desktop/src/snapShot/DesktopSnapShot.ts
+  - "Allow Screen Recording in System Settings, then restart T3 Code."
+  + "Allow Screen Recording in System Settings, then restart Fide."
+apps/desktop/src/snapShot/DesktopSnapShot.ts
+  - "Allow Accessibility in System Settings, then restart T3 Code."
+  + "Allow Accessibility in System Settings, then restart Fide."
+apps/desktop/src/snapShot/DesktopSnapShot.ts
+  - "Allow Accessibility and Screen Recording in System Settings, then restart T3 Code."
+  + "Allow Accessibility and Screen Recording in System Settings, then restart Fide."
+apps/desktop/src/snapShot/DesktopSnapShot.ts
+  - "The compositor could not activate T3 Code after the snapshot"
+  + "The compositor could not activate Fide after the snapshot"
+apps/desktop/src/snapShot/DesktopSnapShot.ts
+  - "Configure the capture shortcut in your Niri config, not in T3 Code."
+  + "Configure the capture shortcut in your Niri config, not in Fide."
+apps/desktop/src/snapShot/DesktopSnapShot.ts
+  - "The Niri capture endpoint disconnected. Restart T3 Code."
+  + "The Niri capture endpoint disconnected. Restart Fide."
+apps/desktop/src/snapShot/DesktopSnapShot.ts
+  - "Could not start the Niri capture endpoint. Another T3 Code instance may be using it."
+  + "Could not start the Niri capture endpoint. Another Fide instance may be using it."
+apps/desktop/src/snapShot/GnomeCaptureSetup.ts
+  - "A newer extension is installed. Update T3 Code instead of replacing it."
+  + "A newer extension is installed. Update Fide instead of replacing it."
+apps/desktop/src/snapShot/GnomeCaptureSetup.ts
+  - "Installed. Save your work, sign out of GNOME and sign back in, then return here to enable the extension. Restarting T3 Code alone is not enough."
+  + "Installed. Save your work, sign out of GNOME and sign back in, then return here to enable the extension. Restarting Fide alone is not enough."
+apps/desktop/src/snapShot/GnomeCaptureSetup.ts
+  - "GNOME has disabled user extensions. Turn on Extensions in the GNOME Extensions app, then check again. T3 Code will not enable your other extensions for you."
+  + "GNOME has disabled user extensions. Turn on Extensions in the GNOME Extensions app, then check again. Fide will not enable your other extensions for you."
+apps/desktop/src/snapShot/GnomeCaptureSetup.ts
+  - "The T3 Code extension is running. Active-window snapshots are available."
+  + "The Fide extension is running. Active-window snapshots are available."
+apps/desktop/src/snapShot/GnomeCaptureSetup.ts
+  - "Enable the T3 Code extension to allow active-window snapshots. You can disable it here at any time."
+  + "Enable the Fide extension to allow active-window snapshots. You can disable it here at any time."
+apps/desktop/src/snapShot/HyprlandSnapShot.ts
+  - "The Hyprland capture helper is missing from this build. Update or reinstall T3 Code."
+  + "The Hyprland capture helper is missing from this build. Update or reinstall Fide."
+apps/desktop/src/snapShot/KdeSnapShot.ts
+  - "Name=T3 Code SnapShots"
+  + "Name=Fide SnapShots"
+apps/desktop/src/snapShot/KdeSnapShot.ts
+  - "The capture helper is missing from this build. Update or reinstall T3 Code."
+  + "The capture helper is missing from this build. Update or reinstall Fide."
+apps/desktop/src/snapShot/KdeSnapShot.ts
+  - "The capture helper is missing from this build. Update or reinstall T3 Code."
+  + "The capture helper is missing from this build. Update or reinstall Fide."
+apps/desktop/src/snapShot/LinuxSnapShot.ts
+  - "Another T3 Code instance is capturing a window. Try again."
+  + "Another Fide instance is capturing a window. Try again."
+apps/desktop/src/snapShot/NiriCaptureShortcut.ts
+  - "Another T3 Code instance already owns the capture shortcut."
+  + "Another Fide instance already owns the capture shortcut."
+apps/desktop/src/snapShot/NiriSnapShot.ts
+  - "More than one T3 Code window matches the capture destination."
+  + "More than one Fide window matches the capture destination."
+apps/desktop/src/snapShot/PortalCaptureShortcut.ts
+  - "Open your desktop's shortcut settings and allow T3 Code's capture shortcut."
+  + "Open your desktop's shortcut settings and allow Fide's capture shortcut."
+apps/desktop/src/snapShot/PortalCaptureShortcut.ts
+  - "Couldn't connect to Hyprland shortcuts. Make sure xdg-desktop-portal-hyprland is running, then restart T3 Code."
+  + "Couldn't connect to Hyprland shortcuts. Make sure xdg-desktop-portal-hyprland is running, then restart Fide."
+apps/desktop/src/snapShot/PortalCaptureShortcut.ts
+  - "Shortcut permission wasn't granted. Allow T3 Code in your desktop's shortcut settings."
+  + "Shortcut permission wasn't granted. Allow Fide in your desktop's shortcut settings."
+apps/desktop/src/snapShot/PortalCaptureShortcut.ts
+  - "Hyprland did not register the capture action. Check that xdg-desktop-portal-hyprland is running, then restart T3 Code."
+  + "Hyprland did not register the capture action. Check that xdg-desktop-portal-hyprland is running, then restart Fide."
+apps/desktop/src/snapShot/SnapShotTransition.ts
+  - "T3 Code Snapshot Animation"
+  + "Fide Snapshot Animation"
+apps/desktop/src/ssh/DesktopSshEnvironment.ts
+  - "T3 Code window is not available for SSH authentication."
+  + "Fide window is not available for SSH authentication."
+apps/desktop/src/ssh/DesktopSshPasswordPrompts.ts
+  - "T3 Code window is unavailable during "
+  + "Fide window is unavailable during "
+apps/desktop/src/updates/DesktopUpdatePolicy.ts
+  - "Updates are off because T3 Code cannot use the managed policy at "
+  + "Updates are off because Fide cannot use the managed policy at "
+apps/desktop/src/updates/DesktopUpdates.ts
+  - "Your administrator manages T3 Code updates."
+  + "Your administrator manages Fide updates."
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "T3 Code "
+  + "Fide "
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "A new version of T3 Code is available."
+  + "A new version of Fide is available."
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "T3 Code "
+  + "Fide "
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "You're running T3 Code "
+  + "You're running Fide "
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "A new version of T3 Code is already downloading."
+  + "A new version of Fide is already downloading."
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "T3 Code "
+  + "Fide "
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "A new version of T3 Code is ready to install."
+  + "A new version of Fide is ready to install."
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "T3 Code "
+  + "Fide "
+apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "T3 Code will restart to install it. Any running tasks will be interrupted."
+  + "Fide will restart to install it. Any running tasks will be interrupted."
+apps/desktop/src/wsl/DesktopWslBackend.ts
+  - "Another T3 Code server is using this distro's T3 home, or an older background service is set up for it. Stop that server or pair with it, or try `t3 update` in the distro. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI in the distro. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command."
+  + "Another Fide server is using this distro's Fide home, or an older background service is set up for it. Stop that server or pair with it, or try `fide update` in the distro. If the older launcher cannot update, run `fide service uninstall` and optionally reinstall with `fide service install` from a current CLI in the distro. Use `npx fide@latest` if `fide` is missing or outdated, and pass `--base-dir` with the service's Fide home to each command."
+apps/desktop/src/wsl/DesktopWslEnvironment.ts
+  - "WSL support is missing from this T3 Code build: the packaged Linux node-pty binary was not included. Install a build that includes WSL support."
+  + "WSL support is missing from this Fide build: the packaged Linux node-pty binary was not included. Install a build that includes WSL support."
+packages/client-runtime/src/authorization/service.ts
+  - "Waiting for the T3 Connect sign-in to load."
+  + "Waiting for the Fide Connect sign-in to load."
+packages/client-runtime/src/connection/compatibility.ts
+  - "This client requires a newer server. Update T3 Code on "
+  + "This client requires a newer server. Update Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "This device is still loading its T3 Connect sign-in"
+  + "This device is still loading its Fide Connect sign-in"
+packages/client-runtime/src/connection/diagnosis.ts
+  - " runs an older T3 Code"
+  + " runs an older Fide"
+packages/client-runtime/src/connection/diagnosis.ts
+  - " is not linked to your T3 Connect account"
+  + " is not linked to your Fide Connect account"
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Connect returned an error"
+  + "Fide Connect returned an error"
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Connect is not turned on for "
+  + "Fide Connect is not turned on for "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Tunnel works, but T3 Code on "
+  + "Tunnel works, but Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Code on "
+  + "Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Connect did not accept this device's sign-in"
+  + "Fide Connect did not accept this device's sign-in"
+packages/client-runtime/src/connection/diagnosis.ts
+  - "This device can't reach T3 Connect"
+  + "This device can't reach Fide Connect"
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Connect could not reach "
+  + "Fide Connect could not reach "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Code on "
+  + "Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Code on "
+  + "Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - ", check Settings > Sharing & access or run \\`t3 connect status\\`."
+  + ", check Settings > Sharing & access or run \\`fide connect status\\`."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Connect this device to the internet. T3 Code reconnects on its own."
+  + "Connect this device to the internet. Fide reconnects on its own."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Wait a moment. T3 Code retries on its own."
+  + "Wait a moment. Fide retries on its own."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "If it keeps waiting, reload or restart T3 Code on this device."
+  + "If it keeps waiting, reload or restart Fide on this device."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Or run \\`t3 auth connect-device approve "
+  + "Or run \\`fide auth connect-device approve "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Update T3 Code on "
+  + "Update Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Check that this device is signed in to the same T3 Connect account as the host."
+  + "Check that this device is signed in to the same Fide Connect account as the host."
+packages/client-runtime/src/connection/diagnosis.ts
+  - ", open Settings > Sharing & access and turn T3 Connect on."
+  + ", open Settings > Sharing & access and turn Fide Connect on."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Wait a minute. T3 Code retries on its own."
+  + "Wait a minute. Fide retries on its own."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Wait a few minutes. T3 Code retries on its own."
+  + "Wait a few minutes. Fide retries on its own."
+packages/client-runtime/src/connection/diagnosis.ts
+  - ", open Settings > Sharing & access and turn T3 Connect on."
+  + ", open Settings > Sharing & access and turn Fide Connect on."
+packages/client-runtime/src/connection/diagnosis.ts
+  - " is awake and T3 Code is running on it."
+  + " is awake and Fide is running on it."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Open or restart T3 Code on "
+  + "Open or restart Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Restart T3 Code on this device."
+  + "Restart Fide on this device."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Sign out of T3 Connect and sign in again."
+  + "Sign out of Fide Connect and sign in again."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "A VPN, firewall, or ad blocker on this device can block T3 Connect."
+  + "A VPN, firewall, or ad blocker on this device can block Fide Connect."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Make sure T3 Code is running on "
+  + "Make sure Fide is running on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Connect"
+  + "Fide Connect"
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Code on "
+  + "Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Connect"
+  + "Fide Connect"
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Code connection to "
+  + "Fide connection to "
+packages/client-runtime/src/connection/errors.ts
+  - "This address now runs a different T3 Code install ("
+  + "This address now runs a different Fide install ("
+packages/client-runtime/src/connection/hostFreeze.ts
+  - "T3 Code on "
+  + "Fide on "
+packages/client-runtime/src/connection/outdatedHostUpdate.ts
+  - "Update T3 Code on "
+  + "Update Fide on "
+packages/client-runtime/src/connection/outdatedHostUpdate.ts
+  - " did not come back on a compatible T3 Code version."
+  + " did not come back on a compatible Fide version."
+packages/client-runtime/src/connection/registry.ts
+  - "T3 Connect environments cannot be renamed here."
+  + "Fide Connect environments cannot be renamed here."
+packages/client-runtime/src/connection/routes.ts
+  - "T3 Connect"
+  + "Fide Connect"
+packages/client-runtime/src/contractLabels.ts
+  - " manages T3 Code updates."
+  + " manages Fide updates."
+packages/client-runtime/src/contractLabels.ts
+  - " manages T3 Code updates. Only stable releases can be installed."
+  + " manages Fide updates. Only stable releases can be installed."
+packages/client-runtime/src/contractLabels.ts
+  - "'s policy does not allow T3 Connect."
+  + "'s policy does not allow Fide Connect."
+packages/client-runtime/src/contractLabels.ts
+  - "Give T3 Code Full Disk Access in System Settings → Privacy & Security, then retry."
+  + "Give Fide Full Disk Access in System Settings → Privacy & Security, then retry."
+packages/client-runtime/src/errors/network.ts
+  - "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data."
+  + "Your DNS or firewall may be blocking Fide Connect. Try another network, such as a different Wi-Fi or mobile data."
+packages/client-runtime/src/preview/serverBrowserStream.ts
+  - "sudo npx t3 browser setup"
+  + "sudo npx fide browser setup"
+packages/client-runtime/src/relay/errorPresentation.ts
+  - "Relay has no active link for this environment. If it was deregistered from T3 Connect, link it again on that machine."
+  + "Relay has no active link for this environment. If it was deregistered from Fide Connect, link it again on that machine."
+packages/client-runtime/src/relay/errorPresentation.ts
+  - "The environment's T3 Connect tunnel is still being set up."
+  + "The environment's Fide Connect tunnel is still being set up."
+packages/client-runtime/src/relay/errorPresentation.ts
+  - "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn T3 Connect on."
+  + "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Fide Connect on."
+packages/client-runtime/src/relay/errorPresentation.ts
+  - "Offline for a while, so its T3 Connect tunnel was removed. Start T3 Code on that computer and update it to the latest version to reconnect."
+  + "Offline for a while, so its Fide Connect tunnel was removed. Start Fide on that computer and update it to the latest version to reconnect."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "Could not obtain the T3 Connect session token."
+  + "Could not obtain the Fide Connect session token."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "Timed out obtaining the T3 Connect session token."
+  + "Timed out obtaining the Fide Connect session token."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "The T3 Connect session token is unavailable."
+  + "The Fide Connect session token is unavailable."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "Sign in to T3 Connect before deregistering an environment."
+  + "Sign in to Fide Connect before deregistering an environment."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "Sign in to T3 Connect before linking T3 Chat."
+  + "Sign in to Fide Connect before linking T3 Chat."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "Sign in to T3 Connect before unlinking T3 Chat."
+  + "Sign in to Fide Connect before unlinking T3 Chat."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "Sign in to T3 Connect before loading relay data."
+  + "Sign in to Fide Connect before loading relay data."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "Could not load T3 Connect data."
+  + "Could not load Fide Connect data."
+packages/client-runtime/src/state/connectMcpApproval.ts
+  - "Could not reach that environment through T3 Connect with this account."
+  + "Could not reach that environment through Fide Connect with this account."
+packages/client-runtime/src/state/device.ts
+  - "This environment's T3 server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server."
+  + "This environment's Fide server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server."
+packages/client-runtime/src/state/peerPairingCode.ts
+  - "T3 Code link"
+  + "Fide link"
+packages/client-runtime/src/state/projectRemoval.ts
+  - "Those threads and any archived threads are deleted from T3 Code. Provider sessions are kept."
+  + "Those threads and any archived threads are deleted from Fide. Provider sessions are kept."
+packages/client-runtime/src/state/projectRemoval.ts
+  - "Any archived threads are deleted from T3 Code. Provider sessions are kept."
+  + "Any archived threads are deleted from Fide. Provider sessions are kept."
+packages/client-runtime/src/state/pullRequestDiffHttp.ts
+  - "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen T3 Code."
+  + "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen Fide."
+packages/client-runtime/src/state/threadRequests.ts
+  - "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip, such as a delete whose path it can't verify. T3 Code can't turn these off, so check the request and approve it if it's what you expect."
+  + "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip, such as a delete whose path it can't verify. Fide can't turn these off, so check the request and approve it if it's what you expect."
+packages/client-runtime/src/webhookAddress.ts
+  - "Link this environment to T3 Connect for a public URL."
+  + "Link this environment to Fide Connect for a public URL."
+packages/client-runtime/src/webhookAddress.ts
+  - "Only this computer can call this address. Link T3 Connect for a public URL."
+  + "Only this computer can call this address. Link Fide Connect for a public URL."
+packages/client-runtime/src/webhookAddress.ts
+  - "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL."
+  + "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Fide Connect for a public URL."
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Create\\nCreating\\nCreated\\nT3 threads"
+  + "Create\\nCreating\\nCreated\\nFide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Creating T3 threads"
+  + "Creating Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Created T3 threads"
+  + "Created Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Failed to create T3 threads"
+  + "Failed to create Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Declined to create T3 threads"
+  + "Declined to create Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Stopped creating T3 threads"
+  + "Stopped creating Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Creating T3 threads"
+  + "Creating Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Start\\nStarting\\nStarted\\na T3 thread"
+  + "Start\\nStarting\\nStarted\\na Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Starting a T3 thread"
+  + "Starting a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Started a T3 thread"
+  + "Started a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Failed to start a T3 thread"
+  + "Failed to start a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Declined to start a T3 thread"
+  + "Declined to start a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Stopped starting a T3 thread"
+  + "Stopped starting a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Starting a T3 thread"
+  + "Starting a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "List\\nListing\\nListed\\nT3 threads"
+  + "List\\nListing\\nListed\\nFide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Listing T3 threads"
+  + "Listing Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Listed T3 threads"
+  + "Listed Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Failed to list T3 threads"
+  + "Failed to list Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Declined to list T3 threads"
+  + "Declined to list Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Stopped listing T3 threads"
+  + "Stopped listing Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Listing T3 threads"
+  + "Listing Fide threads"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Read\\nReading\\nRead\\na T3 thread"
+  + "Read\\nReading\\nRead\\na Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Reading a T3 thread"
+  + "Reading a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Read a T3 thread"
+  + "Read a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Failed to read a T3 thread"
+  + "Failed to read a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Declined to read a T3 thread"
+  + "Declined to read a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Stopped reading a T3 thread"
+  + "Stopped reading a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Reading a T3 thread"
+  + "Reading a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Send\\nSending\\nSent\\nto a T3 thread"
+  + "Send\\nSending\\nSent\\nto a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Sending to a T3 thread"
+  + "Sending to a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Sent to a T3 thread"
+  + "Sent to a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Failed to send to a T3 thread"
+  + "Failed to send to a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Declined to send to a T3 thread"
+  + "Declined to send to a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Stopped sending to a T3 thread"
+  + "Stopped sending to a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Sending to a T3 thread"
+  + "Sending to a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Wait\\nWaiting\\nWaited\\nfor a T3 thread"
+  + "Wait\\nWaiting\\nWaited\\nfor a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Waiting for a T3 thread"
+  + "Waiting for a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Waited for a T3 thread"
+  + "Waited for a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Failed to wait for a T3 thread"
+  + "Failed to wait for a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Declined to wait for a T3 thread"
+  + "Declined to wait for a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Stopped waiting for a T3 thread"
+  + "Stopped waiting for a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Waiting for a T3 thread"
+  + "Waiting for a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Interrupt\\nInterrupting\\nRequested an interrupt of\\na T3 thread"
+  + "Interrupt\\nInterrupting\\nRequested an interrupt of\\na Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Interrupting a T3 thread"
+  + "Interrupting a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Requested an interrupt of a T3 thread"
+  + "Requested an interrupt of a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Failed to interrupt a T3 thread"
+  + "Failed to interrupt a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Declined to interrupt a T3 thread"
+  + "Declined to interrupt a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Stopped interrupting a T3 thread"
+  + "Stopped interrupting a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Interrupting a T3 thread"
+  + "Interrupting a Fide thread"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Update\\nUpdating\\nUpdated\\nT3 thread metadata"
+  + "Update\\nUpdating\\nUpdated\\nFide thread metadata"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Updating T3 thread metadata"
+  + "Updating Fide thread metadata"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Updated T3 thread metadata"
+  + "Updated Fide thread metadata"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Failed to update T3 thread metadata"
+  + "Failed to update Fide thread metadata"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Declined to update T3 thread metadata"
+  + "Declined to update Fide thread metadata"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Stopped updating T3 thread metadata"
+  + "Stopped updating Fide thread metadata"
+packages/client-runtime/src/work-log/t3ToolSentences.ts
+  - "Updating T3 thread metadata"
+  + "Updating Fide thread metadata"
+packages/client-runtime/src/work-log/threadFeed.ts
+  - "Feedback for the T3 team"
+  + "Feedback for the Fide team"
+packages/contracts/src/agentTools.ts
+  - "\" is reserved for T3 Code."
+  + "\" is reserved for Fide."
+packages/contracts/src/browserImport.ts
+  - "Give T3 Code Full Disk Access in System Settings → Privacy & Security, then retry."
+  + "Give Fide Full Disk Access in System Settings → Privacy & Security, then retry."
+packages/contracts/src/device.ts
+  - "Device support needs npm, which is not on the T3 server's PATH. Install npm (it comes with Node.js from nodejs.org), restart T3 Code, then retry."
+  + "Device support needs npm, which is not on the Fide server's PATH. Install npm (it comes with Node.js from nodejs.org), restart Fide, then retry."
+packages/contracts/src/guestShare.ts
+  - "Guest links need a running T3 Connect tunnel."
+  + "Guest links need a running Fide Connect tunnel."
+packages/contracts/src/managedPolicy.ts
+  - " manages T3 Code updates."
+  + " manages Fide updates."
+packages/contracts/src/managedPolicy.ts
+  - "T3 Connect"
+  + "Fide Connect"
+packages/contracts/src/orchestrationV2.ts
+  - "[T3 Code: the agent in T3 thread "
+  + "[Fide: the agent in Fide thread "
+packages/contracts/src/orchestrationV2.ts
+  - "[T3 Code: the agent in T3 thread "
+  + "[Fide: the agent in Fide thread "
+packages/contracts/src/orchestrationV2.ts
+  - "[T3 Code: scheduled task "
+  + "[Fide: scheduled task "
+packages/contracts/src/orchestrationV2.ts
+  - "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+  + "[Fide: this message came through Fide's tools, not from the user typing in this chat.]"
+packages/contracts/src/orchestratorMcp.ts
+  - "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without T3 Connect remote access or run permission."
+  + "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without Fide Connect remote access or run permission."
+packages/contracts/src/orchestratorMcp.ts
+  - "secretRef (default) for a T3 tool; file for a command."
+  + "secretRef (default) for a Fide tool; file for a command."
+packages/contracts/src/preview.ts
+  - "This server shares a process group with T3 Code, an agent, or a terminal shell, so it can't be stopped on its own."
+  + "This server shares a process group with Fide, an agent, or a terminal shell, so it can't be stopped on its own."
+packages/contracts/src/pullRequest.ts
+  - "No project in T3 Code is on "
+  + "No project in Fide is on "
+packages/contracts/src/pullRequest.ts
+  - " is not a project in T3 Code. Add it as a project to read its change requests."
+  + " is not a project in Fide. Add it as a project to read its change requests."
+packages/contracts/src/relay.ts
+  - "Links an authenticated cloud user to a T3 environment."
+  + "Links an authenticated cloud user to a Fide environment."
+packages/contracts/src/relay.ts
+  - "Clerk session or OAuth bearer token for the signed-in T3 Connect user."
+  + "Clerk session or OAuth bearer token for the signed-in Fide Connect user."
+packages/contracts/src/relay.ts
+  - "T3 Code Relay API"
+  + "Fide Relay API"
+packages/contracts/src/relay.ts
+  - "Control-plane API for linking T3 environments, connecting authorized clients, and publishing agent activity."
+  + "Control-plane API for linking Fide environments, connecting authorized clients, and publishing agent activity."
+packages/contracts/src/t3ProjectFile.ts
+  - "Display name for the script, shown in the T3 Code scripts menu."
+  + "Display name for the script, shown in the Fide scripts menu."
+packages/contracts/src/t3ProjectFile.ts
+  - "Shell command executed in a T3 Code terminal at the project root."
+  + "Shell command executed in a Fide terminal at the project root."
+packages/contracts/src/t3ProjectFile.ts
+  - "When true, T3 stops this action's terminal and child processes when its thread settles."
+  + "When true, Fide stops this action's terminal and child processes when its thread settles."
+packages/contracts/src/t3ProjectFile.ts
+  - "A project script that team members can import into T3 Code."
+  + "A project script that team members can import into Fide."
+packages/contracts/src/t3ProjectFile.ts
+  - "Workspace-relative path to the project icon (e.g. \"assets/logo.svg\"). Checked before T3 Code\\'s built-in icon locations."
+  + "Workspace-relative path to the project icon (e.g. \"assets/logo.svg\"). Checked before Fide\\'s built-in icon locations."
+packages/contracts/src/t3ProjectFile.ts
+  - "Where new threads start for this repository: \"worktree\" for a fresh git worktree, \"local\" for the current checkout. A per-project setting in T3 Code overrides this; when neither is set, the global default applies."
+  + "Where new threads start for this repository: \"worktree\" for a fresh git worktree, \"local\" for the current checkout. A per-project setting in Fide overrides this; when neither is set, the global default applies."
+packages/contracts/src/t3ProjectFile.ts
+  - "How new worktrees populate git submodules: \"recursive\" (the default) initializes nested submodules too, \"top-level\" initializes only those declared by this repository, and \"none\" leaves every submodule empty for a setup script to handle. A project or environment setting in T3 Code overrides this."
+  + "How new worktrees populate git submodules: \"recursive\" (the default) initializes nested submodules too, \"top-level\" initializes only those declared by this repository, and \"none\" leaves every submodule empty for a setup script to handle. A project or environment setting in Fide overrides this."
+packages/contracts/src/t3ProjectFile.ts
+  - "Repositories inside the project folder that T3 Code should leave out of the project, as paths relative to it, such as vendor/big. They are then neither reviewed on their own nor given worktrees."
+  + "Repositories inside the project folder that Fide should leave out of the project, as paths relative to it, such as vendor/big. They are then neither reviewed on their own nor given worktrees."
+packages/contracts/src/t3ProjectFile.ts
+  - "Shell command that lays out a thread's folder for a project tracking several repositories, in place of T3 Code's own worktrees and links. It runs in the project folder with T3_WORKTREE_ROOT (the folder to fill), T3_WORKTREE_PROJECT_PATH (where the project folder goes inside it), T3_WORKTREE_BRANCH, T3_WORKTREE_BASE, T3_WORKTREE_REPOSITORIES (the chosen repositories, one path per line) and T3_PROJECT_ROOT set. Each of the project's repositories it checks out at the same relative place is adopted as the thread's checkout of it, and must be a git worktree of that repository on T3_WORKTREE_BRANCH. It runs again when the folder goes missing, so it must cope with the branch already existing. It has ten minutes."
+  + "Shell command that lays out a thread's folder for a project tracking several repositories, in place of Fide's own worktrees and links. It runs in the project folder with T3_WORKTREE_ROOT (the folder to fill), T3_WORKTREE_PROJECT_PATH (where the project folder goes inside it), T3_WORKTREE_BRANCH, T3_WORKTREE_BASE, T3_WORKTREE_REPOSITORIES (the chosen repositories, one path per line) and T3_PROJECT_ROOT set. Each of the project's repositories it checks out at the same relative place is adopted as the thread's checkout of it, and must be a git worktree of that repository on T3_WORKTREE_BRANCH. It runs again when the folder goes missing, so it must cope with the branch already existing. It has ten minutes."
+packages/contracts/src/t3ProjectFile.ts
+  - "Shell command that takes the thread's folder down again, with the same variables. It can run on a folder that is partly gone, and should delete what create generated. T3 Code removes the checkouts it leaves behind."
+  + "Shell command that takes the thread's folder down again, with the same variables. It can run on a folder that is partly gone, and should delete what create generated. Fide removes the checkouts it leaves behind."
+packages/contracts/src/t3ProjectFile.ts
+  - "Project scripts shared with everyone who opens this repository in T3 Code."
+  + "Project scripts shared with everyone who opens this repository in Fide."
+packages/contracts/src/t3ProjectFile.ts
+  - "T3 project file"
+  + "Fide project file"
+packages/contracts/src/t3ProjectFile.ts
+  - "Checked-in project configuration for T3 Code (t3.json at the repository root). See https://t3.codes for documentation."
+  + "Checked-in project configuration for Fide (t3.json at the repository root). See https://t3.codes for documentation."
+packages/provider-opencode/src/settings.ts
+  - "Leave blank to let T3 Code spawn the server when needed."
+  + "Leave blank to let Fide spawn the server when needed."
+packages/provider-testing/src/replayWorkspace.ts
+  - "T3 Code Test"
+  + "Fide Test"
+packages/shared/src/authScopeOptions.ts
+  - "Update relay preferences or unlink T3 Connect."
+  + "Update relay preferences or unlink Fide Connect."
+packages/shared/src/authScopeOptions.ts
+  - "Set up or replace T3 Connect, including its trusted pairing credential issuer."
+  + "Set up or replace Fide Connect, including its trusted pairing credential issuer."
+packages/shared/src/codexAuthCallback.ts
+  - "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>T3 Code</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to T3 Code</h1><p>Your sign-in response has been received. T3 Code is finishing the connection. You can close this tab.</p></main></body></html>"
+  + "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>Fide</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to Fide</h1><p>Your sign-in response has been received. Fide is finishing the connection. You can close this tab.</p></main></body></html>"
+packages/shared/src/codexAuthCallback.ts
+  - "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in T3 Code."
+  + "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in Fide."
+packages/shared/src/codexAuthHandoff.ts
+  - "Invalid T3 Code return address."
+  + "Invalid Fide return address."
+packages/shared/src/managedPolicyFile.ts
+  - "T3 Code cannot use the managed policy at "
+  + "Fide cannot use the managed policy at "
+packages/shared/src/managedPolicyFile.ts
+  - " is not a T3 Code policy value"
+  + " is not a Fide policy value"
+packages/shared/src/managedPolicyFile.ts
+  - "set the Organization policy whenever another T3 Code policy is set"
+  + "set the Organization policy whenever another Fide policy is set"
+packages/shared/src/managedPolicyFile.ts
+  - "this T3 Code install cannot load its registry reader; reinstall T3 Code"
+  + "this Fide install cannot load its registry reader; reinstall Fide"
+packages/shared/src/managedPolicyFile.ts
+  - " is not a T3 Code policy key"
+  + " is not a Fide policy key"
+packages/shared/src/managedPolicyFile.ts
+  - " is not a T3 Code policy key"
+  + " is not a Fide policy key"
+packages/shared/src/mobileTheme.ts
+  - "T3 Code"
+  + "Fide"
+packages/shared/src/otelEnvironment.ts
+  - ", which T3 Code does not export to, so "
+  + ", which Fide does not export to, so "
+packages/shared/src/promptLinks.ts
+  - " characters, so T3 Code did not open it."
+  + " characters, so Fide did not open it."
+packages/shared/src/promptLinks.ts
+  - "This prompt had only hidden characters, so it may be malicious. T3 Code did not open it."
+  + "This prompt had only hidden characters, so it may be malicious. Fide did not open it."
+packages/shared/src/promptLinks.ts
+  - "This link names a pull request T3 Code cannot read."
+  + "This link names a pull request Fide cannot read."
+packages/shared/src/promptLinks.ts
+  - "This link names a repository T3 Code cannot read."
+  + "This link names a repository Fide cannot read."
+packages/shared/src/promptLinksCopy.ts
+  - " characters, so T3 Code did not open it."
+  + " characters, so Fide did not open it."
+packages/shared/src/promptLinksCopy.ts
+  - "This prompt had only hidden characters, so it may be malicious. T3 Code did not open it."
+  + "This prompt had only hidden characters, so it may be malicious. Fide did not open it."
+packages/shared/src/promptLinksCopy.ts
+  - "This link names a pull request T3 Code cannot read."
+  + "This link names a pull request Fide cannot read."
+packages/shared/src/promptLinksCopy.ts
+  - "This link names a repository T3 Code cannot read."
+  + "This link names a repository Fide cannot read."
+packages/shared/src/relayClient.ts
+  - "T3 Code does not provide a managed relay client binary for "
+  + "Fide does not provide a managed relay client binary for "
+packages/shared/src/speechCopy.ts
+  - " sends the recording to OpenRouter. OpenRouter chooses who runs your model. T3 requests zero data retention; your OpenRouter account may allow safety retention."
+  + " sends the recording to OpenRouter. OpenRouter chooses who runs your model. Fide requests zero data retention; your OpenRouter account may allow safety retention."
+packages/shared/src/t3McpToolPresentation.ts
+  - "T3 threads"
+  + "Fide threads"
+packages/shared/src/t3McpToolPresentation.ts
+  - "a T3 thread"
+  + "a Fide thread"
+packages/shared/src/t3McpToolPresentation.ts
+  - "T3 threads"
+  + "Fide threads"
+packages/shared/src/t3McpToolPresentation.ts
+  - "a T3 thread"
+  + "a Fide thread"
+packages/shared/src/t3McpToolPresentation.ts
+  - "to a T3 thread"
+  + "to a Fide thread"
+packages/shared/src/t3McpToolPresentation.ts
+  - "for a T3 thread"
+  + "for a Fide thread"
+packages/shared/src/t3McpToolPresentation.ts
+  - "a T3 thread"
+  + "a Fide thread"
+packages/shared/src/t3McpToolPresentation.ts
+  - "T3 thread metadata"
+  + "Fide thread metadata"
+packages/shared/src/t3McpToolPresentationCopy.ts
+  - "Create T3 threads"
+  + "Create Fide threads"
+packages/shared/src/t3McpToolPresentationCopy.ts
+  - "Start a T3 thread"
+  + "Start a Fide thread"
+packages/shared/src/t3McpToolPresentationCopy.ts
+  - "List T3 threads"
+  + "List Fide threads"
+packages/shared/src/t3McpToolPresentationCopy.ts
+  - "Read a T3 thread"
+  + "Read a Fide thread"
+packages/shared/src/t3McpToolPresentationCopy.ts
+  - "Send to a T3 thread"
+  + "Send to a Fide thread"
+packages/shared/src/t3McpToolPresentationCopy.ts
+  - "Wait for a T3 thread"
+  + "Wait for a Fide thread"
+packages/shared/src/t3McpToolPresentationCopy.ts
+  - "Interrupt a T3 thread"
+  + "Interrupt a Fide thread"
+packages/shared/src/t3McpToolPresentationCopy.ts
+  - "Update T3 thread metadata"
+  + "Update Fide thread metadata"
+packages/shared/src/themeCss.ts
+  - "Themes restyle T3 Code on web and desktop. Mobile does not use them."
+  + "Themes restyle Fide on web and desktop. Mobile does not use them."
+packages/shared/src/themeCss.ts
+  - "To undo, set `t3-code`, the stock T3 Code theme, or another built-in theme. An empty `current` means the stock theme or no environment theme."
+  + "To undo, set `t3-code`, the stock Fide theme, or another built-in theme. An empty `current` means the stock theme or no environment theme."
+packages/shared/src/usageLimits.ts
+  - "I've reached the limit for using my ChatGPT plan in T3 Code. Could you increase our workspace's usage limits so I can continue?\\n\\nGo to admin.openai.com → Workspace → Usage limits. Thank you!"
+  + "I've reached the limit for using my ChatGPT plan in Fide. Could you increase our workspace's usage limits so I can continue?\\n\\nGo to admin.openai.com → Workspace → Usage limits. Thank you!"
+packages/ssh/src/auth.ts
+  - "#!/bin/sh\n# Invoked by ssh via SSH_ASKPASS when T3 Code re-runs ssh with a cached password\n# from the renderer's in-app prompt. We never expose a native dialog here - if\n# T3_SSH_AUTH_SECRET is missing, that's a caller bug and we fail loudly.\nif [ \"\\${T3_SSH_AUTH_SECRET+x}\" = \"x\" ]; then\n  printf \"%s\\\\n\" \"$T3_SSH_AUTH_SECRET\"\n  exit 0\nfi\nprintf 'T3 Code ssh-askpass invoked without T3_SSH_AUTH_SECRET.\\\\n' >&2\nexit 1\n"
+  + "#!/bin/sh\n# Invoked by ssh via SSH_ASKPASS when Fide re-runs ssh with a cached password\n# from the renderer's in-app prompt. We never expose a native dialog here - if\n# T3_SSH_AUTH_SECRET is missing, that's a caller bug and we fail loudly.\nif [ \"\\${T3_SSH_AUTH_SECRET+x}\" = \"x\" ]; then\n  printf \"%s\\\\n\" \"$T3_SSH_AUTH_SECRET\"\n  exit 0\nfi\nprintf 'Fide ssh-askpass invoked without T3_SSH_AUTH_SECRET.\\\\n' >&2\nexit 1\n"
+packages/ssh/src/auth.ts
+  - "// Invoked by ssh via SSH_ASKPASS when T3 Code re-runs ssh with a cached password\n// from the renderer's in-app prompt. Answers from T3_SSH_AUTH_SECRET only and\n// never reads its arguments; if the secret is missing, that's a caller bug and\n// we fail loudly.\nif (\"T3_SSH_AUTH_SECRET\" in process.env) {\n  process.stdout.write((process.env.T3_SSH_AUTH_SECRET || \"\") + \"\\\\n\");\n  process.exit(0);\n}\nprocess.stderr.write(\"T3 Code ssh-askpass invoked without T3_SSH_AUTH_SECRET.\\\\n\");\nprocess.exit(1);\n"
+  + "// Invoked by ssh via SSH_ASKPASS when Fide re-runs ssh with a cached password\n// from the renderer's in-app prompt. Answers from T3_SSH_AUTH_SECRET only and\n// never reads its arguments; if the secret is missing, that's a caller bug and\n// we fail loudly.\nif (\"T3_SSH_AUTH_SECRET\" in process.env) {\n  process.stdout.write((process.env.T3_SSH_AUTH_SECRET || \"\") + \"\\\\n\");\n  process.exit(0);\n}\nprocess.stderr.write(\"Fide ssh-askpass invoked without T3_SSH_AUTH_SECRET.\\\\n\");\nprocess.exit(1);\n"
+packages/ssh/src/tunnel.ts
+  - "#!/bin/sh\nset -eu\n@@T3_NODE_ENV_SCRIPT@@\nT3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@\nif [ -n \"$T3_NODE_SCRIPT_PATH\" ]; then\n  # Dev mode: a source checkout on the remote. This is the only path that\n  # needs Node, so Node discovery runs here and nowhere else.\n  ensure_remote_node_path || true\n  if ! command -v node >/dev/null 2>&1; then\n    printf 'Remote host is missing node on PATH. Install Node or configure a supported version manager for non-interactive shells.\\\\n' >&2\n    exit 1\n  fi\n  exec node \"$T3_NODE_SCRIPT_PATH\" \"$@\"\nfi\nT3_ARCHIVE_VERSION=@@T3_ARCHIVE_VERSION@@\nif [ -z \"$T3_ARCHIVE_VERSION\" ]; then\n  printf 'No t3 release version was provided for the remote runtime.\\\\n' >&2\n  exit 1\nfi\nT3_SYSTEM_EXECUTABLE=\"$(command -v t3 2>/dev/null || true)\"\nif [ -n \"$T3_SYSTEM_EXECUTABLE\" ] && T3_SYSTEM_VERSION=\"$(\"$T3_SYSTEM_EXECUTABLE\" --version 2>/dev/null)\" && [ \"$T3_SYSTEM_VERSION\" = \"t3 v$T3_ARCHIVE_VERSION\" ]; then\n  # A matching host-provided runtime supports platforms such as musl Linux,\n  # where the portable release archive cannot run.\n  exec \"$T3_SYSTEM_EXECUTABLE\" \"$@\"\nfi\n# Self-contained release archive: no Node, npm, or compiler on the remote.\n# Unpacked into the pinned-runtime layout so \\`t3 service install\\` reuses it.\nT3_RELEASE_BASE_URL=@@T3_RELEASE_BASE_URL@@\nT3_RELEASE_BASE_URL_SHOWN=@@T3_RELEASE_BASE_URL_SHOWN@@\nT3_RUNTIME_DIR=\"$HOME/.t3/runtime/versions/$T3_ARCHIVE_VERSION\"\nt3_runtime_ready() {\n  [ -x \"$T3_RUNTIME_DIR/t3\" ] && [ \"$(cat \"$T3_RUNTIME_DIR/.install-complete\" 2>/dev/null)\" = \"$T3_ARCHIVE_VERSION\" ]\n}\nif ! t3_runtime_ready; then\n  mkdir -p \"$HOME/.t3/runtime/versions\"\n  T3_LOCK=\"$HOME/.t3/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock\"\n  # uutils mkdir can report success on EEXIST, so use shell noclobber.\n  # An empty lock gets a short grace period for its owner to publish a PID.\n  T3_LOCK_WAITED=0\n  T3_LOCK_UNOWNED=0\n  while ! (set -C; printf '%s\\\\n' \"$$\" > \"$T3_LOCK\") 2>/dev/null; do\n    T3_LOCK_OWNER=\"$(cat \"$T3_LOCK\" 2>/dev/null || true)\"\n    if [ -n \"$T3_LOCK_OWNER\" ]; then\n      T3_LOCK_UNOWNED=0\n      if ! kill -0 \"$T3_LOCK_OWNER\" 2>/dev/null; then\n        rm -rf \"$T3_LOCK\"\n        continue\n      fi\n    else\n      T3_LOCK_UNOWNED=$((T3_LOCK_UNOWNED + 1))\n      if [ \"$T3_LOCK_UNOWNED\" -ge 5 ]; then\n        rm -rf \"$T3_LOCK\"\n        continue\n      fi\n    fi\n    if [ \"$T3_LOCK_WAITED\" -ge @@T3_ARCHIVE_LOCK_WAIT_SECONDS@@ ]; then\n      printf 'Another t3 %s installation has held %s for too long.\\\\n' \"$T3_ARCHIVE_VERSION\" \"$T3_LOCK\" >&2\n      exit 1\n    fi\n    sleep 1\n    T3_LOCK_WAITED=$((T3_LOCK_WAITED + 1))\n  done\n  trap 'rm -rf \"$T3_LOCK\"' EXIT\nfi\nif ! t3_runtime_ready; then\n  # Keep aligned with CLI_ARCHIVE_PLATFORM_KEYS in packages/shared/src/cliRelease.ts.\n  case \"$(uname -s) $(uname -m)\" in\n    \"Darwin arm64\") T3_PLATFORM_KEY=\"darwin-arm64\" ;;\n    \"Linux arm64\" | \"Linux aarch64\") T3_PLATFORM_KEY=\"linux-arm64\" ;;\n    \"Linux x86_64\" | \"Linux amd64\") T3_PLATFORM_KEY=\"linux-x64\" ;;\n    *) printf 'Remote host %s has no t3 release archive.\\\\n' \"$(uname -s) $(uname -m)\" >&2; exit 1 ;;\n  esac\n  T3_ARCHIVE=\"t3-$T3_ARCHIVE_VERSION-$T3_PLATFORM_KEY.tar.gz\"\n  if ! command -v tar >/dev/null 2>&1; then\n    printf 'Remote host needs tar to unpack %s. Install tar on it and try again.\\\\n' \"$T3_ARCHIVE\" >&2\n    exit 1\n  fi\n  T3_STAGING=\"$(mktemp -d \"$HOME/.t3/runtime/versions/.staging-XXXXXX\")\"\n  trap 'rm -rf \"$T3_STAGING\" \"$T3_LOCK\"' EXIT\n  t3_fetch() {\n    if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time \"$3\" \"$1\" -o \"$2\"\n    elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 \"$1\" -O \"$2\"\n    else printf 'Remote host needs curl or wget to download %s.\\\\n' \"$T3_ARCHIVE\" >&2; exit 1\n    fi || {\n      printf 'Could not download t3 %s from %s. If this host cannot reach it, install t3 %s on it with https://t3.codes/install.sh (T3CODE_VERSION=%s; T3CODE_RELEASE_BASE_URL selects a mirror).\\\\n' \"$T3_ARCHIVE_VERSION\" \"$T3_RELEASE_BASE_URL_SHOWN\" \"$T3_ARCHIVE_VERSION\" \"$T3_ARCHIVE_VERSION\" >&2\n      exit 1\n    }\n  }\n  t3_fetch \"$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/SHA256SUMS\" \"$T3_STAGING/SHA256SUMS\" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@\n  t3_fetch \"$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/$T3_ARCHIVE\" \"$T3_STAGING/$T3_ARCHIVE\" @@T3_ARCHIVE_DOWNLOAD_SECONDS@@\n  T3_EXPECTED=\"$(grep \" \\\\*\\\\{0,1\\\\}$T3_ARCHIVE$\" \"$T3_STAGING/SHA256SUMS\" | cut -d' ' -f1)\"\n  if command -v sha256sum >/dev/null 2>&1; then\n    T3_ACTUAL=\"$(sha256sum < \"$T3_STAGING/$T3_ARCHIVE\" | cut -d' ' -f1)\"\n  else\n    T3_ACTUAL=\"$(shasum -a 256 < \"$T3_STAGING/$T3_ARCHIVE\" | cut -d' ' -f1)\"\n  fi\n  if [ -z \"$T3_EXPECTED\" ] || [ \"$T3_ACTUAL\" != \"$T3_EXPECTED\" ]; then\n    printf 'Checksum mismatch for %s.\\\\n' \"$T3_ARCHIVE\" >&2; exit 1\n  fi\n  if ! T3_TAR_ERROR=\"$(tar -xzf \"$T3_STAGING/$T3_ARCHIVE\" -C \"$T3_STAGING\" --strip-components=1 2>&1)\"; then\n    # Some tars (BusyBox) gunzip internally, so gzip is only blamed once extraction fails.\n    if command -v gzip >/dev/null 2>&1; then printf '%s\\\\n' \"$T3_TAR_ERROR\" >&2\n    else printf 'Remote host needs gzip to unpack %s. Install gzip on it and try again.\\\\n' \"$T3_ARCHIVE\" >&2\n    fi\n    exit 1\n  fi\n  rm -f \"$T3_STAGING/$T3_ARCHIVE\" \"$T3_STAGING/SHA256SUMS\"\n  # Prove the binary runs here (libc, arch) before marking it ready, or every\n  # later launch would exec a broken install instead of retrying.\n  if ! \"$T3_STAGING/t3\" --version >/dev/null 2>&1; then\n    printf 'The t3 %s executable does not run on this host.\\\\n' \"$T3_ARCHIVE_VERSION\" >&2; exit 1\n  fi\n  printf '%s\\\\n' \"$T3_ARCHIVE_VERSION\" > \"$T3_STAGING/.install-complete\"\n  rm -rf \"$T3_RUNTIME_DIR\"\n  mv \"$T3_STAGING\" \"$T3_RUNTIME_DIR\"\nfi\nif [ -n \"\\${T3_LOCK:-}\" ]; then\n  rm -rf \"$T3_LOCK\"\n  trap - EXIT\nfi\nexec \"$T3_RUNTIME_DIR/t3\" \"$@\"\n"
+  + "#!/bin/sh\nset -eu\n@@T3_NODE_ENV_SCRIPT@@\nT3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@\nif [ -n \"$T3_NODE_SCRIPT_PATH\" ]; then\n  # Dev mode: a source checkout on the remote. This is the only path that\n  # needs Node, so Node discovery runs here and nowhere else.\n  ensure_remote_node_path || true\n  if ! command -v node >/dev/null 2>&1; then\n    printf 'Remote host is missing node on PATH. Install Node or configure a supported version manager for non-interactive shells.\\\\n' >&2\n    exit 1\n  fi\n  exec node \"$T3_NODE_SCRIPT_PATH\" \"$@\"\nfi\nT3_ARCHIVE_VERSION=@@T3_ARCHIVE_VERSION@@\nif [ -z \"$T3_ARCHIVE_VERSION\" ]; then\n  printf 'No t3 release version was provided for the remote runtime.\\\\n' >&2\n  exit 1\nfi\nT3_SYSTEM_EXECUTABLE=\"$(command -v t3 2>/dev/null || true)\"\nif [ -n \"$T3_SYSTEM_EXECUTABLE\" ] && T3_SYSTEM_VERSION=\"$(\"$T3_SYSTEM_EXECUTABLE\" --version 2>/dev/null)\" && [ \"$T3_SYSTEM_VERSION\" = \"t3 v$T3_ARCHIVE_VERSION\" ]; then\n  # A matching host-provided runtime supports platforms such as musl Linux,\n  # where the portable release archive cannot run.\n  exec \"$T3_SYSTEM_EXECUTABLE\" \"$@\"\nfi\n# Self-contained release archive: no Node, npm, or compiler on the remote.\n# Unpacked into the pinned-runtime layout so \\`fide service install\\` reuses it.\nT3_RELEASE_BASE_URL=@@T3_RELEASE_BASE_URL@@\nT3_RELEASE_BASE_URL_SHOWN=@@T3_RELEASE_BASE_URL_SHOWN@@\nT3_RUNTIME_DIR=\"$HOME/.t3/runtime/versions/$T3_ARCHIVE_VERSION\"\nt3_runtime_ready() {\n  [ -x \"$T3_RUNTIME_DIR/t3\" ] && [ \"$(cat \"$T3_RUNTIME_DIR/.install-complete\" 2>/dev/null)\" = \"$T3_ARCHIVE_VERSION\" ]\n}\nif ! t3_runtime_ready; then\n  mkdir -p \"$HOME/.t3/runtime/versions\"\n  T3_LOCK=\"$HOME/.t3/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock\"\n  # uutils mkdir can report success on EEXIST, so use shell noclobber.\n  # An empty lock gets a short grace period for its owner to publish a PID.\n  T3_LOCK_WAITED=0\n  T3_LOCK_UNOWNED=0\n  while ! (set -C; printf '%s\\\\n' \"$$\" > \"$T3_LOCK\") 2>/dev/null; do\n    T3_LOCK_OWNER=\"$(cat \"$T3_LOCK\" 2>/dev/null || true)\"\n    if [ -n \"$T3_LOCK_OWNER\" ]; then\n      T3_LOCK_UNOWNED=0\n      if ! kill -0 \"$T3_LOCK_OWNER\" 2>/dev/null; then\n        rm -rf \"$T3_LOCK\"\n        continue\n      fi\n    else\n      T3_LOCK_UNOWNED=$((T3_LOCK_UNOWNED + 1))\n      if [ \"$T3_LOCK_UNOWNED\" -ge 5 ]; then\n        rm -rf \"$T3_LOCK\"\n        continue\n      fi\n    fi\n    if [ \"$T3_LOCK_WAITED\" -ge @@T3_ARCHIVE_LOCK_WAIT_SECONDS@@ ]; then\n      printf 'Another fide %s installation has held %s for too long.\\\\n' \"$T3_ARCHIVE_VERSION\" \"$T3_LOCK\" >&2\n      exit 1\n    fi\n    sleep 1\n    T3_LOCK_WAITED=$((T3_LOCK_WAITED + 1))\n  done\n  trap 'rm -rf \"$T3_LOCK\"' EXIT\nfi\nif ! t3_runtime_ready; then\n  # Keep aligned with CLI_ARCHIVE_PLATFORM_KEYS in packages/shared/src/cliRelease.ts.\n  case \"$(uname -s) $(uname -m)\" in\n    \"Darwin arm64\") T3_PLATFORM_KEY=\"darwin-arm64\" ;;\n    \"Linux arm64\" | \"Linux aarch64\") T3_PLATFORM_KEY=\"linux-arm64\" ;;\n    \"Linux x86_64\" | \"Linux amd64\") T3_PLATFORM_KEY=\"linux-x64\" ;;\n    *) printf 'Remote host %s has no t3 release archive.\\\\n' \"$(uname -s) $(uname -m)\" >&2; exit 1 ;;\n  esac\n  T3_ARCHIVE=\"t3-$T3_ARCHIVE_VERSION-$T3_PLATFORM_KEY.tar.gz\"\n  if ! command -v tar >/dev/null 2>&1; then\n    printf 'Remote host needs tar to unpack %s. Install tar on it and try again.\\\\n' \"$T3_ARCHIVE\" >&2\n    exit 1\n  fi\n  T3_STAGING=\"$(mktemp -d \"$HOME/.t3/runtime/versions/.staging-XXXXXX\")\"\n  trap 'rm -rf \"$T3_STAGING\" \"$T3_LOCK\"' EXIT\n  t3_fetch() {\n    if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time \"$3\" \"$1\" -o \"$2\"\n    elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 \"$1\" -O \"$2\"\n    else printf 'Remote host needs curl or wget to download %s.\\\\n' \"$T3_ARCHIVE\" >&2; exit 1\n    fi || {\n      printf 'Could not download t3 %s from %s. If this host cannot reach it, install t3 %s on it with https://t3.codes/install.sh (T3CODE_VERSION=%s; T3CODE_RELEASE_BASE_URL selects a mirror).\\\\n' \"$T3_ARCHIVE_VERSION\" \"$T3_RELEASE_BASE_URL_SHOWN\" \"$T3_ARCHIVE_VERSION\" \"$T3_ARCHIVE_VERSION\" >&2\n      exit 1\n    }\n  }\n  t3_fetch \"$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/SHA256SUMS\" \"$T3_STAGING/SHA256SUMS\" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@\n  t3_fetch \"$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/$T3_ARCHIVE\" \"$T3_STAGING/$T3_ARCHIVE\" @@T3_ARCHIVE_DOWNLOAD_SECONDS@@\n  T3_EXPECTED=\"$(grep \" \\\\*\\\\{0,1\\\\}$T3_ARCHIVE$\" \"$T3_STAGING/SHA256SUMS\" | cut -d' ' -f1)\"\n  if command -v sha256sum >/dev/null 2>&1; then\n    T3_ACTUAL=\"$(sha256sum < \"$T3_STAGING/$T3_ARCHIVE\" | cut -d' ' -f1)\"\n  else\n    T3_ACTUAL=\"$(shasum -a 256 < \"$T3_STAGING/$T3_ARCHIVE\" | cut -d' ' -f1)\"\n  fi\n  if [ -z \"$T3_EXPECTED\" ] || [ \"$T3_ACTUAL\" != \"$T3_EXPECTED\" ]; then\n    printf 'Checksum mismatch for %s.\\\\n' \"$T3_ARCHIVE\" >&2; exit 1\n  fi\n  if ! T3_TAR_ERROR=\"$(tar -xzf \"$T3_STAGING/$T3_ARCHIVE\" -C \"$T3_STAGING\" --strip-components=1 2>&1)\"; then\n    # Some tars (BusyBox) gunzip internally, so gzip is only blamed once extraction fails.\n    if command -v gzip >/dev/null 2>&1; then printf '%s\\\\n' \"$T3_TAR_ERROR\" >&2\n    else printf 'Remote host needs gzip to unpack %s. Install gzip on it and try again.\\\\n' \"$T3_ARCHIVE\" >&2\n    fi\n    exit 1\n  fi\n  rm -f \"$T3_STAGING/$T3_ARCHIVE\" \"$T3_STAGING/SHA256SUMS\"\n  # Prove the binary runs here (libc, arch) before marking it ready, or every\n  # later launch would exec a broken install instead of retrying.\n  if ! \"$T3_STAGING/t3\" --version >/dev/null 2>&1; then\n    printf 'The t3 %s executable does not run on this host.\\\\n' \"$T3_ARCHIVE_VERSION\" >&2; exit 1\n  fi\n  printf '%s\\\\n' \"$T3_ARCHIVE_VERSION\" > \"$T3_STAGING/.install-complete\"\n  rm -rf \"$T3_RUNTIME_DIR\"\n  mv \"$T3_STAGING\" \"$T3_RUNTIME_DIR\"\nfi\nif [ -n \"\\${T3_LOCK:-}\" ]; then\n  rm -rf \"$T3_LOCK\"\n  trap - EXIT\nfi\nexec \"$T3_RUNTIME_DIR/t3\" \"$@\"\n"
+packages/ssh/src/tunnel.ts
+  - "set -eu\n@@T3_NODE_ENV_SCRIPT@@\nSTATE_KEY=\"$1\"\nLAUNCHER_ID=\"\\${2:-}\"\nSTATE_DIR=\"$HOME/.t3/ssh-launch/$STATE_KEY\"\nDEFAULT_SERVER_HOME=\"$HOME/.t3\"\nDEFAULT_RUNTIME_FILE=\"$DEFAULT_SERVER_HOME/userdata/server-runtime.json\"\nPORT_FILE=\"$STATE_DIR/port\"\nPID_FILE=\"$STATE_DIR/pid\"\nMANAGED_FILE=\"$STATE_DIR/managed\"\nLOG_FILE=\"$STATE_DIR/server.log\"\nRUNNER_FILE=\"$STATE_DIR/run-t3.sh\"\nRUNNER_NEXT=\"$STATE_DIR/run-t3.next.$$\"\nLAUNCH_LOCK=\"$DEFAULT_SERVER_HOME/ssh-launch/.launch.lock\"\nLAUNCH_BREAK_LOCK=\"$LAUNCH_LOCK.break\"\n@@T3_ENSURE_T3_HOME_SCRIPT@@\nmkdir -p \"$STATE_DIR\"\n# The state directory and log are for their owner only. A umask set here would reach the server.\nchmod 700 \"$STATE_DIR\"\ncleanup_launch() {\n  rm -f \"$RUNNER_NEXT\"\n  for OWNED_LOCK in \"$LAUNCH_LOCK\" \"$LAUNCH_BREAK_LOCK\"; do\n    if [ \"$(cat \"$OWNED_LOCK\" 2>/dev/null || true)\" = \"$$\" ]; then\n      rm -f \"$OWNED_LOCK\"\n    fi\n  done\n}\ntrap cleanup_launch EXIT\n# A dropped SSH session signals the launch (PIPE on its next write); exit so\n# the lock is released.\ntrap 'exit 1' HUP INT PIPE TERM\ncat >\"$RUNNER_NEXT\" <<'SH'\n@@T3_RUNNER_SCRIPT@@\nSH\nchmod 700 \"$RUNNER_NEXT\"\nT3_ARCHIVE_MODE=@@T3_ARCHIVE_MODE@@\nif [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n  # The archive ships the helpers below inside the executable; the remote\n  # needs no Node at all. Resolving the runner once here also downloads the\n  # archive before the port and readiness probes rely on it.\n  \"$RUNNER_NEXT\" --version >/dev/null\nelif ! ensure_remote_node_path; then\n  if ! command -v node >/dev/null 2>&1; then\n    printf 'Remote host is missing node on PATH. Install Node or configure a supported version manager for non-interactive shells.\\\\n' >&2\n  fi\n  exit 1\nfi\n# Recovery runs under its own lock and re-reads the owner there, so a waiter\n# that judged an earlier lock stale cannot remove its successor's lock. No\n# launch removes another's recovery lock: only SIGKILL inside these lines\n# leaves one behind, and the wait below then fails naming it.\ndiscard_stale_launch_lock() {\n  (set -C; printf '%s\\\\n' \"$$\" >\"$LAUNCH_BREAK_LOCK\") 2>/dev/null || return 1\n  if [ \"$(cat \"$LAUNCH_LOCK\" 2>/dev/null || true)\" = \"$1\" ]; then\n    rm -f \"$LAUNCH_LOCK\"\n  fi\n  rm -f \"$LAUNCH_BREAK_LOCK\"\n}\n# Concurrent launches share this home's owner lock and may share this record.\n# Hold the lock from comparing the runner until the server is recorded and\n# ready, so a waiting launch reuses that server instead of starting or\n# replacing one.\nLAUNCH_LOCK_WAITED=0\nLAUNCH_LOCK_UNOWNED=0\nwhile ! (set -C; printf '%s\\\\n' \"$$\" >\"$LAUNCH_LOCK\") 2>/dev/null; do\n  LAUNCH_LOCK_OWNER=\"$(cat \"$LAUNCH_LOCK\" 2>/dev/null || true)\"\n  if [ -n \"$LAUNCH_LOCK_OWNER\" ]; then\n    LAUNCH_LOCK_UNOWNED=0\n    if ! kill -0 \"$LAUNCH_LOCK_OWNER\" 2>/dev/null && discard_stale_launch_lock \"$LAUNCH_LOCK_OWNER\"; then\n      continue\n    fi\n  else\n    LAUNCH_LOCK_UNOWNED=$((LAUNCH_LOCK_UNOWNED + 1))\n    if [ \"$LAUNCH_LOCK_UNOWNED\" -ge 5 ] && discard_stale_launch_lock \"\"; then\n      LAUNCH_LOCK_UNOWNED=0\n      continue\n    fi\n  fi\n  if [ \"$LAUNCH_LOCK_WAITED\" -ge @@T3_LAUNCH_LOCK_WAIT_SECONDS@@ ]; then\n    if [ -e \"$LAUNCH_BREAK_LOCK\" ]; then\n      printf 'A T3 server launch stopped while recovering %s. If no launch is running, delete %s.\\\\n' \"$LAUNCH_LOCK\" \"$LAUNCH_BREAK_LOCK\" >&2\n    else\n      printf 'Another T3 server launch has held %s for too long.\\\\n' \"$LAUNCH_LOCK\" >&2\n    fi\n    exit 1\n  fi\n  sleep 1\n  LAUNCH_LOCK_WAITED=$((LAUNCH_LOCK_WAITED + 1))\ndone\nRUNNER_CHANGED=0\nif [ ! -f \"$RUNNER_FILE\" ] || ! cmp -s \"$RUNNER_NEXT\" \"$RUNNER_FILE\"; then\n  RUNNER_CHANGED=1\nfi\nmv \"$RUNNER_NEXT\" \"$RUNNER_FILE\"\n# Desktops with the same connection details share this record. A server\n# another desktop launched is only borrowed: it is neither replaced nor\n# claimed here, and that desktop's ID stays on record.\nRECORDED_LAUNCHER=\"$(cat \"$STATE_DIR/launcher\" 2>/dev/null || true)\"\nFOREIGN_LAUNCHER=0\nif [ -n \"$LAUNCHER_ID\" ] && [ -n \"$RECORDED_LAUNCHER\" ] && [ \"$RECORDED_LAUNCHER\" != \"$LAUNCHER_ID\" ]; then\n  FOREIGN_LAUNCHER=1\nelif [ -n \"$LAUNCHER_ID\" ]; then\n  printf '%s\\\\n' \"$LAUNCHER_ID\" >\"$STATE_DIR/launcher\"\nfi\npick_port() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper pick-port \"$PORT_FILE\" \"@@T3_DEFAULT_REMOTE_PORT@@\" \"@@T3_REMOTE_PORT_SCAN_WINDOW@@\"\n    return\n  fi\n  node - \"$PORT_FILE\" \"@@T3_DEFAULT_REMOTE_PORT@@\" \"@@T3_REMOTE_PORT_SCAN_WINDOW@@\" <<'NODE'\n@@T3_PICK_PORT_SCRIPT@@\nNODE\n}\nwait_ready() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper wait-ready \"$REMOTE_PORT\" \"$1\" \"@@T3_READY_PROBE_TIMEOUT_MS@@\"\n    return\n  fi\n  node - \"$REMOTE_PORT\" \"$1\" \"@@T3_READY_PROBE_TIMEOUT_MS@@\" <<'NODE'\n@@T3_WAIT_READY_SCRIPT@@\nNODE\n}\nwait_for_pid_exit() {\n  PID_TO_WAIT=\"$1\"\n  WAIT_COUNT=0\n  while kill -0 \"$PID_TO_WAIT\" 2>/dev/null && [ \"$WAIT_COUNT\" -lt @@T3_PID_EXIT_WAIT_TICKS@@ ]; do\n    WAIT_COUNT=$((WAIT_COUNT + 1))\n    sleep 0.1\n  done\n}\n# kill -0 also succeeds for a server that exited but was not reaped yet, so\n# a zombie does not count as running. Without ps to tell, trust kill -0.\nserver_running() {\n  [ -n \"$1\" ] && kill -0 \"$1\" 2>/dev/null || return 1\n  case \"$(ps -o stat= -p \"$1\" 2>/dev/null || true)\" in\n    *Z*) return 1 ;;\n  esac\n}\n# An older client replacing a same-or-newer server would run below the database's migrations.\nkeeps_running_server() {\n  [ \"$T3_ARCHIVE_MODE\" = \"1\" ] &&\n    \"$RUNNER_FILE\" __ssh-helper keep-server \"$DEFAULT_RUNTIME_FILE\" \"$REMOTE_PID\" >/dev/null 2>&1\n}\n@@T3_MANAGED_SERVER_RUNNING_SCRIPT@@\n# The server publishes its runtime record only after it answers, so one that\n# has published and now refuses every connection has closed its listener to\n# shut down; a starting server has not published yet. Exit 2 means refused.\nmanaged_server_stopping() {\n  [ \"$DEFAULT_RUNTIME_PID\" = \"$REMOTE_PID\" ] || return 1\n  READY_STATUS=0\n  wait_ready \"@@T3_REUSE_READY_TIMEOUT_MS@@\" || READY_STATUS=$?\n  [ \"$READY_STATUS\" -eq 2 ]\n}\n# Both are SQLite locks the OS drops with their holder: a server holds\n# server-owner.sqlite, and a boot service holds service-serving.lock from\n# before it starts a server, between two of them during its own update, until\n# it stops or idles behind another server.\nhome_owned() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper home-owned \"$DEFAULT_SERVER_HOME\" 2>/dev/null\n    return\n  fi\n  node - \"$DEFAULT_SERVER_HOME\" 2>/dev/null <<'NODE'\nconst fs = require(\"node:fs\");\nconst path = require(\"node:path\");\nconst { DatabaseSync } = require(\"node:sqlite\");\nconst held = (file) => {\n  if (!fs.existsSync(file)) return false;\n  const db = new DatabaseSync(file);\n  try {\n    db.exec(\"PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;\");\n    return false;\n  } catch (error) {\n    return error?.errcode === 5;\n  } finally {\n    db.close();\n  }\n};\nconst home = process.argv[2];\nprocess.exitCode =\n  held(path.join(home, \"runtime\", \"service-serving.lock\")) ||\n  held(path.join(home, \"userdata\", \"server-owner.sqlite\"))\n    ? 0\n    : 1;\nNODE\n}\nresolve_default_runtime_port() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper runtime-port \"$DEFAULT_RUNTIME_FILE\"\n    return\n  fi\n  node - \"$DEFAULT_RUNTIME_FILE\" <<'NODE'\nconst fs = require(\"node:fs\");\nconst runtimePath = process.argv[2] ?? \"\";\ntry {\n\t  const runtime = JSON.parse(fs.readFileSync(runtimePath, \"utf8\"));\n\t  const pid = Number(runtime.pid);\n\t  const port = Number(runtime.port);\n\t  if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(port)) {\n\t    process.exit(1);\n\t  }\n  const origin = new URL(String(runtime.origin ?? \"\"));\n  if (origin.protocol !== \"http:\" || ![\"127.0.0.1\", \"localhost\"].includes(origin.hostname)) {\n    process.exit(1);\n  }\n  process.kill(pid, 0);\n  process.stdout.write(\\`\\${pid} \\${port}\\`);\n} catch {\n  process.exit(1);\n}\nNODE\n}\n# This script ships with the SSH client; older clients do not honor this marker.\nupdate_remaining() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper update-remaining \"$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@\"\n    return\n  fi\n  node - \"$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@\" <<'NODE'\nconst fs = require(\"node:fs\");\nconst path = process.argv[2];\ntry {\n  const { startedAt, expiresAt } = JSON.parse(fs.readFileSync(path, \"utf8\"));\n  const now = Date.now();\n  if (Number.isFinite(startedAt) && Number.isFinite(expiresAt) &&\n      startedAt <= now && expiresAt > now && expiresAt > startedAt) {\n    process.stdout.write(String(Math.min(expiresAt - now, @@T3_UPDATE_TTL_MS@@)));\n  }\n} catch {}\nNODE\n}\nREMOTE_PID=\"$(cat \"$PID_FILE\" 2>/dev/null || true)\"\nREMOTE_PORT=\"$(cat \"$PORT_FILE\" 2>/dev/null || true)\"\nREMOTE_MANAGED=\"$(cat \"$MANAGED_FILE\" 2>/dev/null || true)\"\nadopt_default_server() {\nDEFAULT_RUNTIME_INFO=\"$(resolve_default_runtime_port 2>/dev/null || true)\"\nDEFAULT_RUNTIME_PID=\"\"\nDEFAULT_REMOTE_PORT=\"\"\nADOPTED_PID=\"\"\nif [ -n \"$DEFAULT_RUNTIME_INFO\" ] && pid_ours \"\\${DEFAULT_RUNTIME_INFO%% *}\"; then\n  DEFAULT_RUNTIME_PID=\"\\${DEFAULT_RUNTIME_INFO%% *}\"\n  DEFAULT_REMOTE_PORT=\"\\${DEFAULT_RUNTIME_INFO#* }\"\nelse\n  # Once its server is gone, another OS account can listen on the recorded port.\n  DEFAULT_RUNTIME_INFO=\"\"\nfi\n# The managed server runs on the default home, so it writes the default\n# runtime file too. When that file names the PID this launcher recorded as\n# managed, it describes our own server and its real port, not one to adopt.\nif [ -n \"$DEFAULT_REMOTE_PORT\" ] && [ \"$REMOTE_MANAGED\" = \"managed\" ] && [ \"$DEFAULT_RUNTIME_PID\" = \"$REMOTE_PID\" ]; then\n  REMOTE_PORT=\"$DEFAULT_REMOTE_PORT\"\n  printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n  return 0\nelif [ -n \"$DEFAULT_REMOTE_PORT\" ]; then\n  REMOTE_PORT=\"$DEFAULT_REMOTE_PORT\"\n  if wait_ready \"@@T3_REUSE_READY_TIMEOUT_MS@@\"; then\n    ADOPTED_PID=\"$DEFAULT_RUNTIME_PID\"\n    if [ \"$REMOTE_MANAGED\" = \"managed\" ]; then\n      if managed_server_running \"$REMOTE_PID\"; then\n        kill \"$REMOTE_PID\" 2>/dev/null || true\n        wait_for_pid_exit \"$REMOTE_PID\"\n      fi\n      REMOTE_PID=\"\"\n      REMOTE_PORT=\"$DEFAULT_REMOTE_PORT\"\n      REMOTE_MANAGED=\"external\"\n      rm -f \"$PID_FILE\"\n      printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n      printf 'external\\\\n' >\"$MANAGED_FILE\"\n    else\n      printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n      printf 'external\\\\n' >\"$MANAGED_FILE\"\n      REMOTE_PID=\"\"\n      REMOTE_MANAGED=\"external\"\n    fi\n    return 0\n  else\n    REMOTE_PID=\"$(cat \"$PID_FILE\" 2>/dev/null || true)\"\n    REMOTE_PORT=\"$(cat \"$PORT_FILE\" 2>/dev/null || true)\"\n    REMOTE_MANAGED=\"$(cat \"$MANAGED_FILE\" 2>/dev/null || true)\"\n  fi\nfi\nreturn 1\n}\n# Editing a connection's alias, host, user or port changes its key, so the\n# adopted server may be one this desktop started under another key. Ownership\n# then moves here, leaving one managed record, so updates keep replacing it.\n# Another desktop's server stays external. Only this first adoption runs\n# before the replace decision, which the previous key's runner settles.\nif adopt_default_server && [ -n \"$ADOPTED_PID\" ] && [ -n \"$LAUNCHER_ID\" ]; then\n  for SIBLING_DIR in \"$DEFAULT_SERVER_HOME\"/ssh-launch/*; do\n    [ \"$SIBLING_DIR\" != \"$STATE_DIR\" ] && [ \"$(cat \"$SIBLING_DIR/managed\" 2>/dev/null || true)\" = \"managed\" ] || continue\n    [ \"$(cat \"$SIBLING_DIR/pid\" 2>/dev/null || true)\" = \"$ADOPTED_PID\" ] && managed_server_running \"$ADOPTED_PID\" || continue\n    [ \"$(cat \"$SIBLING_DIR/launcher\" 2>/dev/null || true)\" = \"$LAUNCHER_ID\" ] || break\n    REMOTE_PID=\"$ADOPTED_PID\"\n    REMOTE_MANAGED=\"managed\"\n    printf '%s\\\\n' \"$REMOTE_PID\" >\"$PID_FILE\"\n    printf 'managed\\\\n' >\"$MANAGED_FILE\"\n    printf 'external\\\\n' >\"$SIBLING_DIR/managed\"\n    rm -f \"$SIBLING_DIR/pid\"\n    printf '%s\\\\n' \"$LAUNCHER_ID\" >\"$STATE_DIR/launcher\"\n    FOREIGN_LAUNCHER=0\n    RUNNER_CHANGED=1\n    if cmp -s \"$RUNNER_FILE\" \"$SIBLING_DIR/run-t3.sh\"; then\n      RUNNER_CHANGED=0\n    fi\n    break\n  done\nfi\nif [ \"$REMOTE_MANAGED\" = \"external\" ]; then\n  # A server adopted above has just answered. While it is still alive, probing\n  # it again could catch a momentary stall and launch a second server beside it.\n  if server_running \"$ADOPTED_PID\"; then\n    :\n  else\n    # Only a live runtime record, adopted above, shows this account's server still owns the\n    # recorded port. Once that server is gone, another OS account can listen there.\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n  fi\nelif [ -n \"$REMOTE_PORT\" ] && managed_server_running \"$REMOTE_PID\"; then\n  # Reconnect owns the local tunnel, not the lifetime of an already running\n  # server. A changed runner is the update path and replaces an older server.\n  if [ \"$RUNNER_CHANGED\" -eq 1 ] && [ \"$FOREIGN_LAUNCHER\" -eq 0 ] && ! keeps_running_server; then\n    kill \"$REMOTE_PID\" 2>/dev/null || true\n    wait_for_pid_exit \"$REMOTE_PID\"\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n  elif managed_server_stopping; then\n    wait_for_pid_exit \"$REMOTE_PID\"\n    if managed_server_running \"$REMOTE_PID\"; then\n      printf 'The previous remote T3 server (PID %s) is still shutting down. Retry once it has exited.\\\\n' \"$REMOTE_PID\" >&2\n      exit 1\n    fi\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n  elif ! wait_ready \"@@T3_READY_TIMEOUT_MS@@\"; then\n    printf 'Remote T3 server is still running but did not become ready. Retry the connection; the server was left running.\\\\n' >&2\n    exit 1\n  elif [ \"$FOREIGN_LAUNCHER\" -eq 1 ]; then\n    REMOTE_MANAGED=\"external\"\n  fi\nelse\n  REMOTE_PID=\"\"\n  REMOTE_PORT=\"\"\n  REMOTE_MANAGED=\"\"\nfi\n# The server may answer long before it publishes its runtime record, or never\n# publish one; another alias's launch record still names it. Only one server\n# owns the home, so the first live one decides.\nif [ -z \"$REMOTE_PORT\" ] && [ -z \"$DEFAULT_RUNTIME_INFO\" ]; then\n  for SIBLING_DIR in \"$DEFAULT_SERVER_HOME\"/ssh-launch/*; do\n    [ \"$SIBLING_DIR\" != \"$STATE_DIR\" ] && [ \"$(cat \"$SIBLING_DIR/managed\" 2>/dev/null || true)\" = \"managed\" ] || continue\n    managed_server_running \"$(cat \"$SIBLING_DIR/pid\" 2>/dev/null || true)\" || continue\n    REMOTE_PORT=\"$(cat \"$SIBLING_DIR/port\" 2>/dev/null || true)\"\n    if [ -n \"$REMOTE_PORT\" ] && wait_ready \"@@T3_REUSE_READY_TIMEOUT_MS@@\"; then\n      REMOTE_MANAGED=\"external\"\n      rm -f \"$PID_FILE\"\n      printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n      printf 'external\\\\n' >\"$MANAGED_FILE\"\n    else\n      REMOTE_PORT=\"\"\n    fi\n    break\n  done\nfi\nif [ -z \"$REMOTE_PORT\" ]; then\n  # The sleep count bounds a host clock that stops advancing.\n  UPDATE_WAITED=0\n  UPDATE_SAW_MARKER=0\n  while [ \"$UPDATE_WAITED\" -le @@T3_UPDATE_TTL_SECONDS@@ ]; do\n    UPDATE_REMAINING=\"$(update_remaining 2>/dev/null || true)\"\n    [ -n \"$UPDATE_REMAINING\" ] || break\n    UPDATE_SAW_MARKER=1\n    [ \"$UPDATE_WAITED\" -lt @@T3_UPDATE_TTL_SECONDS@@ ] || break\n    if adopt_default_server; then break; fi\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n    sleep 1\n    UPDATE_WAITED=$((UPDATE_WAITED + 1))\n  done\n  # The desktop clears the marker after publishing runtime, possibly before the first marker read,\n  # so refresh once more before falling back. A cleanly stopped server leaves no runtime file.\n  if { [ \"$UPDATE_SAW_MARKER\" -eq 1 ] || [ -f \"$DEFAULT_RUNTIME_FILE\" ]; } && [ -z \"$REMOTE_PORT\" ] && ! adopt_default_server; then\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n  fi\nfi\n# A server that holds the home without answering yet is still starting, and a\n# boot service holds it between two servers while it updates. A second server\n# would lose the home to it or take the home from it, so wait while the home is\n# held and start one only once it is free. The managed server an update just\n# stopped may still be exiting. The sleep count bounds a host clock that stops.\nOWNER_WAITED=0\nOWNER_DEADLINE=$(($(date +%s) + @@T3_READY_TIMEOUT_SECONDS@@))\nwhile [ -z \"$REMOTE_PORT\" ] && ! managed_server_running \"$(cat \"$PID_FILE\" 2>/dev/null || true)\" && home_owned; do\n  if adopt_default_server; then break; fi\n  REMOTE_PID=\"\"\n  REMOTE_PORT=\"\"\n  REMOTE_MANAGED=\"\"\n  if [ \"$OWNER_WAITED\" -ge @@T3_READY_TIMEOUT_SECONDS@@ ] || [ \"$(date +%s)\" -ge \"$OWNER_DEADLINE\" ]; then\n    printf 'A T3 server or boot service holds %s but did not become ready, so no second server was started. Retry once it has started.\\\\n' \"$DEFAULT_SERVER_HOME\" >&2\n    exit 1\n  fi\n  sleep 1\n  OWNER_WAITED=$((OWNER_WAITED + 1))\ndone\nif [ -z \"$REMOTE_PORT\" ]; then\n  REMOTE_PORT=\"$(pick_port)\" || true\n  if [ -z \"$REMOTE_PORT\" ]; then\n    if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n      printf 'Failed to find an available port on the remote host.\\\\n' >&2\n    else\n      printf 'Failed to find an available port on the remote host. Ensure node is available on PATH.\\\\n' >&2\n    fi\n    exit 1\n  fi\n  # Start this launch's log empty. Unlink rather than truncate: a process from an\n  # earlier launch can still hold the old log open and keep writing to it.\n  rm -f \"$LOG_FILE\"\n  (umask 077 && : >\"$LOG_FILE\")\n  nohup env T3CODE_NO_BROWSER=1 \"$RUNNER_FILE\" serve --host 127.0.0.1 --port \"$REMOTE_PORT\" --base-dir \"$DEFAULT_SERVER_HOME\" >>\"$LOG_FILE\" 2>&1 < /dev/null &\n  REMOTE_PID=\"$!\"\n  printf '%s\\\\n' \"$REMOTE_PID\" >\"$PID_FILE\"\n  printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n  printf 'managed\\\\n' >\"$MANAGED_FILE\"\n  # A stop keeps the launcher file; it must name this server's owner.\n  if [ -n \"$LAUNCHER_ID\" ]; then\n    printf '%s\\\\n' \"$LAUNCHER_ID\" >\"$STATE_DIR/launcher\"\n  else\n    rm -f \"$STATE_DIR/launcher\"\n  fi\n  if ! wait_ready \"@@T3_READY_TIMEOUT_MS@@\"; then\n    printf 'Remote T3 server did not become ready on 127.0.0.1:%s.\\\\n' \"$REMOTE_PORT\" >&2\n    if [ -s \"$LOG_FILE\" ]; then\n      tail -n 80 \"$LOG_FILE\" >&2 2>/dev/null || true\n    else\n      printf 'It wrote nothing to %s, so it exited before producing any output.\\\\n' \"$LOG_FILE\" >&2\n    fi\n    kill \"$REMOTE_PID\" 2>/dev/null || true\n    wait_for_pid_exit \"$REMOTE_PID\"\n    rm -f \"$PID_FILE\" \"$PORT_FILE\" \"$MANAGED_FILE\"\n    exit 1\n  fi\n  # Keep the lock until another alias's launch can find this server, or it\n  # would start a second one that loses the home's owner lock.\n  RECORD_DEADLINE=$(($(date +%s) + @@T3_RUNTIME_RECORD_WAIT_SECONDS@@))\n  while [ \"$(date +%s)\" -lt \"$RECORD_DEADLINE\" ]; do\n    DEFAULT_RUNTIME_INFO=\"$(resolve_default_runtime_port 2>/dev/null || true)\"\n    [ \"\\${DEFAULT_RUNTIME_INFO%% *}\" = \"$REMOTE_PID\" ] && break\n    # A host wrapper can spawn the server instead of replacing itself.\n    RUNTIME_PID=\"\\${DEFAULT_RUNTIME_INFO%% *}\"\n    if [ \"\\${DEFAULT_RUNTIME_INFO#* }\" = \"$REMOTE_PORT\" ] && managed_server_running \"$RUNTIME_PID\"; then\n      RUNTIME_ANCESTOR=\"$RUNTIME_PID\"\n      while [ -n \"$RUNTIME_ANCESTOR\" ] && [ \"$RUNTIME_ANCESTOR\" != \"1\" ] && [ \"$RUNTIME_ANCESTOR\" != \"$REMOTE_PID\" ]; do\n        RUNTIME_ANCESTOR=\"$(ps -o ppid= -p \"$RUNTIME_ANCESTOR\" 2>/dev/null | tr -d '[:space:]')\"\n      done\n      if [ \"$RUNTIME_ANCESTOR\" = \"$REMOTE_PID\" ]; then\n        REMOTE_PID=\"$RUNTIME_PID\"\n        printf '%s\\\\n' \"$REMOTE_PID\" >\"$PID_FILE\"\n        break\n      fi\n    fi\n    sleep 0.1\n  done\nfi\nprintf '{\"remotePort\":%s,\"serverKind\":\"%s\"}\\\\n' \"$REMOTE_PORT\" \"\\${REMOTE_MANAGED:-managed}\"\n"
+  + "set -eu\n@@T3_NODE_ENV_SCRIPT@@\nSTATE_KEY=\"$1\"\nLAUNCHER_ID=\"\\${2:-}\"\nSTATE_DIR=\"$HOME/.t3/ssh-launch/$STATE_KEY\"\nDEFAULT_SERVER_HOME=\"$HOME/.t3\"\nDEFAULT_RUNTIME_FILE=\"$DEFAULT_SERVER_HOME/userdata/server-runtime.json\"\nPORT_FILE=\"$STATE_DIR/port\"\nPID_FILE=\"$STATE_DIR/pid\"\nMANAGED_FILE=\"$STATE_DIR/managed\"\nLOG_FILE=\"$STATE_DIR/server.log\"\nRUNNER_FILE=\"$STATE_DIR/run-t3.sh\"\nRUNNER_NEXT=\"$STATE_DIR/run-t3.next.$$\"\nLAUNCH_LOCK=\"$DEFAULT_SERVER_HOME/ssh-launch/.launch.lock\"\nLAUNCH_BREAK_LOCK=\"$LAUNCH_LOCK.break\"\n@@T3_ENSURE_T3_HOME_SCRIPT@@\nmkdir -p \"$STATE_DIR\"\n# The state directory and log are for their owner only. A umask set here would reach the server.\nchmod 700 \"$STATE_DIR\"\ncleanup_launch() {\n  rm -f \"$RUNNER_NEXT\"\n  for OWNED_LOCK in \"$LAUNCH_LOCK\" \"$LAUNCH_BREAK_LOCK\"; do\n    if [ \"$(cat \"$OWNED_LOCK\" 2>/dev/null || true)\" = \"$$\" ]; then\n      rm -f \"$OWNED_LOCK\"\n    fi\n  done\n}\ntrap cleanup_launch EXIT\n# A dropped SSH session signals the launch (PIPE on its next write); exit so\n# the lock is released.\ntrap 'exit 1' HUP INT PIPE TERM\ncat >\"$RUNNER_NEXT\" <<'SH'\n@@T3_RUNNER_SCRIPT@@\nSH\nchmod 700 \"$RUNNER_NEXT\"\nT3_ARCHIVE_MODE=@@T3_ARCHIVE_MODE@@\nif [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n  # The archive ships the helpers below inside the executable; the remote\n  # needs no Node at all. Resolving the runner once here also downloads the\n  # archive before the port and readiness probes rely on it.\n  \"$RUNNER_NEXT\" --version >/dev/null\nelif ! ensure_remote_node_path; then\n  if ! command -v node >/dev/null 2>&1; then\n    printf 'Remote host is missing node on PATH. Install Node or configure a supported version manager for non-interactive shells.\\\\n' >&2\n  fi\n  exit 1\nfi\n# Recovery runs under its own lock and re-reads the owner there, so a waiter\n# that judged an earlier lock stale cannot remove its successor's lock. No\n# launch removes another's recovery lock: only SIGKILL inside these lines\n# leaves one behind, and the wait below then fails naming it.\ndiscard_stale_launch_lock() {\n  (set -C; printf '%s\\\\n' \"$$\" >\"$LAUNCH_BREAK_LOCK\") 2>/dev/null || return 1\n  if [ \"$(cat \"$LAUNCH_LOCK\" 2>/dev/null || true)\" = \"$1\" ]; then\n    rm -f \"$LAUNCH_LOCK\"\n  fi\n  rm -f \"$LAUNCH_BREAK_LOCK\"\n}\n# Concurrent launches share this home's owner lock and may share this record.\n# Hold the lock from comparing the runner until the server is recorded and\n# ready, so a waiting launch reuses that server instead of starting or\n# replacing one.\nLAUNCH_LOCK_WAITED=0\nLAUNCH_LOCK_UNOWNED=0\nwhile ! (set -C; printf '%s\\\\n' \"$$\" >\"$LAUNCH_LOCK\") 2>/dev/null; do\n  LAUNCH_LOCK_OWNER=\"$(cat \"$LAUNCH_LOCK\" 2>/dev/null || true)\"\n  if [ -n \"$LAUNCH_LOCK_OWNER\" ]; then\n    LAUNCH_LOCK_UNOWNED=0\n    if ! kill -0 \"$LAUNCH_LOCK_OWNER\" 2>/dev/null && discard_stale_launch_lock \"$LAUNCH_LOCK_OWNER\"; then\n      continue\n    fi\n  else\n    LAUNCH_LOCK_UNOWNED=$((LAUNCH_LOCK_UNOWNED + 1))\n    if [ \"$LAUNCH_LOCK_UNOWNED\" -ge 5 ] && discard_stale_launch_lock \"\"; then\n      LAUNCH_LOCK_UNOWNED=0\n      continue\n    fi\n  fi\n  if [ \"$LAUNCH_LOCK_WAITED\" -ge @@T3_LAUNCH_LOCK_WAIT_SECONDS@@ ]; then\n    if [ -e \"$LAUNCH_BREAK_LOCK\" ]; then\n      printf 'A Fide server launch stopped while recovering %s. If no launch is running, delete %s.\\\\n' \"$LAUNCH_LOCK\" \"$LAUNCH_BREAK_LOCK\" >&2\n    else\n      printf 'Another Fide server launch has held %s for too long.\\\\n' \"$LAUNCH_LOCK\" >&2\n    fi\n    exit 1\n  fi\n  sleep 1\n  LAUNCH_LOCK_WAITED=$((LAUNCH_LOCK_WAITED + 1))\ndone\nRUNNER_CHANGED=0\nif [ ! -f \"$RUNNER_FILE\" ] || ! cmp -s \"$RUNNER_NEXT\" \"$RUNNER_FILE\"; then\n  RUNNER_CHANGED=1\nfi\nmv \"$RUNNER_NEXT\" \"$RUNNER_FILE\"\n# Desktops with the same connection details share this record. A server\n# another desktop launched is only borrowed: it is neither replaced nor\n# claimed here, and that desktop's ID stays on record.\nRECORDED_LAUNCHER=\"$(cat \"$STATE_DIR/launcher\" 2>/dev/null || true)\"\nFOREIGN_LAUNCHER=0\nif [ -n \"$LAUNCHER_ID\" ] && [ -n \"$RECORDED_LAUNCHER\" ] && [ \"$RECORDED_LAUNCHER\" != \"$LAUNCHER_ID\" ]; then\n  FOREIGN_LAUNCHER=1\nelif [ -n \"$LAUNCHER_ID\" ]; then\n  printf '%s\\\\n' \"$LAUNCHER_ID\" >\"$STATE_DIR/launcher\"\nfi\npick_port() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper pick-port \"$PORT_FILE\" \"@@T3_DEFAULT_REMOTE_PORT@@\" \"@@T3_REMOTE_PORT_SCAN_WINDOW@@\"\n    return\n  fi\n  node - \"$PORT_FILE\" \"@@T3_DEFAULT_REMOTE_PORT@@\" \"@@T3_REMOTE_PORT_SCAN_WINDOW@@\" <<'NODE'\n@@T3_PICK_PORT_SCRIPT@@\nNODE\n}\nwait_ready() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper wait-ready \"$REMOTE_PORT\" \"$1\" \"@@T3_READY_PROBE_TIMEOUT_MS@@\"\n    return\n  fi\n  node - \"$REMOTE_PORT\" \"$1\" \"@@T3_READY_PROBE_TIMEOUT_MS@@\" <<'NODE'\n@@T3_WAIT_READY_SCRIPT@@\nNODE\n}\nwait_for_pid_exit() {\n  PID_TO_WAIT=\"$1\"\n  WAIT_COUNT=0\n  while kill -0 \"$PID_TO_WAIT\" 2>/dev/null && [ \"$WAIT_COUNT\" -lt @@T3_PID_EXIT_WAIT_TICKS@@ ]; do\n    WAIT_COUNT=$((WAIT_COUNT + 1))\n    sleep 0.1\n  done\n}\n# kill -0 also succeeds for a server that exited but was not reaped yet, so\n# a zombie does not count as running. Without ps to tell, trust kill -0.\nserver_running() {\n  [ -n \"$1\" ] && kill -0 \"$1\" 2>/dev/null || return 1\n  case \"$(ps -o stat= -p \"$1\" 2>/dev/null || true)\" in\n    *Z*) return 1 ;;\n  esac\n}\n# An older client replacing a same-or-newer server would run below the database's migrations.\nkeeps_running_server() {\n  [ \"$T3_ARCHIVE_MODE\" = \"1\" ] &&\n    \"$RUNNER_FILE\" __ssh-helper keep-server \"$DEFAULT_RUNTIME_FILE\" \"$REMOTE_PID\" >/dev/null 2>&1\n}\n@@T3_MANAGED_SERVER_RUNNING_SCRIPT@@\n# The server publishes its runtime record only after it answers, so one that\n# has published and now refuses every connection has closed its listener to\n# shut down; a starting server has not published yet. Exit 2 means refused.\nmanaged_server_stopping() {\n  [ \"$DEFAULT_RUNTIME_PID\" = \"$REMOTE_PID\" ] || return 1\n  READY_STATUS=0\n  wait_ready \"@@T3_REUSE_READY_TIMEOUT_MS@@\" || READY_STATUS=$?\n  [ \"$READY_STATUS\" -eq 2 ]\n}\n# Both are SQLite locks the OS drops with their holder: a server holds\n# server-owner.sqlite, and a boot service holds service-serving.lock from\n# before it starts a server, between two of them during its own update, until\n# it stops or idles behind another server.\nhome_owned() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper home-owned \"$DEFAULT_SERVER_HOME\" 2>/dev/null\n    return\n  fi\n  node - \"$DEFAULT_SERVER_HOME\" 2>/dev/null <<'NODE'\nconst fs = require(\"node:fs\");\nconst path = require(\"node:path\");\nconst { DatabaseSync } = require(\"node:sqlite\");\nconst held = (file) => {\n  if (!fs.existsSync(file)) return false;\n  const db = new DatabaseSync(file);\n  try {\n    db.exec(\"PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;\");\n    return false;\n  } catch (error) {\n    return error?.errcode === 5;\n  } finally {\n    db.close();\n  }\n};\nconst home = process.argv[2];\nprocess.exitCode =\n  held(path.join(home, \"runtime\", \"service-serving.lock\")) ||\n  held(path.join(home, \"userdata\", \"server-owner.sqlite\"))\n    ? 0\n    : 1;\nNODE\n}\nresolve_default_runtime_port() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper runtime-port \"$DEFAULT_RUNTIME_FILE\"\n    return\n  fi\n  node - \"$DEFAULT_RUNTIME_FILE\" <<'NODE'\nconst fs = require(\"node:fs\");\nconst runtimePath = process.argv[2] ?? \"\";\ntry {\n\t  const runtime = JSON.parse(fs.readFileSync(runtimePath, \"utf8\"));\n\t  const pid = Number(runtime.pid);\n\t  const port = Number(runtime.port);\n\t  if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(port)) {\n\t    process.exit(1);\n\t  }\n  const origin = new URL(String(runtime.origin ?? \"\"));\n  if (origin.protocol !== \"http:\" || ![\"127.0.0.1\", \"localhost\"].includes(origin.hostname)) {\n    process.exit(1);\n  }\n  process.kill(pid, 0);\n  process.stdout.write(\\`\\${pid} \\${port}\\`);\n} catch {\n  process.exit(1);\n}\nNODE\n}\n# This script ships with the SSH client; older clients do not honor this marker.\nupdate_remaining() {\n  if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n    \"$RUNNER_FILE\" __ssh-helper update-remaining \"$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@\"\n    return\n  fi\n  node - \"$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@\" <<'NODE'\nconst fs = require(\"node:fs\");\nconst path = process.argv[2];\ntry {\n  const { startedAt, expiresAt } = JSON.parse(fs.readFileSync(path, \"utf8\"));\n  const now = Date.now();\n  if (Number.isFinite(startedAt) && Number.isFinite(expiresAt) &&\n      startedAt <= now && expiresAt > now && expiresAt > startedAt) {\n    process.stdout.write(String(Math.min(expiresAt - now, @@T3_UPDATE_TTL_MS@@)));\n  }\n} catch {}\nNODE\n}\nREMOTE_PID=\"$(cat \"$PID_FILE\" 2>/dev/null || true)\"\nREMOTE_PORT=\"$(cat \"$PORT_FILE\" 2>/dev/null || true)\"\nREMOTE_MANAGED=\"$(cat \"$MANAGED_FILE\" 2>/dev/null || true)\"\nadopt_default_server() {\nDEFAULT_RUNTIME_INFO=\"$(resolve_default_runtime_port 2>/dev/null || true)\"\nDEFAULT_RUNTIME_PID=\"\"\nDEFAULT_REMOTE_PORT=\"\"\nADOPTED_PID=\"\"\nif [ -n \"$DEFAULT_RUNTIME_INFO\" ] && pid_ours \"\\${DEFAULT_RUNTIME_INFO%% *}\"; then\n  DEFAULT_RUNTIME_PID=\"\\${DEFAULT_RUNTIME_INFO%% *}\"\n  DEFAULT_REMOTE_PORT=\"\\${DEFAULT_RUNTIME_INFO#* }\"\nelse\n  # Once its server is gone, another OS account can listen on the recorded port.\n  DEFAULT_RUNTIME_INFO=\"\"\nfi\n# The managed server runs on the default home, so it writes the default\n# runtime file too. When that file names the PID this launcher recorded as\n# managed, it describes our own server and its real port, not one to adopt.\nif [ -n \"$DEFAULT_REMOTE_PORT\" ] && [ \"$REMOTE_MANAGED\" = \"managed\" ] && [ \"$DEFAULT_RUNTIME_PID\" = \"$REMOTE_PID\" ]; then\n  REMOTE_PORT=\"$DEFAULT_REMOTE_PORT\"\n  printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n  return 0\nelif [ -n \"$DEFAULT_REMOTE_PORT\" ]; then\n  REMOTE_PORT=\"$DEFAULT_REMOTE_PORT\"\n  if wait_ready \"@@T3_REUSE_READY_TIMEOUT_MS@@\"; then\n    ADOPTED_PID=\"$DEFAULT_RUNTIME_PID\"\n    if [ \"$REMOTE_MANAGED\" = \"managed\" ]; then\n      if managed_server_running \"$REMOTE_PID\"; then\n        kill \"$REMOTE_PID\" 2>/dev/null || true\n        wait_for_pid_exit \"$REMOTE_PID\"\n      fi\n      REMOTE_PID=\"\"\n      REMOTE_PORT=\"$DEFAULT_REMOTE_PORT\"\n      REMOTE_MANAGED=\"external\"\n      rm -f \"$PID_FILE\"\n      printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n      printf 'external\\\\n' >\"$MANAGED_FILE\"\n    else\n      printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n      printf 'external\\\\n' >\"$MANAGED_FILE\"\n      REMOTE_PID=\"\"\n      REMOTE_MANAGED=\"external\"\n    fi\n    return 0\n  else\n    REMOTE_PID=\"$(cat \"$PID_FILE\" 2>/dev/null || true)\"\n    REMOTE_PORT=\"$(cat \"$PORT_FILE\" 2>/dev/null || true)\"\n    REMOTE_MANAGED=\"$(cat \"$MANAGED_FILE\" 2>/dev/null || true)\"\n  fi\nfi\nreturn 1\n}\n# Editing a connection's alias, host, user or port changes its key, so the\n# adopted server may be one this desktop started under another key. Ownership\n# then moves here, leaving one managed record, so updates keep replacing it.\n# Another desktop's server stays external. Only this first adoption runs\n# before the replace decision, which the previous key's runner settles.\nif adopt_default_server && [ -n \"$ADOPTED_PID\" ] && [ -n \"$LAUNCHER_ID\" ]; then\n  for SIBLING_DIR in \"$DEFAULT_SERVER_HOME\"/ssh-launch/*; do\n    [ \"$SIBLING_DIR\" != \"$STATE_DIR\" ] && [ \"$(cat \"$SIBLING_DIR/managed\" 2>/dev/null || true)\" = \"managed\" ] || continue\n    [ \"$(cat \"$SIBLING_DIR/pid\" 2>/dev/null || true)\" = \"$ADOPTED_PID\" ] && managed_server_running \"$ADOPTED_PID\" || continue\n    [ \"$(cat \"$SIBLING_DIR/launcher\" 2>/dev/null || true)\" = \"$LAUNCHER_ID\" ] || break\n    REMOTE_PID=\"$ADOPTED_PID\"\n    REMOTE_MANAGED=\"managed\"\n    printf '%s\\\\n' \"$REMOTE_PID\" >\"$PID_FILE\"\n    printf 'managed\\\\n' >\"$MANAGED_FILE\"\n    printf 'external\\\\n' >\"$SIBLING_DIR/managed\"\n    rm -f \"$SIBLING_DIR/pid\"\n    printf '%s\\\\n' \"$LAUNCHER_ID\" >\"$STATE_DIR/launcher\"\n    FOREIGN_LAUNCHER=0\n    RUNNER_CHANGED=1\n    if cmp -s \"$RUNNER_FILE\" \"$SIBLING_DIR/run-t3.sh\"; then\n      RUNNER_CHANGED=0\n    fi\n    break\n  done\nfi\nif [ \"$REMOTE_MANAGED\" = \"external\" ]; then\n  # A server adopted above has just answered. While it is still alive, probing\n  # it again could catch a momentary stall and launch a second server beside it.\n  if server_running \"$ADOPTED_PID\"; then\n    :\n  else\n    # Only a live runtime record, adopted above, shows this account's server still owns the\n    # recorded port. Once that server is gone, another OS account can listen there.\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n  fi\nelif [ -n \"$REMOTE_PORT\" ] && managed_server_running \"$REMOTE_PID\"; then\n  # Reconnect owns the local tunnel, not the lifetime of an already running\n  # server. A changed runner is the update path and replaces an older server.\n  if [ \"$RUNNER_CHANGED\" -eq 1 ] && [ \"$FOREIGN_LAUNCHER\" -eq 0 ] && ! keeps_running_server; then\n    kill \"$REMOTE_PID\" 2>/dev/null || true\n    wait_for_pid_exit \"$REMOTE_PID\"\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n  elif managed_server_stopping; then\n    wait_for_pid_exit \"$REMOTE_PID\"\n    if managed_server_running \"$REMOTE_PID\"; then\n      printf 'The previous remote Fide server (PID %s) is still shutting down. Retry once it has exited.\\\\n' \"$REMOTE_PID\" >&2\n      exit 1\n    fi\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n  elif ! wait_ready \"@@T3_READY_TIMEOUT_MS@@\"; then\n    printf 'Remote Fide server is still running but did not become ready. Retry the connection; the server was left running.\\\\n' >&2\n    exit 1\n  elif [ \"$FOREIGN_LAUNCHER\" -eq 1 ]; then\n    REMOTE_MANAGED=\"external\"\n  fi\nelse\n  REMOTE_PID=\"\"\n  REMOTE_PORT=\"\"\n  REMOTE_MANAGED=\"\"\nfi\n# The server may answer long before it publishes its runtime record, or never\n# publish one; another alias's launch record still names it. Only one server\n# owns the home, so the first live one decides.\nif [ -z \"$REMOTE_PORT\" ] && [ -z \"$DEFAULT_RUNTIME_INFO\" ]; then\n  for SIBLING_DIR in \"$DEFAULT_SERVER_HOME\"/ssh-launch/*; do\n    [ \"$SIBLING_DIR\" != \"$STATE_DIR\" ] && [ \"$(cat \"$SIBLING_DIR/managed\" 2>/dev/null || true)\" = \"managed\" ] || continue\n    managed_server_running \"$(cat \"$SIBLING_DIR/pid\" 2>/dev/null || true)\" || continue\n    REMOTE_PORT=\"$(cat \"$SIBLING_DIR/port\" 2>/dev/null || true)\"\n    if [ -n \"$REMOTE_PORT\" ] && wait_ready \"@@T3_REUSE_READY_TIMEOUT_MS@@\"; then\n      REMOTE_MANAGED=\"external\"\n      rm -f \"$PID_FILE\"\n      printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n      printf 'external\\\\n' >\"$MANAGED_FILE\"\n    else\n      REMOTE_PORT=\"\"\n    fi\n    break\n  done\nfi\nif [ -z \"$REMOTE_PORT\" ]; then\n  # The sleep count bounds a host clock that stops advancing.\n  UPDATE_WAITED=0\n  UPDATE_SAW_MARKER=0\n  while [ \"$UPDATE_WAITED\" -le @@T3_UPDATE_TTL_SECONDS@@ ]; do\n    UPDATE_REMAINING=\"$(update_remaining 2>/dev/null || true)\"\n    [ -n \"$UPDATE_REMAINING\" ] || break\n    UPDATE_SAW_MARKER=1\n    [ \"$UPDATE_WAITED\" -lt @@T3_UPDATE_TTL_SECONDS@@ ] || break\n    if adopt_default_server; then break; fi\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n    sleep 1\n    UPDATE_WAITED=$((UPDATE_WAITED + 1))\n  done\n  # The desktop clears the marker after publishing runtime, possibly before the first marker read,\n  # so refresh once more before falling back. A cleanly stopped server leaves no runtime file.\n  if { [ \"$UPDATE_SAW_MARKER\" -eq 1 ] || [ -f \"$DEFAULT_RUNTIME_FILE\" ]; } && [ -z \"$REMOTE_PORT\" ] && ! adopt_default_server; then\n    REMOTE_PID=\"\"\n    REMOTE_PORT=\"\"\n    REMOTE_MANAGED=\"\"\n  fi\nfi\n# A server that holds the home without answering yet is still starting, and a\n# boot service holds it between two servers while it updates. A second server\n# would lose the home to it or take the home from it, so wait while the home is\n# held and start one only once it is free. The managed server an update just\n# stopped may still be exiting. The sleep count bounds a host clock that stops.\nOWNER_WAITED=0\nOWNER_DEADLINE=$(($(date +%s) + @@T3_READY_TIMEOUT_SECONDS@@))\nwhile [ -z \"$REMOTE_PORT\" ] && ! managed_server_running \"$(cat \"$PID_FILE\" 2>/dev/null || true)\" && home_owned; do\n  if adopt_default_server; then break; fi\n  REMOTE_PID=\"\"\n  REMOTE_PORT=\"\"\n  REMOTE_MANAGED=\"\"\n  if [ \"$OWNER_WAITED\" -ge @@T3_READY_TIMEOUT_SECONDS@@ ] || [ \"$(date +%s)\" -ge \"$OWNER_DEADLINE\" ]; then\n    printf 'A Fide server or boot service holds %s but did not become ready, so no second server was started. Retry once it has started.\\\\n' \"$DEFAULT_SERVER_HOME\" >&2\n    exit 1\n  fi\n  sleep 1\n  OWNER_WAITED=$((OWNER_WAITED + 1))\ndone\nif [ -z \"$REMOTE_PORT\" ]; then\n  REMOTE_PORT=\"$(pick_port)\" || true\n  if [ -z \"$REMOTE_PORT\" ]; then\n    if [ \"$T3_ARCHIVE_MODE\" = \"1\" ]; then\n      printf 'Failed to find an available port on the remote host.\\\\n' >&2\n    else\n      printf 'Failed to find an available port on the remote host. Ensure node is available on PATH.\\\\n' >&2\n    fi\n    exit 1\n  fi\n  # Start this launch's log empty. Unlink rather than truncate: a process from an\n  # earlier launch can still hold the old log open and keep writing to it.\n  rm -f \"$LOG_FILE\"\n  (umask 077 && : >\"$LOG_FILE\")\n  nohup env T3CODE_NO_BROWSER=1 \"$RUNNER_FILE\" serve --host 127.0.0.1 --port \"$REMOTE_PORT\" --base-dir \"$DEFAULT_SERVER_HOME\" >>\"$LOG_FILE\" 2>&1 < /dev/null &\n  REMOTE_PID=\"$!\"\n  printf '%s\\\\n' \"$REMOTE_PID\" >\"$PID_FILE\"\n  printf '%s\\\\n' \"$REMOTE_PORT\" >\"$PORT_FILE\"\n  printf 'managed\\\\n' >\"$MANAGED_FILE\"\n  # A stop keeps the launcher file; it must name this server's owner.\n  if [ -n \"$LAUNCHER_ID\" ]; then\n    printf '%s\\\\n' \"$LAUNCHER_ID\" >\"$STATE_DIR/launcher\"\n  else\n    rm -f \"$STATE_DIR/launcher\"\n  fi\n  if ! wait_ready \"@@T3_READY_TIMEOUT_MS@@\"; then\n    printf 'Remote Fide server did not become ready on 127.0.0.1:%s.\\\\n' \"$REMOTE_PORT\" >&2\n    if [ -s \"$LOG_FILE\" ]; then\n      tail -n 80 \"$LOG_FILE\" >&2 2>/dev/null || true\n    else\n      printf 'It wrote nothing to %s, so it exited before producing any output.\\\\n' \"$LOG_FILE\" >&2\n    fi\n    kill \"$REMOTE_PID\" 2>/dev/null || true\n    wait_for_pid_exit \"$REMOTE_PID\"\n    rm -f \"$PID_FILE\" \"$PORT_FILE\" \"$MANAGED_FILE\"\n    exit 1\n  fi\n  # Keep the lock until another alias's launch can find this server, or it\n  # would start a second one that loses the home's owner lock.\n  RECORD_DEADLINE=$(($(date +%s) + @@T3_RUNTIME_RECORD_WAIT_SECONDS@@))\n  while [ \"$(date +%s)\" -lt \"$RECORD_DEADLINE\" ]; do\n    DEFAULT_RUNTIME_INFO=\"$(resolve_default_runtime_port 2>/dev/null || true)\"\n    [ \"\\${DEFAULT_RUNTIME_INFO%% *}\" = \"$REMOTE_PID\" ] && break\n    # A host wrapper can spawn the server instead of replacing itself.\n    RUNTIME_PID=\"\\${DEFAULT_RUNTIME_INFO%% *}\"\n    if [ \"\\${DEFAULT_RUNTIME_INFO#* }\" = \"$REMOTE_PORT\" ] && managed_server_running \"$RUNTIME_PID\"; then\n      RUNTIME_ANCESTOR=\"$RUNTIME_PID\"\n      while [ -n \"$RUNTIME_ANCESTOR\" ] && [ \"$RUNTIME_ANCESTOR\" != \"1\" ] && [ \"$RUNTIME_ANCESTOR\" != \"$REMOTE_PID\" ]; do\n        RUNTIME_ANCESTOR=\"$(ps -o ppid= -p \"$RUNTIME_ANCESTOR\" 2>/dev/null | tr -d '[:space:]')\"\n      done\n      if [ \"$RUNTIME_ANCESTOR\" = \"$REMOTE_PID\" ]; then\n        REMOTE_PID=\"$RUNTIME_PID\"\n        printf '%s\\\\n' \"$REMOTE_PID\" >\"$PID_FILE\"\n        break\n      fi\n    fi\n    sleep 0.1\n  done\nfi\nprintf '{\"remotePort\":%s,\"serverKind\":\"%s\"}\\\\n' \"$REMOTE_PORT\" \"\\${REMOTE_MANAGED:-managed}\"\n"
+packages/ssh/src/tunnel.ts
+  - "set -eu\nSTATE_DIR=\"$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@\"\nPID_FILE=\"$STATE_DIR/pid\"\nPORT_FILE=\"$STATE_DIR/port\"\nMANAGED_FILE=\"$STATE_DIR/managed\"\nLAUNCHER_ID=\"@@T3_LAUNCHER_ID@@\"\nRECORDED_LAUNCHER=\"$(cat \"$STATE_DIR/launcher\" 2>/dev/null || true)\"\n# Another desktop with the same connection details launched this server.\nif [ -n \"$LAUNCHER_ID\" ] && [ -n \"$RECORDED_LAUNCHER\" ] && [ \"$RECORDED_LAUNCHER\" != \"$LAUNCHER_ID\" ]; then\n  printf '{\"stopped\":false}\\\\n'\n  exit 0\nfi\nREMOTE_MANAGED=\"$(cat \"$MANAGED_FILE\" 2>/dev/null || true)\"\nREMOTE_PID=\"$(cat \"$PID_FILE\" 2>/dev/null || true)\"\n@@T3_MANAGED_SERVER_RUNNING_SCRIPT@@\nif [ \"$REMOTE_MANAGED\" != \"external\" ] && managed_server_running \"$REMOTE_PID\"; then\n  kill \"$REMOTE_PID\" 2>/dev/null || true\n  WAIT_COUNT=0\n  # An exited server that nobody reaps still passes kill -0.\n  while managed_server_running \"$REMOTE_PID\" && [ \"$WAIT_COUNT\" -lt 20 ]; do\n    WAIT_COUNT=$((WAIT_COUNT + 1))\n    sleep 0.1\n  done\n  if managed_server_running \"$REMOTE_PID\"; then\n    printf 'Remote T3 server with PID %s did not stop within 2 seconds. Its ownership files were kept.\\\\n' \"$REMOTE_PID\" >&2\n    exit 1\n  fi\nfi\nrm -f \"$PID_FILE\" \"$PORT_FILE\" \"$MANAGED_FILE\"\nprintf '{\"stopped\":true}\\\\n'\n"
+  + "set -eu\nSTATE_DIR=\"$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@\"\nPID_FILE=\"$STATE_DIR/pid\"\nPORT_FILE=\"$STATE_DIR/port\"\nMANAGED_FILE=\"$STATE_DIR/managed\"\nLAUNCHER_ID=\"@@T3_LAUNCHER_ID@@\"\nRECORDED_LAUNCHER=\"$(cat \"$STATE_DIR/launcher\" 2>/dev/null || true)\"\n# Another desktop with the same connection details launched this server.\nif [ -n \"$LAUNCHER_ID\" ] && [ -n \"$RECORDED_LAUNCHER\" ] && [ \"$RECORDED_LAUNCHER\" != \"$LAUNCHER_ID\" ]; then\n  printf '{\"stopped\":false}\\\\n'\n  exit 0\nfi\nREMOTE_MANAGED=\"$(cat \"$MANAGED_FILE\" 2>/dev/null || true)\"\nREMOTE_PID=\"$(cat \"$PID_FILE\" 2>/dev/null || true)\"\n@@T3_MANAGED_SERVER_RUNNING_SCRIPT@@\nif [ \"$REMOTE_MANAGED\" != \"external\" ] && managed_server_running \"$REMOTE_PID\"; then\n  kill \"$REMOTE_PID\" 2>/dev/null || true\n  WAIT_COUNT=0\n  # An exited server that nobody reaps still passes kill -0.\n  while managed_server_running \"$REMOTE_PID\" && [ \"$WAIT_COUNT\" -lt 20 ]; do\n    WAIT_COUNT=$((WAIT_COUNT + 1))\n    sleep 0.1\n  done\n  if managed_server_running \"$REMOTE_PID\"; then\n    printf 'Remote Fide server with PID %s did not stop within 2 seconds. Its ownership files were kept.\\\\n' \"$REMOTE_PID\" >&2\n    exit 1\n  fi\nfi\nrm -f \"$PID_FILE\" \"$PORT_FILE\" \"$MANAGED_FILE\"\nprintf '{\"stopped\":true}\\\\n'\n"
+apps/server/src/cloud/CliTokenManager.ts
+  - "Open this URL to authorize T3 Connect:"
+  + "Open this URL to authorize Fide Connect:"
+apps/server/src/cloud/CliTokenManager.ts
+  - "Could not remove the stored T3 Connect CLI credential."
+  + "Could not remove the stored Fide Connect CLI credential."
+apps/server/src/cloud/CliTokenManager.ts
+  - "Could not refresh the T3 Connect CLI credential"
+  + "Could not refresh the Fide Connect CLI credential"
+apps/server/src/cloud/CliTokenManager.ts
+  - ". Run \\`t3 connect login\\` to authorize again."
+  + ". Run \\`fide connect login\\` to authorize again."
+apps/server/src/cloud/CliTokenManager.ts
+  - "Could not refresh the T3 Connect CLI credential."
+  + "Could not refresh the Fide Connect CLI credential."
+apps/server/src/cloud/CliTokenManager.ts
+  - "Could not read the stored T3 Connect CLI credential."
+  + "Could not read the stored Fide Connect CLI credential."
+apps/server/src/cloud/CliTokenManager.ts
+  - "Could not authorize the T3 Connect CLI."
+  + "Could not authorize the Fide Connect CLI."
+apps/server/src/cloud/CliTokenManager.ts
+  - "Timed out waiting for T3 Connect authorization."
+  + "Timed out waiting for Fide Connect authorization."
+apps/server/src/cloud/CliTokenManager.ts
+  - "T3 Connect authorization was denied in the browser."
+  + "Fide Connect authorization was denied in the browser."
+apps/server/src/cloud/CliTokenManager.ts
+  - "Invalid T3 Connect authorization callback."
+  + "Invalid Fide Connect authorization callback."
+apps/server/src/cloud/cliAuthHtml.ts
+  - "T3 Code (Dev)"
+  + "Fide (Dev)"
+apps/server/src/cloud/cliAuthHtml.ts
+  - "T3 Code (Nightly)"
+  + "Fide (Nightly)"
+apps/server/src/cloud/cliAuthHtml.ts
+  - "T3 Code"
+  + "Fide"
+apps/server/src/cloud/cliAuthHtml.ts
+  - "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <meta name=\"color-scheme\" content=\"light dark\" />\n    <title>T3 Connect authorization complete</title>\n    <style>\n      :root {\n        color-scheme: light dark;\n        font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n        background: #f6f7f9;\n        color: #17191f;\n      }\n      * { box-sizing: border-box; }\n      body {\n        min-height: 100vh;\n        margin: 0;\n        display: grid;\n        place-items: center;\n        padding: 32px 16px;\n        background:\n          radial-gradient(48rem 22rem at 50% -8rem, rgba(47, 119, 235, 0.15), transparent),\n          #f6f7f9;\n      }\n      main {\n        width: min(100%, 576px);\n        overflow: hidden;\n        border: 1px solid rgba(23, 25, 31, 0.1);\n        border-radius: 20px;\n        background: rgba(255, 255, 255, 0.94);\n        box-shadow: 0 24px 64px rgba(16, 24, 40, 0.16);\n      }\n      .stage {\n        position: relative;\n        height: 96px;\n        overflow: hidden;\n        padding: 22px 24px;\n        color: white;\n      }\n      .stage-latest {\n        background:\n          radial-gradient(circle at 76% 18%, rgba(136, 204, 255, 0.52), transparent 38%),\n          linear-gradient(135deg, #2468df, #172f82);\n      }\n      .stage-dev {\n        background: linear-gradient(145deg, #5ab8fa 0%, #347ff8 46%, #1939bd 100%);\n      }\n      .stage-dev::before {\n        content: \"\";\n        position: absolute;\n        inset: 0;\n        opacity: 0.42;\n        background-image:\n          linear-gradient(rgba(234, 246, 255, 0.25) 1px, transparent 1px),\n          linear-gradient(90deg, rgba(234, 246, 255, 0.25) 1px, transparent 1px),\n          linear-gradient(rgba(234, 246, 255, 0.12) 1px, transparent 1px),\n          linear-gradient(90deg, rgba(234, 246, 255, 0.12) 1px, transparent 1px);\n        background-size: 32px 32px, 32px 32px, 8px 8px, 8px 8px;\n      }\n      .stage-nightly {\n        background:\n          radial-gradient(22rem 8rem at 78% 18%, rgba(81, 101, 216, 0.42), transparent 58%),\n          linear-gradient(145deg, #07152f 0%, #151443 52%, #32155b 100%);\n      }\n      .stage-nightly::before {\n        content: \"\";\n        position: absolute;\n        inset: 0;\n        opacity: 0.78;\n        background-image:\n          radial-gradient(circle at 12px 12px, rgba(228, 234, 255, 0.9) 0 1px, transparent 1.5px),\n          radial-gradient(circle at 38px 28px, rgba(228, 234, 255, 0.58) 0 0.8px, transparent 1.3px),\n          radial-gradient(circle at 58px 9px, rgba(200, 215, 255, 0.72) 0 0.9px, transparent 1.4px);\n        background-size: 72px 48px, 96px 64px, 128px 56px;\n      }\n      .stage::after {\n        content: \"\";\n        position: absolute;\n        inset: 0;\n        background:\n          radial-gradient(circle at 78% 20%, rgba(210, 255, 255, 0.36), transparent 34%),\n          linear-gradient(to bottom, transparent 24%, rgba(8, 28, 89, 0.38));\n      }\n      .stage-content {\n        position: relative;\n        z-index: 1;\n        height: 100%;\n        display: flex;\n        align-items: center;\n        justify-content: space-between;\n      }\n      .brand {\n        margin: 0;\n        font-size: 10px;\n        font-weight: 700;\n        letter-spacing: 0.2em;\n        text-transform: uppercase;\n      }\n      .brand { color: rgba(255, 255, 255, 0.82); }\n      .content { padding: 30px 32px 34px; }\n      .eyebrow {\n        margin: 0 0 8px;\n        color: #2866cc;\n        font-size: 10px;\n        font-weight: 700;\n        letter-spacing: 0.18em;\n        text-transform: uppercase;\n      }\n      h1 { margin: 0; font-size: clamp(26px, 5vw, 34px); line-height: 1.12; letter-spacing: -0.035em; }\n      .description { margin: 12px 0 0; color: #646975; font-size: 15px; line-height: 1.6; }\n      @media (prefers-color-scheme: dark) {\n        :root { background: #101115; color: #f1f3f7; }\n        body { background: radial-gradient(48rem 22rem at 50% -8rem, rgba(55, 102, 210, 0.2), transparent), #101115; }\n        main { border-color: rgba(255, 255, 255, 0.1); background: rgba(25, 27, 33, 0.96); }\n        .eyebrow { color: #77a8ff; }\n        .description { color: #a8adb8; }\n      }\n    </style>\n  </head>\n  <body>\n    <main>\n      <header class=\"stage stage-"
+  + "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <meta name=\"color-scheme\" content=\"light dark\" />\n    <title>Fide Connect authorization complete</title>\n    <style>\n      :root {\n        color-scheme: light dark;\n        font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n        background: #f6f7f9;\n        color: #17191f;\n      }\n      * { box-sizing: border-box; }\n      body {\n        min-height: 100vh;\n        margin: 0;\n        display: grid;\n        place-items: center;\n        padding: 32px 16px;\n        background:\n          radial-gradient(48rem 22rem at 50% -8rem, rgba(47, 119, 235, 0.15), transparent),\n          #f6f7f9;\n      }\n      main {\n        width: min(100%, 576px);\n        overflow: hidden;\n        border: 1px solid rgba(23, 25, 31, 0.1);\n        border-radius: 20px;\n        background: rgba(255, 255, 255, 0.94);\n        box-shadow: 0 24px 64px rgba(16, 24, 40, 0.16);\n      }\n      .stage {\n        position: relative;\n        height: 96px;\n        overflow: hidden;\n        padding: 22px 24px;\n        color: white;\n      }\n      .stage-latest {\n        background:\n          radial-gradient(circle at 76% 18%, rgba(136, 204, 255, 0.52), transparent 38%),\n          linear-gradient(135deg, #2468df, #172f82);\n      }\n      .stage-dev {\n        background: linear-gradient(145deg, #5ab8fa 0%, #347ff8 46%, #1939bd 100%);\n      }\n      .stage-dev::before {\n        content: \"\";\n        position: absolute;\n        inset: 0;\n        opacity: 0.42;\n        background-image:\n          linear-gradient(rgba(234, 246, 255, 0.25) 1px, transparent 1px),\n          linear-gradient(90deg, rgba(234, 246, 255, 0.25) 1px, transparent 1px),\n          linear-gradient(rgba(234, 246, 255, 0.12) 1px, transparent 1px),\n          linear-gradient(90deg, rgba(234, 246, 255, 0.12) 1px, transparent 1px);\n        background-size: 32px 32px, 32px 32px, 8px 8px, 8px 8px;\n      }\n      .stage-nightly {\n        background:\n          radial-gradient(22rem 8rem at 78% 18%, rgba(81, 101, 216, 0.42), transparent 58%),\n          linear-gradient(145deg, #07152f 0%, #151443 52%, #32155b 100%);\n      }\n      .stage-nightly::before {\n        content: \"\";\n        position: absolute;\n        inset: 0;\n        opacity: 0.78;\n        background-image:\n          radial-gradient(circle at 12px 12px, rgba(228, 234, 255, 0.9) 0 1px, transparent 1.5px),\n          radial-gradient(circle at 38px 28px, rgba(228, 234, 255, 0.58) 0 0.8px, transparent 1.3px),\n          radial-gradient(circle at 58px 9px, rgba(200, 215, 255, 0.72) 0 0.9px, transparent 1.4px);\n        background-size: 72px 48px, 96px 64px, 128px 56px;\n      }\n      .stage::after {\n        content: \"\";\n        position: absolute;\n        inset: 0;\n        background:\n          radial-gradient(circle at 78% 20%, rgba(210, 255, 255, 0.36), transparent 34%),\n          linear-gradient(to bottom, transparent 24%, rgba(8, 28, 89, 0.38));\n      }\n      .stage-content {\n        position: relative;\n        z-index: 1;\n        height: 100%;\n        display: flex;\n        align-items: center;\n        justify-content: space-between;\n      }\n      .brand {\n        margin: 0;\n        font-size: 10px;\n        font-weight: 700;\n        letter-spacing: 0.2em;\n        text-transform: uppercase;\n      }\n      .brand { color: rgba(255, 255, 255, 0.82); }\n      .content { padding: 30px 32px 34px; }\n      .eyebrow {\n        margin: 0 0 8px;\n        color: #2866cc;\n        font-size: 10px;\n        font-weight: 700;\n        letter-spacing: 0.18em;\n        text-transform: uppercase;\n      }\n      h1 { margin: 0; font-size: clamp(26px, 5vw, 34px); line-height: 1.12; letter-spacing: -0.035em; }\n      .description { margin: 12px 0 0; color: #646975; font-size: 15px; line-height: 1.6; }\n      @media (prefers-color-scheme: dark) {\n        :root { background: #101115; color: #f1f3f7; }\n        body { background: radial-gradient(48rem 22rem at 50% -8rem, rgba(55, 102, 210, 0.2), transparent), #101115; }\n        main { border-color: rgba(255, 255, 255, 0.1); background: rgba(25, 27, 33, 0.96); }\n        .eyebrow { color: #77a8ff; }\n        .description { color: #a8adb8; }\n      }\n    </style>\n  </head>\n  <body>\n    <main>\n      <header class=\"stage stage-"
+apps/server/src/cloud/cliAuthHtml.ts
+  - "</p>\n        </div>\n      </header>\n      <section class=\"content\">\n        <p class=\"eyebrow\">Browser authorization complete</p>\n        <h1>You're connected</h1>\n        <p class=\"description\">Return to your terminal to finish setting up T3 Connect. You can close this window.</p>\n      </section>\n    </main>\n  </body>\n</html>"
+  + "</p>\n        </div>\n      </header>\n      <section class=\"content\">\n        <p class=\"eyebrow\">Browser authorization complete</p>\n        <h1>You're connected</h1>\n        <p class=\"description\">Return to your terminal to finish setting up Fide Connect. You can close this window.</p>\n      </section>\n    </main>\n  </body>\n</html>"
+apps/server/src/provider/ClaudeProvider.ts
+  - "Claude is disabled in T3 Code settings."
+  + "Claude is disabled in Fide settings."
+apps/server/src/provider/ClaudeProvider.ts
+  - "Claude is disabled in T3 Code settings."
+  + "Claude is disabled in Fide settings."
+apps/server/src/provider/CodexProvider.ts
+  - "Codex is disabled in T3 Code settings."
+  + "Codex is disabled in Fide settings."
+apps/server/src/provider/CodexProvider.ts
+  - "Codex is disabled in T3 Code settings."
+  + "Codex is disabled in Fide settings."
+apps/server/src/provider/AntigravityProvider.ts
+  - "Antigravity is disabled in T3 Code settings."
+  + "Antigravity is disabled in Fide settings."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server database is busy (SQLITE_BUSY). Wait a moment, then retry. If this keeps happening, check for another T3 Code process using the same data directory on the server."
+  + "The Fide server database is busy (SQLITE_BUSY). Wait a moment, then retry. If this keeps happening, check for another Fide process using the same data directory on the server."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server database is locked (SQLITE_LOCKED). Wait a moment, then retry. If this keeps happening, check the server logs for the process holding the database lock."
+  + "The Fide server database is locked (SQLITE_LOCKED). Wait a moment, then retry. If this keeps happening, check the server logs for the process holding the database lock."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server database is read-only (SQLITE_READONLY). On the machine running the server, check that its data directory is writable and its disk is mounted read-write, then retry."
+  + "The Fide server database is read-only (SQLITE_READONLY). On the machine running the server, check that its data directory is writable and its disk is mounted read-write, then retry."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server could not read or write its database (SQLITE_IOERR). On the machine running the server, check free disk space and disk health, then retry. If it still fails, check the server logs."
+  + "The Fide server could not read or write its database (SQLITE_IOERR). On the machine running the server, check free disk space and disk health, then retry. If it still fails, check the server logs."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server database appears damaged (SQLITE_CORRUPT). Preserve the server data directory and check the server logs before restoring a database backup."
+  + "The Fide server database appears damaged (SQLITE_CORRUPT). Preserve the server data directory and check the server logs before restoring a database backup."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server could not save this change because its database or disk is full (SQLITE_FULL). Free space on the machine running the server, then retry. If space is available, check the server logs for a database size limit."
+  + "The Fide server could not save this change because its database or disk is full (SQLITE_FULL). Free space on the machine running the server, then retry. If space is available, check the server logs for a database size limit."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server could not open a database file (SQLITE_CANTOPEN). On the machine running the server, check free disk space and that its data and temporary directories exist and are writable, then retry. If it still fails, check the server logs."
+  + "The Fide server could not open a database file (SQLITE_CANTOPEN). On the machine running the server, check free disk space and that its data and temporary directories exist and are writable, then retry. If it still fails, check the server logs."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server could not read its database file (SQLITE_NOTADB). Preserve the server data directory and check the configured database path and server logs before restoring a database backup."
+  + "The Fide server could not read its database file (SQLITE_NOTADB). Preserve the server data directory and check the configured database path and server logs before restoring a database backup."
+apps/server/src/orchestration-v2/UserFacingErrors.ts
+  - "The T3 Code server could not complete this database request. Retry once; if it still fails, check the server logs for the database error."
+  + "The Fide server could not complete this database request. Retry once; if it still fails, check the server logs for the database error."
+packages/provider-acp-registry/src/server/driver.ts
+  - "ACP Registry is disabled in T3 Code settings."
+  + "ACP Registry is disabled in Fide settings."
+packages/provider-acp-registry/src/server/driver.ts
+  - " under this instance's environment variables in provider settings. T3 Code will detect it on the next provider refresh."
+  + " under this instance's environment variables in provider settings. Fide will detect it on the next provider refresh."
+packages/provider-cursor/src/server/status.ts
+  - "Grok Build is disabled in T3 Code settings."
+  + "Grok Build is disabled in Fide settings."
+packages/provider-cursor/src/server/status.ts
+  - "Grok Build is disabled in T3 Code settings."
+  + "Grok Build is disabled in Fide settings."
+packages/provider-cursor/src/server/status.ts
+  - "Grok Build needs a paid plan to run in T3 Code. Upgrade this account or sign in with a different one."
+  + "Grok Build needs a paid plan to run in Fide. Upgrade this account or sign in with a different one."
+packages/provider-cursor/src/server/status.ts
+  - "Grok Build needs a paid plan to run in T3 Code. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account."
+  + "Grok Build needs a paid plan to run in Fide. Upgrade the account that owns CURSOR_API_KEY or use a key from a paid account."
+packages/provider-cursor/src/server/textGeneration.ts
+  - "Grok Build is disabled in T3 Code settings."
+  + "Grok Build is disabled in Fide settings."
+packages/provider-fx/src/server/status.ts
+  - "fx is disabled in T3 Code settings."
+  + "fx is disabled in Fide settings."
+packages/provider-fx/src/server/status.ts
+  - "fx is disabled in T3 Code settings."
+  + "fx is disabled in Fide settings."
+packages/provider-kiro/src/server/status.ts
+  - "Kiro is disabled in T3 Code settings."
+  + "Kiro is disabled in Fide settings."
+packages/provider-kiro/src/server/status.ts
+  - "Kiro is disabled in T3 Code settings."
+  + "Kiro is disabled in Fide settings."
+packages/provider-muse/src/server/status.ts
+  - "Muse Code is disabled in T3 Code settings."
+  + "Muse Code is disabled in Fide settings."
+packages/provider-muse/src/server/status.ts
+  - "Muse Code CLI (`muse`) was not found. Install Muse Code and run `muse login` on this T3 server host."
+  + "Muse Code CLI (`muse`) was not found. Install Muse Code and run `muse login` on this Fide server host."
+packages/provider-muse/src/server/status.ts
+  - "Failed to execute Muse Code CLI. Check its binary path on this T3 server host."
+  + "Failed to execute Muse Code CLI. Check its binary path on this Fide server host."
+packages/provider-muse/src/server/status.ts
+  - "Muse Code has not finished installing. Run `muse --version` on this T3 server host, then refresh its status."
+  + "Muse Code has not finished installing. Run `muse --version` on this Fide server host, then refresh its status."
+packages/provider-muse/src/server/status.ts
+  - "Muse Code SDK could not read the model catalog. Check your Muse installation and run `muse login` on this T3 server host."
+  + "Muse Code SDK could not read the model catalog. Check your Muse installation and run `muse login` on this Fide server host."
+packages/provider-muse/src/server/status.ts
+  - "Muse Code returned no models. Run `muse login` on this T3 server host and refresh its status."
+  + "Muse Code returned no models. Run `muse login` on this Fide server host and refresh its status."
+packages/provider-opencode/src/server/status.ts
+  - "OpenCode is disabled in T3 Code settings. A server URL is configured."
+  + "OpenCode is disabled in Fide settings. A server URL is configured."
+packages/provider-opencode/src/server/status.ts
+  - "OpenCode is disabled in T3 Code settings."
+  + "OpenCode is disabled in Fide settings."
+packages/provider-opencode/src/server/status.ts
+  - "OpenCode is disabled in T3 Code settings. A server URL is configured."
+  + "OpenCode is disabled in Fide settings. A server URL is configured."
+packages/provider-opencode/src/server/status.ts
+  - "OpenCode is disabled in T3 Code settings."
+  + "OpenCode is disabled in Fide settings."
+packages/provider-pi/src/server/status.ts
+  - "Pi is disabled in T3 Code settings."
+  + "Pi is disabled in Fide settings."
+packages/provider-pi/src/server/status.ts
+  - "Pi is disabled in T3 Code settings."
+  + "Pi is disabled in Fide settings."
+packages/provider-pi/src/server/status.ts
+  - "T3 Code could not determine the Pi version. Update Pi, then refresh its status."
+  + "Fide could not determine the Pi version. Update Pi, then refresh its status."
+packages/provider-pi/src/server/status.ts
+  - "Pi is available, but T3 Code could not refresh its models and commands. The live session will retry startup."
+  + "Pi is available, but Fide could not refresh its models and commands. The live session will retry startup."
+packages/shared/src/codexAuthCallback.ts
+  - "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>T3 Code</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to T3 Code</h1><p>Your sign-in response has been received. T3 Code is finishing the connection. You can close this tab.</p></main></body></html>"
+  + "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>Fide</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to Fide</h1><p>Your sign-in response has been received. Fide is finishing the connection. You can close this tab.</p></main></body></html>"
+packages/shared/src/codexAuthCallback.ts
+  - "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in T3 Code."
+  + "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in Fide."
+packages/shared/src/codexAuthHandoff.ts
+  - "Invalid T3 Code return address."
+  + "Invalid Fide return address."
+packages/shared/src/managedPolicyFile.ts
+  - "T3 Code cannot use the managed policy at "
+  + "Fide cannot use the managed policy at "
+packages/shared/src/managedPolicyFile.ts
+  - " is not a T3 Code policy value"
+  + " is not a Fide policy value"
+packages/shared/src/managedPolicyFile.ts
+  - "set the Organization policy whenever another T3 Code policy is set"
+  + "set the Organization policy whenever another Fide policy is set"
+packages/shared/src/managedPolicyFile.ts
+  - "this T3 Code install cannot load its registry reader; reinstall T3 Code"
+  + "this Fide install cannot load its registry reader; reinstall Fide"
+packages/shared/src/managedPolicyFile.ts
+  - " is not a T3 Code policy key"
+  + " is not a Fide policy key"
+packages/shared/src/managedPolicyFile.ts
+  - " is not a T3 Code policy key"
+  + " is not a Fide policy key"
+packages/shared/src/otelEnvironment.ts
+  - ", which T3 Code does not export to, so "
+  + ", which Fide does not export to, so "
+packages/shared/src/promptLinks.ts
+  - " characters, so T3 Code did not open it."
+  + " characters, so Fide did not open it."
+packages/shared/src/promptLinks.ts
+  - "This prompt had only hidden characters, so it may be malicious. T3 Code did not open it."
+  + "This prompt had only hidden characters, so it may be malicious. Fide did not open it."
+packages/shared/src/promptLinks.ts
+  - "This link names a pull request T3 Code cannot read."
+  + "This link names a pull request Fide cannot read."
+packages/shared/src/promptLinks.ts
+  - "This link names a repository T3 Code cannot read."
+  + "This link names a repository Fide cannot read."
+packages/shared/src/relayClient.ts
+  - "T3 Code does not provide a managed relay client binary for "
+  + "Fide does not provide a managed relay client binary for "
+packages/shared/src/themeCss.ts
+  - "Themes restyle T3 Code on web and desktop. Mobile does not use them."
+  + "Themes restyle Fide on web and desktop. Mobile does not use them."
+packages/shared/src/themeCss.ts
+  - "To undo, set `t3-code`, the stock T3 Code theme, or another built-in theme. An empty `current` means the stock theme or no environment theme."
+  + "To undo, set `t3-code`, the stock Fide theme, or another built-in theme. An empty `current` means the stock theme or no environment theme."
+packages/shared/src/usageLimits.ts
+  - "I've reached the limit for using my ChatGPT plan in T3 Code. Could you increase our workspace's usage limits so I can continue?\\n\\nGo to admin.openai.com → Workspace → Usage limits. Thank you!"
+  + "I've reached the limit for using my ChatGPT plan in Fide. Could you increase our workspace's usage limits so I can continue?\\n\\nGo to admin.openai.com → Workspace → Usage limits. Thank you!"
+packages/source-control-gitcafe/src/server/GitCafePullRequestProvider.ts
+  - " from T3 Code."
+  + " from Fide."

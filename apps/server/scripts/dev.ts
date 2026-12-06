@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 
 const serverDir = NodePath.resolve(import.meta.dirname, "..");
 const entry = "src/bin.ts";
+const nodeArgs = ["--import", "../../packages/shared/src/fide/agentTextRegister.ts", entry];
 const packageDirs = [
   serverDir,
   ...NodeFS.globSync("../../packages/*/package.json", { cwd: serverDir }).map((file) =>
@@ -37,7 +38,7 @@ const isWrittenSinceStart = ([path, event]: [string, NodeFS.WatchEventType]) => 
 const start = () => {
   startedAt = Date.now();
   restartPending = false;
-  child = NodeChildProcess.spawn(process.execPath, [entry, ...process.argv.slice(2)], {
+  child = NodeChildProcess.spawn(process.execPath, [...nodeArgs, ...process.argv.slice(2)], {
     cwd: serverDir,
     stdio: "inherit",
   });
