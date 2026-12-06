@@ -1,0 +1,150 @@
+import { DEFAULT_MANAGED_TUNNEL_LIMIT, RelayAuthInvalidError } from "@t3tools/contracts/relay";
+import type { RelayClientEnvironmentRecord, RelayClientPrincipal } from "@t3tools/contracts/relay";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import type * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
+
+// A relay subject is one of: `workspace_<id>` (shared with the workspace), `workspace_<id>:user_<id>`
+// (an `Only me` machine), or a legacy `user_<id>`. A token's `userId` is the first, and its optional
+// `personalUserId` is the second, so one session sees both without a second token.
+type FideAccessPrincipal = Pick<
+  RelayClientPrincipal["Service"],
+  "userId" | "scope" | "personalUserId"
+>;
+
+export class FideAccessForbidden extends Schema.TaggedError<FideAccessForbidden>()(
+  "FideAccessForbidden",
+  { ownerUserId: Schema.String, environmentId: Schema.String },
+) {
+  override get message(): string {
+    return `Token scope does not allow managing environment '${this.environmentId}'`;
+  }
+}
+
+export const WORKSPACE_MANAGED_TUNNEL_LIMIT = 25;
+
+export const accessibleUserIds = (principal: FideAccessPrincipal): ReadonlyArray<string> => [
+  principal.userId,
+  ...(principal.personalUserId && principal.personalUserId !== principal.userId
+    ? [principal.personalUserId]
+    : []),
+];
+
+// A caller always manages its own `Only me` machines. Shared ones need a `manage` token; a token
+// without a scope (a DPoP session) never does.
+export const canManageOwner = (principal: FideAccessPrincipal, ownerUserId: string): boolean =>
+  ownerUserId === principal.personalUserId ||
+  (ownerUserId === principal.userId && principal.scope === "manage");
+
+// `workspace_<id>` is shared by the workspace; `workspace_<id>:user_<id>` belongs to one member and keeps the personal cap.
+const isWorkspaceOwner = (userId: string): boolean =>
+  userId.startsWith("workspace_") && !userId.includes(":");
+
+export const defaultManagedTunnelLimit = (userId: string): number =>
+  isWorkspaceOwner(userId) ? WORKSPACE_MANAGED_TUNNEL_LIMIT : DEFAULT_MANAGED_TUNNEL_LIMIT;
+
+export const listAccessibleEnvironments = Effect.fn("relay.fide.list_accessible_environments")(
+  function* (links: EnvironmentLinks.EnvironmentLinks["Service"], principal: FideAccessPrincipal) {
+    const byEnvironmentId = new Map<string, RelayClientEnvironmentRecord>();
+    for (const userId of accessibleUserIds(principal)) {
+      const accessMode =
+        userId === principal.personalUserId
+          ? ("only_me" as const)
+          : isWorkspaceOwner(userId)
+            ? ("workspace_members" as const)
+            : undefined;
+      const canManage = canManageOwner(principal, userId);
+      for (const environment of yield* links.listForUser({ userId })) {
+        if (!byEnvironmentId.has(environment.environmentId)) {
+          byEnvironmentId.set(environment.environmentId, {
+            ...environment,
+            ...(accessMode !== undefined ? { accessMode, canManage } : {}),
+          });
+        }
+      }
+    }
+    return [...byEnvironmentId.values()];
+  },
+);
+
+/** The user id that owns the caller's active link to `environmentId`, or null when the caller has none. */
+export const findLinkOwner = Effect.fn("relay.fide.find_link_owner")(function* (
+  links: EnvironmentLinks.EnvironmentLinks["Service"],
+  principal: FideAccessPrincipal,
+  environmentId: string,
+) {
+  for (const userId of accessibleUserIds(principal)) {
+    if ((yield* links.getForUser({ userId, environmentId })) !== null) return userId;
+  }
+  return null;
+});
+
+/** The owner that environment proofs are minted for; without a link it is the token's own subject, which then reports no link. */
+export const resolveLinkOwner = Effect.fn("relay.fide.resolve_link_owner")(function* (
+  links: EnvironmentLinks.EnvironmentLinks["Service"],
+  principal: FideAccessPrincipal,
+  environmentId: string,
+) {
+  return (yield* findLinkOwner(links, principal, environmentId)) ?? principal.userId;
+});
+
+/**
+ * The owners a destructive request may act on. An active link pins one owner and the caller must be
+ * allowed to manage it. With no active link (revoked, awaiting cleanup) it falls to every owner the
+ * caller manages, so a retried unlink or release can still finish cleanup.
+ */
+export const resolveManageableOwners = Effect.fn("relay.fide.resolve_manageable_owners")(function* (
+  links: EnvironmentLinks.EnvironmentLinks["Service"],
+  principal: FideAccessPrincipal,
+  environmentId: string,
+) {
+  const ownerUserId = yield* findLinkOwner(links, principal, environmentId);
+  if (ownerUserId === null) {
+    return accessibleUserIds(principal).filter((userId) => canManageOwner(principal, userId));
+  }
+  if (!canManageOwner(principal, ownerUserId)) {
+    return yield* new FideAccessForbidden({ ownerUserId, environmentId });
+  }
+  return [ownerUserId];
+});
+
+/** Runs `act` for each owner a destructive request may touch; true if any returned true. */
+export const someManageableOwner = Effect.fn("relay.fide.some_manageable_owner")(function* <E, R>(
+  links: EnvironmentLinks.EnvironmentLinks["Service"],
+  principal: FideAccessPrincipal,
+  environmentId: string,
+  act: (ownerUserId: string) => Effect.Effect<boolean, E, R>,
+) {
+  let result = false;
+  for (const ownerUserId of yield* resolveManageableOwners(links, principal, environmentId)) {
+    result = (yield* act(ownerUserId)) || result;
+  }
+  return result;
+});
+
+const currentTraceId = Effect.currentParentSpan.pipe(
+  Effect.map((span) => span.traceId),
+  Effect.orElseSucceed(() => "unavailable"),
+);
+
+/** Maps `FideAccessForbidden` to the relay's standard `not_authorized` HTTP error. */
+export const mapForbiddenToAuthInvalid = <A, E, R>(
+  effect: Effect.Effect<A, E | FideAccessForbidden, R>,
+) =>
+  effect.pipe(
+    Effect.catchTags({
+      FideAccessForbidden: () =>
+        currentTraceId.pipe(
+          Effect.flatMap((traceId) =>
+            Effect.fail(
+              new RelayAuthInvalidError({
+                code: "auth_invalid",
+                reason: "not_authorized",
+                traceId,
+              }),
+            ),
+          ),
+        ),
+    }),
+  );

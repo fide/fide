@@ -112,6 +112,32 @@ describe("RelayTokens", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("carries the Fide personal subject on DPoP access tokens", () =>
+    Effect.gen(function* () {
+      const relayTokens = yield* RelayTokens.RelayTokens;
+      const issue = (personalUserId?: string) =>
+        relayTokens.issueDpopAccessToken({
+          userId: "workspace_acme",
+          ...(personalUserId ? { personalUserId } : {}),
+          proofKeyThumbprint: "web-proof-key-thumbprint",
+          jti: "web-access-token-2",
+          issuedAtEpochSeconds: 100,
+          expiresAtEpochSeconds: 200,
+          clientId: "t3-web",
+          scopes: ["environment:connect"],
+        });
+      yield* TestClock.setTime(150_000);
+      expect(
+        yield* relayTokens.verifyDpopAccessToken({
+          token: yield* issue("workspace_acme:user_alice"),
+        }),
+      ).toMatchObject({ sub: "workspace_acme", fide_personal_sub: "workspace_acme:user_alice" });
+      expect(
+        (yield* relayTokens.verifyDpopAccessToken({ token: yield* issue() }))?.fide_personal_sub,
+      ).toBeUndefined();
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("issues tunnel-only DPoP access tokens to web public clients", () =>
     Effect.gen(function* () {
       const relayTokens = yield* RelayTokens.RelayTokens;

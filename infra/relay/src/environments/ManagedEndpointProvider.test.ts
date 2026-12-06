@@ -651,6 +651,46 @@ describe("ManagedEndpointProvider", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("rejects a stored allocation whose hostname no longer matches the zone", () => {
+    const tunnelCalls: TunnelCall[] = [];
+    const dnsCalls: DnsCall[] = [];
+    const allocations = makeAllocations();
+    const reserve = allocations.reserve;
+    const staleHostname = `dev-julius-${expectedManagedEndpointHash("env_ABC", "user_ABC")}.old-zone.test`;
+
+    return Effect.gen(function* () {
+      const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
+      const error = yield* Effect.flip(
+        provider.provision({
+          userId: "user_ABC",
+          environmentId: "env_ABC",
+          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          reuseReadyTunnel: true,
+        }),
+      );
+
+      expect(error).toMatchObject({
+        _tag: "ManagedEndpointProvisioningFailed",
+        stage: "reserve-allocation",
+        reason: "endpoint-mismatch",
+        hostname: staleHostname,
+      });
+      expect(tunnelCalls).toEqual([]);
+      expect(dnsCalls).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        layerProvider(
+          makeTunnelClient(tunnelCalls),
+          makeDnsClient(dnsCalls),
+          ManagedEndpointAllocations.ManagedEndpointAllocations.of({
+            ...allocations,
+            reserve: (input) => reserve({ ...input, hostname: staleHostname }),
+          }),
+        ),
+      ),
+    );
+  });
+
   it.effect("fully provisions a recovery when the ready tunnel cannot be reused", () => {
     const tunnelCalls: TunnelCall[] = [];
     const tunnelClient = makePersistentTunnelClient(tunnelCalls);

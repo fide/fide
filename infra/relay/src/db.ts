@@ -1,7 +1,7 @@
 import type { PgClient } from "@effect/sql-pg/PgClient";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Drizzle from "@alchemy.run/drizzle";
-import * as Planetscale from "@alchemy.run/planetscale";
+import * as Neon from "@alchemy.run/neon";
 import * as Alchemy from "alchemy";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
@@ -35,7 +35,7 @@ export class RelayTransactions extends Context.Service<
   );
 }
 
-export const PlanetscaleDatabase = Effect.gen(function* () {
+export const RelayDatabase = Effect.gen(function* () {
   const { stage } = yield* Alchemy.Stack;
   const schema = yield* Drizzle.Schema("RelaySchema", {
     schema: "./src/persistence/schema.ts",
@@ -43,40 +43,34 @@ export const PlanetscaleDatabase = Effect.gen(function* () {
     dialect: "postgres",
   });
 
+  const migrations = { dir: schema.out, table: "relay_migrations" };
   const mode = relayDatabaseMode(stage);
-  const database =
+  const project =
     mode === "shared-database"
-      ? yield* Planetscale.PostgresDatabase("RelayPostgresDatabase", {
-          name: "t3coderelay",
-          region: { slug: "us-west" },
-          clusterSize: "PS_160",
-          migrations: { dir: schema.out, table: "relay_migrations" },
-          replicas: 2,
+      ? yield* Neon.Project("RelayProject", {
+          name: "fide-relay",
+          // Matches the Worker's placement region in worker.ts.
+          region: "aws-us-west-2",
+          // Neon's free plan allows at most 6 hours of point-in-time history.
+          historyRetentionSeconds: 6 * 60 * 60,
+          migrations,
         }).pipe(RemovalPolicy.retain())
-      : yield* Planetscale.PostgresDatabase.ref("RelayPostgresDatabase", {
-          stage: "prod",
-        });
+      : yield* Neon.Project.ref("RelayProject", { stage: "prod" });
+  // Branches copy the prod data and its migration history, so only migrations
+  // newer than prod's are applied.
   const branch =
     mode === "stage-branch"
-      ? yield* Planetscale.PostgresBranch("RelayPostgresBranch", {
-          database,
-          migrations: { dir: schema.out, table: "relay_migrations" },
-        })
+      ? yield* Neon.Branch("RelayBranch", { project, migrations })
       : undefined;
 
-  const runtimeRole = yield* Planetscale.PostgresRole("RelayPostgresRuntimeRole", {
-    database,
-    ...(branch ? { branch } : {}),
-    inheritedRoles: ["pg_read_all_data", "pg_write_all_data"],
-  });
-
-  return { branch, database, runtimeRole };
+  return { branch, project };
 });
 
 export const RelayHyperdrive = Effect.gen(function* () {
-  const { runtimeRole } = yield* PlanetscaleDatabase;
+  const { branch, project } = yield* RelayDatabase;
   return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
-    origin: runtimeRole.origin,
+    // The direct origin: Hyperdrive pools, so Neon's pgbouncer would pool twice.
+    origin: (branch ?? project).origin,
     caching: {
       disabled: true,
     },

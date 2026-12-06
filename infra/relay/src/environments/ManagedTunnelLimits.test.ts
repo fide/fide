@@ -103,11 +103,15 @@ const reserve = (
     readonly activeTunnels: number;
     readonly plan: RelayT3ChatPlan | "lookup-fails";
     readonly lookups?: Array<string>;
+    readonly userId?: string;
   },
 ) =>
   Effect.gen(function* () {
     const limits = yield* ManagedTunnelLimits.ManagedTunnelLimits;
-    return yield* limits.withCapacity({ userId: "user-1", environmentId: "env-new" }, Effect.void);
+    return yield* limits.withCapacity(
+      { userId: input.userId ?? "user-1", environmentId: "env-new" },
+      Effect.void,
+    );
   }).pipe(
     Effect.provide(
       ManagedTunnelLimits.layer.pipe(
@@ -383,6 +387,19 @@ describe("ManagedTunnelLimits", () => {
     }),
   );
 
+  it.effect("gives a shared workspace subject a higher default cap than a member's own", () =>
+    Effect.gen(function* () {
+      yield* reserve({ userId: "workspace_acme", activeTunnels: 24, plan: "free" });
+      const workspaceError = yield* Effect.flip(
+        reserve({ userId: "workspace_acme", activeTunnels: 25, plan: "free" }),
+      );
+      expect(workspaceError).toMatchObject({ maxTunnels: 25 });
+      const memberError = yield* Effect.flip(
+        reserve({ userId: "workspace_acme:user_alice", activeTunnels: 3, plan: "free" }),
+      );
+      expect(memberError).toMatchObject({ maxTunnels: 3 });
+    }),
+  );
   it.effect("treats a manual override as the exact cap", () =>
     Effect.gen(function* () {
       const lookups: Array<string> = [];

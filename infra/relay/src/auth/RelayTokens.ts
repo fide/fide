@@ -47,6 +47,7 @@ const RelayDpopAccessTokenClaims = Schema.Struct({
   client_id: Schema.Literals([RelayMobileClientId, RelayWebClientId]),
   scope: Schema.String,
   cnf: Schema.Struct({ jkt: Schema.String }),
+  fide_personal_sub: Schema.optionalKey(Schema.String),
 });
 export type RelayDpopAccessTokenClaims = Omit<typeof RelayDpopAccessTokenClaims.Type, "scope"> & {
   readonly scope: ReadonlyArray<RelayDpopAccessTokenScope>;
@@ -92,6 +93,7 @@ export class RelayTokens extends Context.Service<
     }) => Effect.Effect<LinkChallengeClaims | null>;
     readonly issueDpopAccessToken: (input: {
       readonly userId: string;
+      readonly personalUserId?: string | undefined;
       readonly proofKeyThumbprint: string;
       readonly jti: string;
       readonly issuedAtEpochSeconds: number;
@@ -169,6 +171,7 @@ const make = Effect.gen(function* () {
         client_id: input.clientId,
         scope: encodeOAuthScope(input.scopes),
         cnf: { jkt: input.proofKeyThumbprint },
+        ...(input.personalUserId ? { fide_personal_sub: input.personalUserId } : {}),
       },
     });
   });

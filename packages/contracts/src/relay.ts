@@ -657,6 +657,8 @@ export class RelayClientPrincipal extends Context.Service<
     readonly token: string;
     readonly proofKeyThumbprint?: string;
     readonly dpopScopes?: ReadonlyArray<RelayDpopAccessTokenScope>;
+    readonly scope?: "connect" | "manage";
+    readonly personalUserId?: string;
   }
 >()("@t3tools/contracts/relay/RelayClientPrincipal") {}
 
@@ -713,11 +715,16 @@ export class RelayDpopClientAuth extends HttpApiMiddleware.Service<
   security: { relayDpop: RelayDpopAuthorization },
 }) {}
 
+export const RelayClientEnvironmentAccessMode = Schema.Literals(["only_me", "workspace_members"]);
+export type RelayClientEnvironmentAccessMode = typeof RelayClientEnvironmentAccessMode.Type;
+
 export const RelayClientEnvironmentRecord = Schema.Struct({
   environmentId: EnvironmentId,
   label: TrimmedNonEmptyString,
   endpoint: RelayManagedEndpoint,
   linkedAt: TrimmedNonEmptyString,
+  accessMode: Schema.optionalKey(RelayClientEnvironmentAccessMode),
+  canManage: Schema.optionalKey(Schema.Boolean),
 });
 export type RelayClientEnvironmentRecord = typeof RelayClientEnvironmentRecord.Type;
 

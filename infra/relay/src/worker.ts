@@ -60,6 +60,7 @@ import * as FcmDeliveryQueueSender from "./agentActivity/FcmDeliveryQueueSender.
 import * as FcmDeliveries from "./agentActivity/FcmDeliveries.ts";
 import * as FcmDeliveryQueueConsumer from "./agentActivity/FcmDeliveryQueueConsumer.ts";
 import * as RelayConfiguration from "./Config.ts";
+import * as FideAuth from "./fide/fideAuth.ts";
 import * as AgentActivityPublisher from "./agentActivity/AgentActivityPublisher.ts";
 import * as ApnsClient from "./agentActivity/ApnsClient.ts";
 import * as ApnsProviderTokens from "./agentActivity/ApnsProviderTokens.ts";
@@ -130,7 +131,7 @@ export const layer = Api.make(
       },
       // Requests run several Postgres queries in sequence. At the user's edge
       // each one paid the round trip to the database (~300 ms from JNB); next
-      // to PlanetScale `us-west` the request pays that distance once.
+      // to Neon `aws-us-west-2` the request pays that distance once.
       placement: { region: "aws:us-west-2" },
       domain: relayPublicDomain,
       observability: RELAY_WORKER_OBSERVABILITY,
@@ -169,9 +170,6 @@ export const layer = Api.make(
     const apnsDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(apnsDeliveryQueue);
     const fcmDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(fcmDeliveryQueue);
 
-    const clerkSecretKey = yield* Config.Redacted("CLERK_SECRET_KEY");
-    const clerkPublishableKey = yield* Config.String("CLERK_PUBLISHABLE_KEY");
-    const clerkJwtAudience = yield* Config.String("CLERK_JWT_AUDIENCE");
     const clerkWebhookSigningSecret = Option.getOrUndefined(
       Option.filter(
         yield* Config.option(Config.Redacted("CLERK_WEBHOOK_SIGNING_SECRET")),
@@ -187,6 +185,15 @@ export const layer = Api.make(
     const t3ChatBaseUrl = yield* Config.String("T3CHAT_URL").pipe(
       Config.withDefault("https://t3.chat"),
     );
+    // Clerk only resolves T3 Chat users' emails; sign-in is Fide's. A relay without
+    // T3CHAT_LINK_SECRET needs no Clerk keys.
+    const clerkKeys = t3ChatLinkSecret
+      ? {
+          clerkSecretKey: yield* Config.Redacted("CLERK_SECRET_KEY"),
+          clerkPublishableKey: yield* Config.String("CLERK_PUBLISHABLE_KEY"),
+        }
+      : {};
+    const fideAuthConfig = yield* FideAuth.fideRelayAuthConfig;
 
     const cloudMintPrivateKey = yield* cloudMintKeyPair.privateKey;
     const cloudMintPublicKey = yield* cloudMintKeyPair.publicKey;
@@ -262,9 +269,7 @@ export const layer = Api.make(
         ...(fcmServiceAccount ? { fcmServiceAccount } : {}),
         apns: apnsCredentials,
         apnsDeliveryJobSigningSecret: yield* apnsDeliveryJobSigningSecret,
-        clerkSecretKey,
-        clerkPublishableKey,
-        clerkJwtAudience,
+        ...clerkKeys,
         ...(clerkWebhookSigningSecret ? { clerkWebhookSigningSecret } : {}),
         cloudMintPrivateKey: yield* cloudMintPrivateKey,
         cloudMintPublicKey: yield* cloudMintPublicKey,
@@ -388,7 +393,12 @@ export const layer = Api.make(
           Layer.provideMerge(Layer.succeed(RelayDb.RelayDb, db)),
         ),
       ),
-      Layer.provideMerge(Layer.effect(RelayConfiguration.RelayConfiguration, loadSettings)),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.effect(RelayConfiguration.RelayConfiguration, loadSettings),
+          Layer.succeed(FideAuth.FideRelayAuthConfig, fideAuthConfig),
+        ),
+      ),
       Layer.provideMerge(layerWebcrypto),
     );
 

@@ -116,11 +116,15 @@ export const make = Effect.gen(function* () {
   const lookupClerkPrimaryEmail = Effect.fn("relay.t3chat.lookup_clerk_primary_email")(function* (
     userId: string,
   ) {
+    const { clerkSecretKey, clerkPublishableKey } = config;
+    if (!clerkSecretKey || !clerkPublishableKey) {
+      return yield* new ClerkUserLookupFailed({ cause: "Clerk keys are not configured." });
+    }
     return yield* Effect.tryPromise({
       try: async () => {
         const user = await createClerkClient({
-          secretKey: Redacted.value(config.clerkSecretKey),
-          publishableKey: config.clerkPublishableKey,
+          secretKey: Redacted.value(clerkSecretKey),
+          publishableKey: clerkPublishableKey,
         }).users.getUser(userId);
         const email = user.primaryEmailAddress?.emailAddress;
         if (!email) throw new Error("Clerk user has no primary email address.");
