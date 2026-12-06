@@ -1876,6 +1876,30 @@ packages/ssh/src/tunnel.ts
 packages/ssh/src/tunnel.ts
   - "set -eu\nSTATE_DIR=\"$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@\"\nPID_FILE=\"$STATE_DIR/pid\"\nPORT_FILE=\"$STATE_DIR/port\"\nMANAGED_FILE=\"$STATE_DIR/managed\"\nLAUNCHER_ID=\"@@T3_LAUNCHER_ID@@\"\nRECORDED_LAUNCHER=\"$(cat \"$STATE_DIR/launcher\" 2>/dev/null || true)\"\n# Another desktop with the same connection details launched this server.\nif [ -n \"$LAUNCHER_ID\" ] && [ -n \"$RECORDED_LAUNCHER\" ] && [ \"$RECORDED_LAUNCHER\" != \"$LAUNCHER_ID\" ]; then\n  printf '{\"stopped\":false}\\\\n'\n  exit 0\nfi\nREMOTE_MANAGED=\"$(cat \"$MANAGED_FILE\" 2>/dev/null || true)\"\nREMOTE_PID=\"$(cat \"$PID_FILE\" 2>/dev/null || true)\"\n@@T3_MANAGED_SERVER_RUNNING_SCRIPT@@\nif [ \"$REMOTE_MANAGED\" != \"external\" ] && managed_server_running \"$REMOTE_PID\"; then\n  kill \"$REMOTE_PID\" 2>/dev/null || true\n  WAIT_COUNT=0\n  # An exited server that nobody reaps still passes kill -0.\n  while managed_server_running \"$REMOTE_PID\" && [ \"$WAIT_COUNT\" -lt 20 ]; do\n    WAIT_COUNT=$((WAIT_COUNT + 1))\n    sleep 0.1\n  done\n  if managed_server_running \"$REMOTE_PID\"; then\n    printf 'Remote T3 server with PID %s did not stop within 2 seconds. Its ownership files were kept.\\\\n' \"$REMOTE_PID\" >&2\n    exit 1\n  fi\nfi\nrm -f \"$PID_FILE\" \"$PORT_FILE\" \"$MANAGED_FILE\"\nprintf '{\"stopped\":true}\\\\n'\n"
   + "set -eu\nSTATE_DIR=\"$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@\"\nPID_FILE=\"$STATE_DIR/pid\"\nPORT_FILE=\"$STATE_DIR/port\"\nMANAGED_FILE=\"$STATE_DIR/managed\"\nLAUNCHER_ID=\"@@T3_LAUNCHER_ID@@\"\nRECORDED_LAUNCHER=\"$(cat \"$STATE_DIR/launcher\" 2>/dev/null || true)\"\n# Another desktop with the same connection details launched this server.\nif [ -n \"$LAUNCHER_ID\" ] && [ -n \"$RECORDED_LAUNCHER\" ] && [ \"$RECORDED_LAUNCHER\" != \"$LAUNCHER_ID\" ]; then\n  printf '{\"stopped\":false}\\\\n'\n  exit 0\nfi\nREMOTE_MANAGED=\"$(cat \"$MANAGED_FILE\" 2>/dev/null || true)\"\nREMOTE_PID=\"$(cat \"$PID_FILE\" 2>/dev/null || true)\"\n@@T3_MANAGED_SERVER_RUNNING_SCRIPT@@\nif [ \"$REMOTE_MANAGED\" != \"external\" ] && managed_server_running \"$REMOTE_PID\"; then\n  kill \"$REMOTE_PID\" 2>/dev/null || true\n  WAIT_COUNT=0\n  # An exited server that nobody reaps still passes kill -0.\n  while managed_server_running \"$REMOTE_PID\" && [ \"$WAIT_COUNT\" -lt 20 ]; do\n    WAIT_COUNT=$((WAIT_COUNT + 1))\n    sleep 0.1\n  done\n  if managed_server_running \"$REMOTE_PID\"; then\n    printf 'Remote Fide server with PID %s did not stop within 2 seconds. Its ownership files were kept.\\\\n' \"$REMOTE_PID\" >&2\n    exit 1\n  fi\nfi\nrm -f \"$PID_FILE\" \"$PORT_FILE\" \"$MANAGED_FILE\"\nprintf '{\"stopped\":true}\\\\n'\n"
+apps/server/src/auth/EnvironmentAuth.ts
+  - "T3 Code client"
+  + "Fide client"
+apps/server/src/auth/EnvironmentAuth.ts
+  - "Failed to update T3 Connect devices."
+  + "Failed to update Fide Connect devices."
+apps/server/src/auth/EnvironmentAuth.ts
+  - "This T3 Connect device is waiting for approval."
+  + "This Fide Connect device is waiting for approval."
+apps/server/src/auth/EnvironmentAuth.ts
+  - "T3 Connect"
+  + "Fide Connect"
+apps/server/src/auth/McpOAuth.ts
+  - "T3 Code"
+  + "Fide"
+apps/server/src/auth/McpOAuth.ts
+  - "Linked environments is off on that machine. Turn it on in its Settings → Labs, or without a desktop, set \"linkedEnvironmentsEnabled\": true in userdata/settings.json in its T3 home (~/.t3 by default)."
+  + "Linked environments is off on that machine. Turn it on in its Settings → Labs, or without a desktop, set \"linkedEnvironmentsEnabled\": true in userdata/settings.json in its Fide home (~/.t3 by default)."
+apps/server/src/auth/PairingGrantStore.ts
+  - "This T3 Connect device is waiting for approval."
+  + "This Fide Connect device is waiting for approval."
+apps/server/src/auth/PairingGrantStore.ts
+  - " T3 Connect devices."
+  + " Fide Connect devices."
 apps/server/src/cloud/CliTokenManager.ts
   - "Open this URL to authorize T3 Connect:"
   + "Open this URL to authorize Fide Connect:"
@@ -1921,6 +1945,33 @@ apps/server/src/cloud/cliAuthHtml.ts
 apps/server/src/cloud/cliAuthHtml.ts
   - "</p>\n        </div>\n      </header>\n      <section class=\"content\">\n        <p class=\"eyebrow\">Browser authorization complete</p>\n        <h1>You're connected</h1>\n        <p class=\"description\">Return to your terminal to finish setting up T3 Connect. You can close this window.</p>\n      </section>\n    </main>\n  </body>\n</html>"
   + "</p>\n        </div>\n      </header>\n      <section class=\"content\">\n        <p class=\"eyebrow\">Browser authorization complete</p>\n        <h1>You're connected</h1>\n        <p class=\"description\">Return to your terminal to finish setting up Fide Connect. You can close this window.</p>\n      </section>\n    </main>\n  </body>\n</html>"
+apps/server/src/mcp/McpClientOAuth.ts
+  - "T3 Code"
+  + "Fide"
+apps/server/src/mcp/McpClientOAuth.ts
+  - " didn't register T3 Code as a client."
+  + " didn't register Fide as a client."
+apps/server/src/mcp/McpGatewayHttp.ts
+  - "A valid T3 Code MCP credential is required."
+  + "A valid Fide MCP credential is required."
+apps/server/src/mcp/McpGatewayHttp.ts
+  - " in T3 Code, then try again."
+  + " in Fide, then try again."
+apps/server/src/mcp/McpHttpServer.ts
+  - "A valid T3 Code MCP credential is required."
+  + "A valid Fide MCP credential is required."
+apps/server/src/mcp/McpHttpServer.ts
+  - "T3 Code"
+  + "Fide"
+apps/server/src/mcp/McpHttpServer.ts
+  - "Invoke any T3 Code MCP tool by exact name (find schemas with tool_search first)."
+  + "Invoke any Fide MCP tool by exact name (find schemas with tool_search first)."
+apps/server/src/mcp/McpHttpServer.ts
+  - "tool_call requires an active T3 thread session."
+  + "tool_call requires an active Fide thread session."
+apps/server/src/mcp/McpSignInNotices.ts
+  - " in T3 Code for the agent to use it."
+  + " in Fide for the agent to use it."
 apps/server/src/provider/ClaudeProvider.ts
   - "Claude is disabled in T3 Code settings."
   + "Claude is disabled in Fide settings."

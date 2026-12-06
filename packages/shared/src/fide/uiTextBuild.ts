@@ -50,8 +50,15 @@ export const UI_TEXT_EXCLUDED: Readonly<Record<string, string>> = {
  * bundle and its source loader rewrite these with the UI wording.
  */
 export const SERVER_UI_STATUS_MODULES: ReadonlyArray<string> = [
+  "apps/server/src/auth/EnvironmentAuth.ts",
+  "apps/server/src/auth/McpOAuth.ts",
+  "apps/server/src/auth/PairingGrantStore.ts",
   "apps/server/src/cloud/CliTokenManager.ts",
   "apps/server/src/cloud/cliAuthHtml.ts",
+  "apps/server/src/mcp/McpClientOAuth.ts",
+  "apps/server/src/mcp/McpGatewayHttp.ts",
+  "apps/server/src/mcp/McpHttpServer.ts",
+  "apps/server/src/mcp/McpSignInNotices.ts",
   "apps/server/src/provider/ClaudeProvider.ts",
   "apps/server/src/provider/CodexProvider.ts",
   "apps/server/src/provider/AntigravityProvider.ts",
