@@ -5,6 +5,7 @@ import {
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Schema from "effect/Schema";
 
+import { FIDE_RELAY_TOKEN_TEMPLATE, fideCloudConvexUrl } from "../fide/cloudConfig";
 import { isHostedStaticApp } from "../hostedPairing";
 
 export class CloudPublicConfigMissingError extends Schema.TaggedError<CloudPublicConfigMissingError>()(
@@ -96,6 +97,8 @@ export function resolveRelayTracingConfig() {
 
 export function hasCloudPublicConfig(): boolean {
   const config = resolveCloudPublicConfig();
+  // Fide: Fide sign-in replaces Clerk, so Connect needs only the relay.
+  if (fideCloudConvexUrl !== null) return config.relayUrl !== null;
   if (!config.clerkPublishableKey || !config.clerkJwtTemplate || !config.relayUrl) {
     return false;
   }
@@ -127,6 +130,7 @@ export function hasCloudPublicConfig(): boolean {
 }
 
 export function resolveRelayClerkTokenOptions() {
+  if (fideCloudConvexUrl !== null) return relayClerkTokenOptions(FIDE_RELAY_TOKEN_TEMPLATE);
   const { clerkJwtTemplate } = resolveCloudPublicConfig();
   if (!clerkJwtTemplate) {
     throw new CloudPublicConfigMissingError({ key: "T3CODE_CLERK_JWT_TEMPLATE" });

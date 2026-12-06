@@ -56,10 +56,15 @@ async function cleanUpManagedRelayAccount(): Promise<void> {
   if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
 }
 
-const managedRelayAccountService = createCloudAccountService<ClerkInstance>({
+/** What an account leaves behind in this client, whichever sign-in provider owns the account. */
+export const managedRelayAccountHandlers = {
   deactivate: deactivateManagedRelayAuthentication,
   detach: deactivateManagedRelayAuthentication,
   cleanUp: cleanUpManagedRelayAccount,
+};
+
+const managedRelayAccountService = createCloudAccountService<ClerkInstance>({
+  ...managedRelayAccountHandlers,
   activate: ({ source, accountId }) =>
     activateManagedRelayAuthentication(accountId, clerkTokenReader(source)),
 });

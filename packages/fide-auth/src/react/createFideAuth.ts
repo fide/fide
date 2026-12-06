@@ -1,0 +1,68 @@
+import { convexClient } from "@convex-dev/better-auth/client/plugins";
+import { createAuthClient } from "better-auth/react";
+import { ConvexReactClient } from "convex/react";
+
+import { inviteTokenFromSearch } from "../inviteLink";
+
+export interface FideAuthOptions {
+  /** The Fide Convex deployment URL, such as `https://example.convex.cloud`. */
+  readonly convexUrl: string;
+  /**
+   * Absolute URL where the host serves Fide's Better Auth routes, such as
+   * `https://app.example/api/auth`. The host proxies it to the Fide backend.
+   */
+  readonly authBaseUrl: string;
+}
+
+function createClients(options: FideAuthOptions) {
+  return {
+    convex: new ConvexReactClient(options.convexUrl),
+    authClient: createAuthClient({ baseURL: options.authBaseUrl, plugins: [convexClient()] }),
+  };
+}
+
+export type FideAuth = ReturnType<typeof createClients>;
+export type FideAuthClient = FideAuth["authClient"];
+
+// Invite tokens read when the clients were created, keyed by them so the token is accepted once
+// per page load across remounts.
+const pendingInvites = new WeakMap<FideAuth, string>();
+
+export function hasPendingInvite(auth: FideAuth): boolean {
+  return pendingInvites.has(auth);
+}
+
+export function takePendingInvite(auth: FideAuth): string | null {
+  const token = pendingInvites.get(auth) ?? null;
+  pendingInvites.delete(auth);
+  return token;
+}
+
+function requireAbsoluteUrl(value: unknown, name: keyof FideAuthOptions, example: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`createFideAuth: set ${name} to an absolute URL, such as ${example}.`);
+  }
+  const url = value.trim();
+  if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) {
+    throw new Error(`createFideAuth: ${name} must be an absolute http(s) URL, got "${url}".`);
+  }
+  return url;
+}
+
+export function parseFideAuthOptions(options: FideAuthOptions): FideAuthOptions {
+  return {
+    convexUrl: requireAbsoluteUrl(options.convexUrl, "convexUrl", "https://example.convex.cloud"),
+    authBaseUrl: requireAbsoluteUrl(options.authBaseUrl, "authBaseUrl", "https://app.example/api/auth"),
+  };
+}
+
+/**
+ * Creates the Convex and Better Auth clients for one Fide backend. Call it once at module load,
+ * before a router rewrites the URL: it reads any invite token from the current page address.
+ */
+export function createFideAuth(options: FideAuthOptions): FideAuth {
+  const auth = createClients(parseFideAuthOptions(options));
+  const token = inviteTokenFromSearch(window.location.search);
+  if (token) pendingInvites.set(auth, token);
+  return auth;
+}

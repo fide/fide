@@ -143,9 +143,7 @@ function SettingsContentLayout() {
   const pathname = useRenderedSettingsPathname();
   const { search, environment } = useSettingsScope();
   const contentScopeKey =
-    pathname === "/settings/diagnostics" ||
-    pathname === "/settings/providers" ||
-    pathname === "/settings/tools"
+    pathname === "/settings/diagnostics" || pathname === "/settings/providers"
       ? environment?.environmentId
       : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
@@ -185,11 +183,7 @@ function SettingsRouteLayout() {
   return (
     <SettingsScopeProvider
       search={rawSearch}
-      singleEnvironment={
-        pathname === "/settings/providers" ||
-        pathname === "/settings/secrets" ||
-        pathname === "/settings/tools"
-      }
+      singleEnvironment={pathname === "/settings/providers" || pathname === "/settings/secrets"}
       deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
       onChange={(next) => {
         // Send every axis so retain middleware recognizes "all" as an explicit target.
@@ -197,7 +191,9 @@ function SettingsRouteLayout() {
           // Read at call time: subscribing would hand every scope consumer a new context value on
           // each click. A pending navigation's target wins over the page still on screen.
           to: router.state.location.pathname,
-          search: () => ({
+          search: (prev) => ({
+            ...("tab" in prev && typeof prev.tab === "string" ? { tab: prev.tab } : {}),
+            ...("plugin" in prev && typeof prev.plugin === "string" ? { plugin: prev.plugin } : {}),
             project: next.project,
             machine: next.machine,
             checkout: next.checkout,

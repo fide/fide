@@ -64,10 +64,11 @@ import {
 } from "./settingsSearch";
 import {
   useAvailableSettingsSearchItems,
-  useHasMcpGatewayEnvironment,
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
+import { useFideCloudSignedIn } from "../../fide/fideCloudSessionState";
+import { FIDE_SETTINGS_SECTION_ICONS, withFideSettingsNavGroups } from "../../fide/settingsNav";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
@@ -82,15 +83,14 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
 ]);
 
-const T3ConnectSidebarSignIn = lazy(() =>
-  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
-    default: module.T3ConnectSidebarSignIn,
-  })),
-);
 const T3ConnectSidebarAvatar = lazy(() =>
   import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
     default: module.T3ConnectSidebarAvatar,
   })),
+);
+
+const FideAccountMenu = lazy(() =>
+  import("../../fide/FideAccountMenu").then((module) => ({ default: module.FideAccountMenu })),
 );
 
 const SETTINGS_SECTION_ICONS: Readonly<
@@ -120,6 +120,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/labs": FlaskConicalIcon,
   "/settings/about": InfoIcon,
   "/settings/archived": ArchiveIcon,
+  ...FIDE_SETTINGS_SECTION_ICONS,
 };
 
 // Detail pages without a nav entry highlight the page that links to them.
@@ -152,9 +153,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = settingsNavGroups(
-    useHasSecretProvidersEnvironment(),
-    useHasMcpGatewayEnvironment(),
+  const isFideCloudSignedIn = useFideCloudSignedIn();
+  const navGroups = withFideSettingsNavGroups(
+    settingsNavGroups(useHasSecretProvidersEnvironment(), true),
+    isFideCloudSignedIn,
   );
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
@@ -468,12 +470,14 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           </div>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="max-md:hidden">
+      <SidebarFooter>
+        <div className="max-md:hidden">
+          <Suspense fallback={null}>
+            <T3ConnectSidebarAvatar />
+          </Suspense>
+        </div>
         <Suspense fallback={null}>
-          <T3ConnectSidebarSignIn />
-        </Suspense>
-        <Suspense fallback={null}>
-          <T3ConnectSidebarAvatar />
+          <FideAccountMenu compactBelowMd={!compactSearchOpen} />
         </Suspense>
       </SidebarFooter>
     </nav>

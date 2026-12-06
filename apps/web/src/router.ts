@@ -1,6 +1,7 @@
 import { createRouter, RouterHistory } from "@tanstack/react-router";
 
 import { observeNavigationBlockers } from "./lib/navigationBlockers";
+import { appRootSegments, createWorkspaceUrlRewrite } from "./fide/workspaceUrl";
 import { routeTree } from "./routeTree.gen";
 
 export function getRouter(history: RouterHistory) {
@@ -9,6 +10,7 @@ export function getRouter(history: RouterHistory) {
     history: observeNavigationBlockers(history),
     context: {},
     defaultPreload: "intent",
+    rewrite: createWorkspaceUrlRewrite(appRootSegments(routeTree)),
   });
 }
 

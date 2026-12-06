@@ -12,8 +12,8 @@ import { loadRepoEnv } from "../../../scripts/lib/public-config.ts";
 export const fideTestEnv = { VITE_CONVEX_URL: "" };
 
 /**
- * Fide's UI text rewrite and mobile app links plugin, merged into the upstream web config.
- * Vitest runs upstream text unchanged so upstream tests pass as they are.
+ * Fide's resolve and dev-server overrides, merged into the upstream web config, and the UI
+ * text rewrite. Vitest runs upstream text unchanged so upstream tests pass as they are.
  */
 export function fideVitePlugin(): Plugin[] {
   const uiText: Plugin[] = process.env.VITEST ? [] : [fideUiTextPlugin()];
@@ -31,6 +31,38 @@ export function fideVitePlugin(): Plugin[] {
             NodeFSP.writeFile(NodePath.join(directory, file), `${JSON.stringify(association)}\n`),
           ),
         );
+      },
+    },
+    {
+      name: "fide",
+      config() {
+        // Read here, not at import: vite.config.ts loads the repo env into process.env after its imports.
+        // The Fide backend's site URL, reached through the same-origin auth path in dev.
+        const authProxyTarget = process.env.CONVEX_SITE_PROXY_TARGET?.trim() || "";
+        return {
+          resolve: {
+            // Fide has no Clerk: the Connect UI's Clerk hooks read the Fide session instead.
+            alias: [
+              {
+                find: /^@clerk\/react$/,
+                replacement: `${import.meta.dirname}/../src/fide/clerkShim.tsx`,
+              },
+            ],
+          },
+          ...(authProxyTarget
+            ? {
+                server: {
+                  proxy: {
+                    "/fide/api/auth": {
+                      target: authProxyTarget,
+                      changeOrigin: true,
+                      rewrite: (path: string) => path.replace(/^\/fide/, ""),
+                    },
+                  },
+                },
+              }
+            : {}),
+        };
       },
     },
   ];

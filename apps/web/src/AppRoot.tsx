@@ -2,6 +2,8 @@ import { RouterProvider } from "@tanstack/react-router";
 
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
+import { FideCloudProvider } from "./fide/FideCloudProvider";
+import { FideWorkspaceUrlGate } from "./fide/FideWorkspaceUrlGate";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import type { AppRouter } from "./router";
@@ -11,7 +13,11 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
   return (
     <I18nProvider>
       <AppAtomRegistryProvider>
-        <RouterProvider router={router} />
+        <FideCloudProvider router={router}>
+          <FideWorkspaceUrlGate>
+            <RouterProvider router={router} />
+          </FideWorkspaceUrlGate>
+        </FideCloudProvider>
         <ElectronBrowserHost />
         <QuitHoldOverlay />
       </AppAtomRegistryProvider>

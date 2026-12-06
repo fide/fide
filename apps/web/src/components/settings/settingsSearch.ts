@@ -13,6 +13,12 @@ import * as Schema from "effect/Schema";
 import { mFallback, msg, useMessages, type Msg } from "gt-react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import {
+  FIDE_SETTINGS_CATEGORY_SCOPES,
+  FIDE_SETTINGS_SEARCH_ITEMS,
+  FIDE_SETTINGS_SECTION_LABELS,
+  type FideSettingsPath,
+} from "../../fide/settingsNav";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
@@ -38,6 +44,7 @@ export type SettingsPath =
   | "/settings/connections"
   | "/settings/access"
   | "/settings/secrets"
+  | FideSettingsPath
   | "/settings/maintenance"
   | "/settings/labs"
   | "/settings/about"
@@ -63,6 +70,7 @@ export interface SettingsSearchItem {
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
+  readonly fideCloudOnly?: boolean;
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
   readonly cloudOnly?: boolean;
@@ -97,6 +105,7 @@ export interface SettingsSearchAvailability {
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
+  readonly hasFideCloudSignedIn?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
 }
 
@@ -120,6 +129,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
+  ...FIDE_SETTINGS_SECTION_LABELS,
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
   "/settings/about": msg("About"),
@@ -134,7 +144,7 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> =
   "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
 };
 
-type SettingsNavGroup = {
+export type SettingsNavGroup = {
   readonly heading: string;
   readonly headingHidden?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
@@ -1605,6 +1615,7 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("new 1password vault op cli account")],
     secretProvidersOnly: true,
   },
+  ...FIDE_SETTINGS_SEARCH_ITEMS,
   {
     id: "archive",
     title: msg("Archived threads"),
@@ -1635,6 +1646,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
+  ...FIDE_SETTINGS_CATEGORY_SCOPES,
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
   "/settings/tools": null,
@@ -1781,6 +1793,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
+      (!item.fideCloudOnly || availability.hasFideCloudSignedIn === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
   );
 }
