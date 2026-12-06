@@ -625,6 +625,8 @@ export default defineConfig({
           "**/{test-fixtures,*TestFixtures}.ts",
           "apps/mobile/src/features/development/**",
           "packages/client-runtime/src/rpc/**",
+          // Fide's own UI is English-only for now.
+          "apps/web/src/fide/**",
         ],
         rules: { "t3code/no-untranslated-copy": "error" },
       },

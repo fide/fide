@@ -1,0 +1,72 @@
+// Fide's check:changed: upstream's scripts/check-changed.ts, minus Vitest browser tests.
+// Headless Chromium costs too much CPU to run locally; Fide checks UI behavior in the preview
+// browser instead.
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { Command } from "effect/cli";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import { checkChangedCommand } from "../check-changed.ts";
+
+const BROWSER_TEST = /\.browser\.test\.[cm]?[jt]sx?$/;
+const TEST = /\.test\.[cm]?[jt]sx?$/;
+
+/**
+ * The arguments of a `vp test run` step without its browser test files, `null` when no test
+ * files remain (running Vitest with none would run every test), or the arguments unchanged.
+ */
+export function withoutBrowserTests(args: ReadonlyArray<unknown>): ReadonlyArray<unknown> | null {
+  const run = args.findIndex((arg, index) => arg === "test" && args[index + 1] === "run");
+  if (run === -1 || !args.some((arg) => typeof arg === "string" && BROWSER_TEST.test(arg))) {
+    return args;
+  }
+  const kept = args.filter((arg) => typeof arg !== "string" || !BROWSER_TEST.test(arg));
+  return kept.some((arg) => typeof arg === "string" && TEST.test(arg)) ? kept : null;
+}
+
+const skipped = ChildProcessSpawner.makeHandle({
+  pid: ChildProcessSpawner.ProcessId(0),
+  exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+  isRunning: Effect.succeed(false),
+  kill: () => Effect.void,
+  unref: Effect.succeed(Effect.void),
+  stdin: Sink.drain,
+  stdout: Stream.empty,
+  stderr: Stream.empty,
+  all: Stream.empty,
+  getInputFd: () => Sink.drain,
+  getOutputFd: () => Stream.empty,
+});
+
+const spawnerWithoutBrowserTests = Layer.effect(
+  ChildProcessSpawner.ChildProcessSpawner,
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    return ChildProcessSpawner.make((command) => {
+      if (!ChildProcess.isStandardCommand(command)) return spawner.spawn(command);
+      const args = withoutBrowserTests(command.args);
+      if (args === null) return Effect.succeed(skipped);
+      if (args === command.args) return spawner.spawn(command);
+      return spawner.spawn(
+        ChildProcess.make(command.command, args as Array<string>, command.options),
+      );
+    });
+  }),
+);
+
+// Later layers win, so this spawner replaces the one in NodeServices.layer.
+export const fideCheckChangedLayer = Layer.merge(
+  NodeServices.layer,
+  spawnerWithoutBrowserTests.pipe(Layer.provide(NodeServices.layer)),
+);
+
+if (import.meta.main) {
+  Command.run(checkChangedCommand, { version: "0.0.0" }).pipe(
+    Effect.provide(fideCheckChangedLayer),
+    NodeRuntime.runMain,
+  );
+}

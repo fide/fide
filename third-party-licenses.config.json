@@ -238,6 +238,13 @@
           ]
         }
       ]
+    },
+    {
+      "bundles": ["mobile", "web"],
+      "license": "MIT",
+      "name": "T3 Code (upstream)",
+      "noticeFile": "LICENSE",
+      "sourceUrl": "https://github.com/pingdotgg/t3code"
     }
   ],
   "packageOverrides": [

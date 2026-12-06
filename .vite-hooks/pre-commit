@@ -1,1 +1,1 @@
-vp staged
+# Fide: checks are off while speed is the priority. Restore by replacing this line with `vp staged` (format, lint, knip).

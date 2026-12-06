@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Feature request
+  - name: Fide feature request or question
+    url: https://github.com/fide/fide/discussions
+    about: Suggest a Fide improvement or ask a question in GitHub Discussions.
+  - name: Stock T3 Code feature request
     url: https://github.com/pingdotgg/t3code/discussions/categories/ideas
-    about: Suggest an improvement or new capability in Discussions.
+    about: Suggest an improvement to stock T3 Code in its upstream Discussions.

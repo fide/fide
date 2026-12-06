@@ -155,3 +155,12 @@ Read the matching doc before changing code in that area; code review enforces th
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+
+## Fide fork
+
+- Most of this code is upstream T3 Code, merged in regularly. Fide-owned code lives in `src/fide/` directories, such as `apps/web/src/fide/`, `apps/server/src/fide/`, and `infra/relay/src/fide/`.
+- Prefer adding code under `src/fide/` and keep edits to upstream files small, so upstream merges stay conflict-free. Do not delete upstream files; stop importing them instead.
+- The product is Fide. Internal `t3` and `@t3tools/*` names stay as upstream has them, while build-time transforms rebrand upstream copy so upstream source stays at near-zero diff:
+  - **Agents:** `packages/shared/src/fide/agentTextBuild.ts` (`AGENT_TEXT_MODULES`, `agentText.ts`) and `apps/server/src/fide/McpToolNames.ts` rewrite agent text and tools to Fide (`fide_thread_read` in output is `t3_thread_read` in source).
+  - **UI:** `packages/shared/src/fide/uiTextBuild.ts` (`uiText.ts`) rewrites upstream web, desktop, client-package, and audited server UI status copy to `Fide`, `Fide Connect`, and `fide` CLI commands at build time (skipped under Vitest). Don't rename upstream UI or agent strings by hand; check `apps/web/src/fide/uiTextCoverage.test.ts` when adding exclusions or server status modules.
+- Read the `AGENTS.md` in the `src/fide/` directory you are working in to keep fork boundaries thin and upstream merges clean.
