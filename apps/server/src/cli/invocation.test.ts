@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
+import { enableFideIdentity, setFideCliActiveForTest } from "../fide/cli.ts";
 import { resolveRootCliCommand, resolveServerInstallation } from "./invocation.ts";
 
 it.layer(NodeServices.layer)("root CLI commands", (it) => {
@@ -195,6 +196,37 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
     }),
   );
 
+  it.effect("resolves a Fide npm install whose manifest only has bin.fide", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const prefix = path.join(root, "bunx-tools");
+      const packageRoot = path.join(prefix, "lib/node_modules/t3");
+      const entry = path.join(packageRoot, "dist/bin.mjs");
+      yield* fs.makeDirectory(path.dirname(entry), { recursive: true });
+      yield* fs.makeDirectory(path.join(prefix, "bin"), { recursive: true });
+      yield* fs.writeFileString(entry, "");
+      yield* fs.writeFileString(
+        path.join(packageRoot, "package.json"),
+        '{"name":"t3","version":"0.0.45","bin":{"fide":"./dist/bin.mjs"}}',
+      );
+      yield* fs.symlink(entry, path.join(prefix, "bin/fide"));
+      const resolve = resolveServerInstallation.pipe(
+        Effect.provideService(HostProcess.Arguments, ["node", entry]),
+        Effect.provideService(HostProcess.IsExecutable, false),
+        Effect.provideService(HostProcess.Platform, "linux"),
+      );
+      enableFideIdentity();
+      try {
+        expect(yield* resolve).toEqual({ kind: "npm-global", prefix });
+      } finally {
+        setFideCliActiveForTest(false);
+      }
+      // Upstream identity looks up bin.t3, which this manifest lacks.
+      expect(yield* resolve).toBeNull();
+    }),
+  );
   it.effect("names the launcher that started a downloaded runtime", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

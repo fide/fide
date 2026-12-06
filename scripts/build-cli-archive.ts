@@ -266,17 +266,29 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
   readonly repoRoot: string;
   readonly contentDir: string;
   readonly executablePath: string;
+  readonly arch: BuildArch;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const ldd = yield* spawner.string(ChildProcess.make("ldd", [input.executablePath]));
-  const source = /libatomic\.so\.1 => (\/\S+)/.exec(ldd)?.[1];
-  if (source === undefined) {
-    return yield* new CliArchiveInputMissingError({
-      inputPath: "libatomic.so.1",
-      hint: `ldd did not resolve it for ${input.executablePath}. Install libatomic1 on the build host.`,
-    });
+  let source: string | undefined;
+  if (input.arch === (yield* HostProcess.Architecture)) {
+    const ldd = yield* spawner.string(ChildProcess.make("ldd", [input.executablePath]));
+    source = /libatomic\.so\.1 => (\/\S+)/.exec(ldd)?.[1];
+    if (source === undefined) {
+      return yield* new CliArchiveInputMissingError({
+        inputPath: "libatomic.so.1",
+        hint: `ldd did not resolve it for ${input.executablePath}. Install libatomic1 on the build host.`,
+      });
+    }
+  } else {
+    // ldd cannot inspect a foreign-arch ELF; Ubuntu's cross packages install under /usr/<triple>/lib.
+    const triple = input.arch === "x64" ? "x86_64-linux-gnu" : "aarch64-linux-gnu";
+    source = `/usr/${triple}/lib/libatomic.so.1`;
+    yield* requireInput(
+      source,
+      `Install libatomic1-${input.arch === "x64" ? "amd64" : "arm64"}-cross on the build host.`,
+    );
   }
   yield* fs.makeDirectory(path.join(input.contentDir, "lib"));
   yield* fs.copyFile(source, path.join(input.contentDir, "lib/libatomic.so.1"));
@@ -633,6 +645,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.makeDirectory(contentDir, { recursive: true });
 
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
+  yield* fs.copyFile(path.join(repoRoot, "LICENSE"), path.join(contentDir, "LICENSE"));
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
@@ -646,7 +659,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
-    yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath, arch: input.arch });
   }
   // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
   if (input.platform === "linux" && input.arch === "arm64") {

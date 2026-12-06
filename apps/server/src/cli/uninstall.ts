@@ -26,6 +26,7 @@ import * as CliService from "./service.ts";
 import { awaitDetachedSpawn } from "../process/windowsVerbatimSpawn.ts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { findWindowsShim } from "./update.ts";
+import { assertPurgeableHome, removePurgedHome } from "../fide/uninstallPurge.ts";
 
 export class CliUninstallError extends Schema.TaggedError<CliUninstallError>()(
   "CliUninstallError",
@@ -205,15 +206,25 @@ export const uninstallCommand = Command.make("uninstall", {
     ),
     Flag.withDefault(false),
   ),
+  purge: Flag.Boolean("purge").pipe(
+    Flag.withDescription(
+      "Also delete this T3 home: projects, threads, settings, sign-ins, caches, and the worktrees kept in it.",
+    ),
+    Flag.withDefault(false),
+  ),
 }).pipe(
   Command.withDescription(
-    "Remove t3 from this machine: the background service, the launcher, and every downloaded version. Your projects and threads are kept.",
+    "Remove t3 from this machine: the background service, the launcher, and every downloaded version. Your projects and threads are kept unless you pass --purge or choose to delete them.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const logLevel = yield* GlobalFlag.LogLevel;
       const config = yield* resolveCliAuthConfig(flags, logLevel);
-      return yield* runUninstall({ baseDir: config.baseDir, assumeYes: flags.yes }).pipe(
+      return yield* runUninstall({
+        baseDir: config.baseDir,
+        assumeYes: flags.yes,
+        purge: flags.purge,
+      }).pipe(
         Effect.provide(CliService.layer(config)),
       );
     }),
@@ -234,14 +245,25 @@ const logLeftService = (plan: UninstallPlan) =>
 const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   readonly baseDir: string;
   readonly assumeYes: boolean;
+  readonly purge: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
   const service = yield* BootService.BootService;
   const plan = yield* planUninstall({ baseDir: input.baseDir });
+  const homeExists = yield* fs.exists(input.baseDir).pipe(Effect.orElseSucceed(() => false));
+  if (input.purge) {
+    yield* assertPurgeableHome({ baseDir: input.baseDir, platform, environment });
+  }
 
-  if (!plan.service && plan.launchers.length === 0 && plan.runtimeDir === undefined) {
+  if (
+    !plan.service &&
+    plan.launchers.length === 0 &&
+    plan.runtimeDir === undefined &&
+    !(input.purge && homeExists)
+  ) {
     yield* Console.log(`Nothing to remove: t3 is not installed for ${input.baseDir}.`);
     if (!(yield* HostProcess.IsExecutable)) {
       yield* Console.log(
@@ -258,10 +280,17 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   if (plan.runtimeDir !== undefined) {
     yield* Console.log(`  every downloaded version under ${plan.runtimeDir}`);
   }
-  yield* Console.log(
-    `Your projects, threads, and settings under ${plan.userdataDir} are kept. Delete that directory yourself if you want them gone too.`,
-  );
+  if (input.purge && homeExists) {
+    yield* Console.log(
+      `  ${input.baseDir}, with your projects, threads, settings, sign-ins, and the worktrees kept in it`,
+    );
+  } else {
+    yield* Console.log(
+      `Your projects, threads, and settings under ${plan.userdataDir} are kept. Rerun with --purge to delete them too.`,
+    );
+  }
 
+  let purge = input.purge && homeExists;
   if (!input.assumeYes) {
     if (!(process.stdin.isTTY && process.stdout.isTTY)) {
       return yield* new CliUninstallError({
@@ -275,6 +304,17 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     if (!confirmed) {
       yield* Console.log("Left as is.");
       return;
+    }
+    if (!purge && homeExists && platform !== "win32") {
+      purge = yield* Prompt.run(
+        Prompt.Confirm({
+          message: `Also delete everything in ${input.baseDir}, including your projects, threads, and settings?`,
+          initial: false,
+        }),
+      ).pipe(Effect.catchTags({ QuitError: () => Effect.succeed(false) }));
+      if (purge) {
+        yield* assertPurgeableHome({ baseDir: input.baseDir, platform, environment });
+      }
     }
   }
 
@@ -321,6 +361,10 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
         );
       yield* Console.log(`Removed ${plan.runtimeDir}.`);
     }
+  }
+  if (purge) {
+    yield* removePurgedHome(input.baseDir);
+    yield* Console.log(`Removed ${input.baseDir}.`);
   }
   yield* Console.log("");
   yield* Console.log("t3 is uninstalled. Thanks for trying T3 Code.");

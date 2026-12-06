@@ -10,6 +10,8 @@ export async function runCliCommand() {
   const { extendConnectionAttemptTimeout, ignoreMacosTypeOfServiceEinval } =
     await import("./outboundHttp.ts");
   ignoreMacosTypeOfServiceEinval();
+  const { applyFideCliDefaults } = await import("./fide/cli.ts");
+  applyFideCliDefaults();
   extendConnectionAttemptTimeout();
   if (command === "__document-text") {
     const { extractDocumentText } = await import("./provider/documentTextWorker.ts");
@@ -62,6 +64,6 @@ export async function runCliCommand() {
     if (process.env.T3CODE_STARTUP_PROFILE_DIR) {
       performance.measure("server.import.binCli", { start: importStart });
     }
-    runCli();
+    runCli({ name: "fide" });
   }
 }

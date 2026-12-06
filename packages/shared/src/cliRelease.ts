@@ -42,7 +42,8 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
   return `t3-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
+// Fide publishes its CLI here with one feed file per platform, not as GitHub Releases.
+export const CLI_RELEASE_DEFAULT_BASE_URL = "https://releases.fide.work/cli";
 
 export function cliReleaseDownloadBaseUrl(
   version: string,

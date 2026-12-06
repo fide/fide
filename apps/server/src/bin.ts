@@ -57,6 +57,9 @@ if (
   process.stdout.on("error", ignoreOutputError);
   process.stderr.on("error", ignoreOutputError);
 
+  // Before any dispatch: the service launcher reads Fide's service identity without loading binMain.
+  (await import("./fide/cli.ts")).enableFideIdentity();
+
   // The launcher owns shutdown until its child exits, so it bypasses the Effect CLI runtime.
   // A service unit passes nothing, or on Windows the launcher's own flags; help and anything
   // else go through the full CLI.

@@ -32,6 +32,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { cliBinaryName } from "../fide/cli.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
@@ -71,13 +72,16 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
   },
 ) {
   override get message(): string {
+    const fide = cliBinaryName() === "fide";
+    const serverName = fide ? "Fide" : "T3 Code";
+    const connectName = fide ? "Fide" : "T3 Connect";
     return [
-      "No running T3 Code server found.",
+      `No running ${serverName} server found.`,
       ...this.checkedStatePaths.map((statePath) => `  checked ${statePath}`),
       ...(this.inLinkedWorktree
         ? ["In a linked worktree, pass --base-dir to pair with a server outside it."]
         : []),
-      `Start one with \`${this.serveCommand}\`, or connect this machine with T3 Connect: \`${this.connectCommand}\`.`,
+      `Start one with \`${this.serveCommand}\`, or connect this machine with ${connectName}: \`${this.connectCommand}\`.`,
     ].join("\n");
   }
 }

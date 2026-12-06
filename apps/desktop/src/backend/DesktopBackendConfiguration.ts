@@ -580,6 +580,8 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         ELECTRON_RUN_AS_NODE: "1",
         T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
+        // The server overwrites an inherited T3CODE_HOME with FIDE_HOME or ~/.fide.
+        FIDE_HOME: environment.baseDir,
         [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
       },
       extendEnv: true,
@@ -764,7 +766,9 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
       "--exec",
       "env",
       `PATH=${launchPath}`,
-      ...(preflight.t3Home === null ? [] : [`T3CODE_HOME=${preflight.t3Home}`]),
+      ...(preflight.t3Home === null
+        ? []
+        : [`T3CODE_HOME=${preflight.t3Home}`, `FIDE_HOME=${preflight.t3Home}`]),
       ...command,
       "--bootstrap-fd",
       "0",

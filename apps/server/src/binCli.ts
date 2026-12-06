@@ -42,6 +42,7 @@ import { themeCommand } from "./cli/theme.ts";
 import { traceCommand } from "./cli/trace.ts";
 import { triageCommand } from "./cli/triage.ts";
 import { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
+import { fideCliBrandingLayer, reportFideCliFailure } from "./fide/cliBrand.ts";
 
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 
@@ -69,8 +70,8 @@ const connectUnavailableCommand = Command.make("connect", {
   ),
 );
 
-export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
-  Command.make("t3", { ...sharedServerCommandFlags }).pipe(
+export const makeCli = ({ cloudEnabled = hasCloudPublicConfig, name = "t3" } = {}) =>
+  Command.make(name, { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
       "Run T3 Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
     ),
@@ -79,7 +80,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       Command.make("help").pipe(
         Command.withDescription("Show command help."),
         Command.withHandler(() =>
-          Effect.fail(new CliError.ShowHelp({ commandPath: ["t3"], errors: [] })),
+          Effect.fail(new CliError.ShowHelp({ commandPath: [name], errors: [] })),
         ),
       ),
       acpMcpBridgeCommand,
@@ -123,9 +124,15 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
 
 export const cli = makeCli();
 
-export function runCli() {
+export function runCli(options?: { readonly name?: string }) {
   extendConnectionAttemptTimeout();
   keepOutboundFetchOnHttp1();
+  const isFide = options?.name === "fide";
+  const rootCommand =
+    options?.name && options.name !== "t3" ? makeCli({ name: options.name }) : cli;
+  const cliLayer = isFide
+    ? fideCliBrandingLayer(process.argv.slice(2)).pipe(Layer.provideMerge(layerCliRuntime))
+    : layerCliRuntime;
   offerCliInstall({
     args: process.argv.slice(2),
     // A child started over IPC (a service launcher) has no one to answer.
@@ -137,13 +144,14 @@ export function runCli() {
     Effect.catchDefect(() => Effect.succeed(true)),
     Effect.flatMap((proceed) =>
       proceed
-        ? Command.run(cli, { version: packageJson.version })
+        ? Command.run(rootCommand, { version: packageJson.version })
         : Effect.sync(() => {
             process.exitCode = 130;
           }),
     ),
     Effect.scoped,
-    Effect.provide(layerCliRuntime),
-    NodeRuntime.runMain,
+    isFide ? reportFideCliFailure : (effect) => effect,
+    Effect.provide(cliLayer),
+    (effect) => NodeRuntime.runMain(effect, isFide ? { disableErrorReporting: true } : undefined),
   );
 }

@@ -154,6 +154,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
     ].join("\n");
   }
   const rows: ReadonlyArray<readonly [string, string]> = [
+    ["Version", `t3@${packageJson.version}`],
     [
       "Service",
       !service.supported
