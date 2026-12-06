@@ -1,0 +1,150 @@
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+
+import { Atom } from "effect/reactivity";
+
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { environmentAtomList } from "~/state/environmentAtomList";
+import { serverEnvironment } from "~/state/server";
+
+import { describeFailure } from "./pluginScope";
+
+export const pluginList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fide-plugins:list",
+  tag: WS_METHODS.fidePluginsList,
+  idleTtlMs: 60_000,
+});
+const overlapInputs = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => [
+    get(pluginList({ environmentId, input: {} })),
+    get(serverEnvironment.settingsValueAtom(environmentId)),
+  ]),
+);
+export const pluginOverlaps = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fide-plugins:overlaps",
+  tag: WS_METHODS.fidePluginsOverlaps,
+  refreshTrigger: ({ environmentId }) => overlapInputs(environmentId),
+  idleTtlMs: 60_000,
+});
+/** The lists of several environments at once, keyed by `environmentIdsKey`. */
+export const pluginLists = environmentAtomList("web-fide-plugins-lists", (environmentId) =>
+  pluginList({ environmentId, input: {} }),
+);
+export const prepareCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:prepare",
+  tag: WS_METHODS.fidePluginsPrepare,
+});
+export const discardCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:discard",
+  tag: WS_METHODS.fidePluginsDiscard,
+});
+export const installCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:install",
+  tag: WS_METHODS.fidePluginsInstall,
+});
+export const uninstallCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:uninstall",
+  tag: WS_METHODS.fidePluginsUninstall,
+});
+export const setProjectEnabledCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:set-project-enabled",
+  tag: WS_METHODS.fidePluginsSetProjectEnabled,
+});
+export const updateInputsCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:update-inputs",
+  tag: WS_METHODS.fidePluginsUpdateInputs,
+});
+export const retryCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:retry",
+  tag: WS_METHODS.fidePluginsRetry,
+});
+export const oauthStartCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:oauth-start",
+  tag: WS_METHODS.fidePluginsOAuthStart,
+});
+export const oauthCompleteCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:oauth-complete",
+  tag: WS_METHODS.fidePluginsOAuthComplete,
+});
+export const oauthWaitCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:oauth-wait",
+  tag: WS_METHODS.fidePluginsOAuthWait,
+});
+export const oauthSignOutCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:oauth-sign-out",
+  tag: WS_METHODS.fidePluginsOAuthSignOut,
+});
+
+export const pluginFilesList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fide-plugins:list-files",
+  tag: WS_METHODS.fidePluginsListFiles,
+  idleTtlMs: 60_000,
+});
+export const readPluginFileCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:read-file",
+  tag: WS_METHODS.fidePluginsReadFile,
+});
+export const inspectMcpServerCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:inspect-mcp-server",
+  tag: WS_METHODS.fidePluginsInspectMcpServer,
+});
+export const setToolEnabledCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:set-tool-enabled",
+  tag: WS_METHODS.fidePluginsSetToolEnabled,
+});
+export const callToolCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:call-tool",
+  tag: WS_METHODS.fidePluginsCallTool,
+});
+export const writeSkillFileCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:write-skill-file",
+  tag: WS_METHODS.fidePluginsWriteSkillFile,
+});
+export const createSkillCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:create-skill",
+  tag: WS_METHODS.fidePluginsCreateSkill,
+});
+export const deleteSkillCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:delete-skill",
+  tag: WS_METHODS.fidePluginsDeleteSkill,
+});
+
+export const nativeMcpList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fide-plugins:list-native-mcp",
+  tag: WS_METHODS.fidePluginsListNativeMcp,
+  idleTtlMs: 30_000,
+});
+export const inspectNativeMcpCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:inspect-native-mcp",
+  tag: WS_METHODS.fidePluginsInspectNativeMcp,
+});
+export const callNativeMcpToolCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:call-native-mcp-tool",
+  tag: WS_METHODS.fidePluginsCallNativeMcpTool,
+});
+export const removeNativeMcpCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:remove-native-mcp",
+  tag: WS_METHODS.fidePluginsRemoveNativeMcp,
+});
+export const moveNativeMcpToFideCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:move-native-mcp-to-fide",
+  tag: WS_METHODS.fidePluginsMoveNativeMcpToFide,
+});
+export const setToolOverrideCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:set-tool-override",
+  tag: WS_METHODS.fidePluginsSetToolOverride,
+});
+
+export const failureMessage = (outcome: {
+  readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
+}) => describeFailure(squashAtomCommandFailure(outcome));
+
+/**
+ * Plugin commands report their own failures in the UI. A server that predates a request answers
+ * with a defect the caller recognizes (`isUnsupportedPluginRpc`), which is not worth a log line.
+ */
+export const pluginCommandOptions = { reportFailure: false, reportDefect: false } as const;
