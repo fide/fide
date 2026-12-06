@@ -109,6 +109,10 @@ import {
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import { FIDE_CLIENT_WS_METHODS, FideClientRpcs } from "./fideClient.ts";
+import {
+  FIDE_PROVIDER_ELIGIBILITY_WS_METHODS,
+  FideProviderEligibilityRpcs,
+} from "./fideProviderEligibility.ts";
 import { FIDE_PLUGINS_WS_METHODS, FidePluginsRpcs } from "./fidePlugins.ts";
 import {
   FilesystemGetMetadataInput,
@@ -547,6 +551,7 @@ export const WS_METHODS = {
 
   ...FIDE_PLUGINS_WS_METHODS,
   ...FIDE_CLIENT_WS_METHODS,
+  ...FIDE_PROVIDER_ELIGIBILITY_WS_METHODS,
 
   mcpAppsCallTool: "mcpApps.callTool",
   mcpAppsToolInfo: "mcpApps.toolInfo",
@@ -2858,6 +2863,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAttachmentsDeleteRpc,
   ...FidePluginsRpcs,
   ...FideClientRpcs,
+  ...FideProviderEligibilityRpcs,
   WsMcpAppsCallToolRpc,
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,

@@ -38,6 +38,8 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { FideRemoteMcpTurnGate } from "../fide/providerTurnGuard.ts";
+import { UNRESTRICTED_TURN_GATE } from "../fide/turnGate.ts";
 
 class PeerTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.metadata)
@@ -148,6 +150,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
           }),
         ),
         Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+        Layer.provide(Layer.succeed(FideRemoteMcpTurnGate, UNRESTRICTED_TURN_GATE)),
       ),
       routes,
     ).pipe(

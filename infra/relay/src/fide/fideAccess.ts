@@ -41,6 +41,31 @@ export const canManageOwner = (principal: FideAccessPrincipal, ownerUserId: stri
 const isWorkspaceOwner = (userId: string): boolean =>
   userId.startsWith("workspace_") && !userId.includes(":");
 
+/** `Workspace members` links need a `fide` server so its turn-start provider guard runs; `Only me` stays open to stock `t3`. */
+export const requiresFideServer = isWorkspaceOwner;
+
+/**
+ * The member a new link records as its owner. A `Workspace members` link takes the linking token's
+ * personal subject, and has none when the token names no member (a team-owned sandbox seed).
+ */
+export const linkOwnerUserId = (
+  principal: Pick<FideAccessPrincipal, "userId" | "personalUserId">,
+): string | null =>
+  isWorkspaceOwner(principal.userId) ? (principal.personalUserId ?? null) : principal.userId;
+
+/** Owner and caller claims the relay signs into a `Workspace members` mint proof for the `fide` server's guard. */
+export const mintProofOwnershipClaims = (input: {
+  readonly linkUserId: string;
+  readonly ownerUserId: string | null;
+  readonly callerUserId: string | undefined;
+}): { readonly ownerUserId?: string | null; readonly callerUserId?: string } =>
+  isWorkspaceOwner(input.linkUserId)
+    ? {
+        ownerUserId: input.ownerUserId,
+        ...(input.callerUserId ? { callerUserId: input.callerUserId } : {}),
+      }
+    : {};
+
 export const defaultManagedTunnelLimit = (userId: string): number =>
   isWorkspaceOwner(userId) ? WORKSPACE_MANAGED_TUNNEL_LIMIT : DEFAULT_MANAGED_TUNNEL_LIMIT;
 

@@ -48,6 +48,7 @@ import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
 import { isManagedEndpointHostname } from "../deploymentConfig.ts";
+import * as FideAccess from "../fide/fideAccess.ts";
 
 function environmentConnectNotAuthorizedReasonMessage(
   reason: RelayEnvironmentConnectNotAuthorizedReason,
@@ -69,6 +70,8 @@ function environmentConnectNotAuthorizedReasonMessage(
       return "the managed endpoint hostname is invalid";
     case "managed_endpoint_mismatch":
       return "the linked endpoint does not match its managed allocation";
+    case "fide_server_required":
+      return "the workspace link was not made by a Fide server";
   }
 }
 
@@ -143,6 +146,8 @@ export class EnvironmentConnector extends Context.Service<
       readonly environmentId: string;
       readonly clientProofKeyThumbprint: string;
       readonly deviceId?: string;
+      /** Fide: the connecting member's verified personal subject. */
+      readonly callerUserId?: string;
     }) => Effect.Effect<RelayEnvironmentConnectResponse, EnvironmentConnectorError>;
     readonly status: (input: {
       readonly userId: string;
@@ -589,6 +594,14 @@ const make = Effect.gen(function* () {
           reason: "environment_link_not_found",
         });
       }
+      // Links stored before the relay checked `fideServer` must relink from a `fide` server.
+      if (FideAccess.requiresFideServer(input.userId) && !link.fideServer) {
+        return yield* new EnvironmentConnectNotAuthorized({
+          environmentId: input.environmentId,
+          operation: "connect",
+          reason: "fide_server_required",
+        });
+      }
       const endpoint = yield* resolveManagedEndpoint({
         operation: "connect",
         link,
@@ -628,6 +641,11 @@ const make = Effect.gen(function* () {
         ...(input.deviceId ? { deviceId: input.deviceId } : {}),
         nonce,
         scope: ["environment:connect"],
+        ...FideAccess.mintProofOwnershipClaims({
+          linkUserId: input.userId,
+          ownerUserId: link.ownerUserId ?? null,
+          callerUserId: input.callerUserId,
+        }),
       } satisfies RelayCloudMintCredentialProofPayload;
       const proof = yield* mint
         .sign({

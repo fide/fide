@@ -16,6 +16,8 @@ import { relayEnvironmentLinks } from "../persistence/schema.ts";
 
 export interface RelayLinkedEnvironmentRecord extends RelayClientEnvironmentRecord {
   readonly environmentPublicKey: string;
+  // Fide: absent counts as false, so a `Workspace members` link must prove a `fide` server.
+  readonly fideServer?: boolean;
 }
 
 export interface AgentAwarenessDeliveryUserRecord {
@@ -105,6 +107,7 @@ export class EnvironmentLinks extends Context.Service<
   {
     readonly upsert: (input: {
       readonly userId: string;
+      readonly ownerUserId: string | null;
       readonly request: RelayEnvironmentLinkRequest;
       readonly proof: RelayEnvironmentLinkProofPayload;
       readonly endpoint: RelayManagedEndpoint;
@@ -215,6 +218,8 @@ const make = Effect.gen(function* () {
                 liveActivitiesEnabled: request.liveActivitiesEnabled,
                 managedTunnelsEnabled: request.managedTunnelsEnabled,
                 createdByDeviceId: request.deviceId ?? null,
+                ownerUserId: input.ownerUserId,
+                fideServer: proof.descriptor.capabilities.fideServer === true,
                 revokedAt: null,
                 createdAt: now,
                 updatedAt: now,
@@ -231,6 +236,8 @@ const make = Effect.gen(function* () {
                   liveActivitiesEnabled: request.liveActivitiesEnabled,
                   managedTunnelsEnabled: request.managedTunnelsEnabled,
                   createdByDeviceId: request.deviceId ?? null,
+                  ownerUserId: input.ownerUserId,
+                  fideServer: proof.descriptor.capabilities.fideServer === true,
                   revokedAt: null,
                   updatedAt: now,
                   holdWebhooksWhileOffline: inheritedHoldWebhooks,
@@ -300,6 +307,7 @@ const make = Effect.gen(function* () {
           endpointHttpBaseUrl: relayEnvironmentLinks.endpointHttpBaseUrl,
           endpointWsBaseUrl: relayEnvironmentLinks.endpointWsBaseUrl,
           endpointProviderKind: relayEnvironmentLinks.endpointProviderKind,
+          ownerUserId: relayEnvironmentLinks.ownerUserId,
           createdAt: relayEnvironmentLinks.createdAt,
         })
         .from(relayEnvironmentLinks)
@@ -322,6 +330,7 @@ const make = Effect.gen(function* () {
                   row.endpointProviderKind as RelayClientEnvironmentRecord["endpoint"]["providerKind"],
               },
               linkedAt: row.createdAt,
+              ownerUserId: row.ownerUserId,
             })),
           ),
           Effect.mapError(
@@ -346,6 +355,8 @@ const make = Effect.gen(function* () {
           endpointHttpBaseUrl: relayEnvironmentLinks.endpointHttpBaseUrl,
           endpointWsBaseUrl: relayEnvironmentLinks.endpointWsBaseUrl,
           endpointProviderKind: relayEnvironmentLinks.endpointProviderKind,
+          ownerUserId: relayEnvironmentLinks.ownerUserId,
+          fideServer: relayEnvironmentLinks.fideServer,
           createdAt: relayEnvironmentLinks.createdAt,
         })
         .from(relayEnvironmentLinks)
@@ -375,6 +386,8 @@ const make = Effect.gen(function* () {
                   },
                   environmentPublicKey: row.environmentPublicKey,
                   linkedAt: row.createdAt,
+                  ownerUserId: row.ownerUserId,
+                  fideServer: row.fideServer,
                 }
               : null;
           }),
@@ -402,6 +415,8 @@ const make = Effect.gen(function* () {
           endpointHttpBaseUrl: relayEnvironmentLinks.endpointHttpBaseUrl,
           endpointWsBaseUrl: relayEnvironmentLinks.endpointWsBaseUrl,
           endpointProviderKind: relayEnvironmentLinks.endpointProviderKind,
+          ownerUserId: relayEnvironmentLinks.ownerUserId,
+          fideServer: relayEnvironmentLinks.fideServer,
           createdAt: relayEnvironmentLinks.createdAt,
           holdWebhooksWhileOffline: relayEnvironmentLinks.holdWebhooksWhileOffline,
         })
@@ -433,6 +448,8 @@ const make = Effect.gen(function* () {
               },
               environmentPublicKey: row.environmentPublicKey,
               linkedAt: row.createdAt,
+              ownerUserId: row.ownerUserId,
+              fideServer: row.fideServer,
               holdWebhooksWhileOffline: row.holdWebhooksWhileOffline,
             })),
           ),

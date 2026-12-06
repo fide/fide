@@ -24,6 +24,7 @@ import * as EnvironmentCredentials from "./EnvironmentCredentials.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
 import * as RelayConfiguration from "../Config.ts";
+import * as FideAccess from "../fide/fideAccess.ts";
 
 export class EnvironmentLinkProofExpired extends Schema.TaggedError<EnvironmentLinkProofExpired>()(
   "EnvironmentLinkProofExpired",
@@ -81,6 +82,8 @@ export class EnvironmentLinker extends Context.Service<
   {
     readonly link: (input: {
       readonly userId: string;
+      /** Fide: the linking token's personal subject, recorded as a `Workspace members` link's owner. */
+      readonly personalUserId?: string;
       readonly request: RelayEnvironmentLinkRequest;
     }) => Effect.Effect<
       {
@@ -232,6 +235,17 @@ const make = Effect.gen(function* () {
           stage: "validate_descriptor",
         });
       }
+      if (
+        FideAccess.requiresFideServer(input.userId) &&
+        verified.descriptor.capabilities.fideServer !== true
+      ) {
+        return yield* new EnvironmentLinkProofInvalid({
+          userId: input.userId,
+          environmentId: verified.environmentId,
+          reason: "fide_server_required",
+          stage: "validate_descriptor",
+        });
+      }
       const challenge = yield* relayTokens.verifyLinkChallenge({
         token: verified.challenge,
         userId: input.userId,
@@ -364,14 +378,22 @@ const make = Effect.gen(function* () {
       }
       const environmentCredential = yield* transactions
         .withTransaction(
-          links.upsert({ ...input, proof: verified, endpoint }).pipe(
-            Effect.andThen(
-              credentials.create({
-                environmentId: verified.environmentId,
-                environmentPublicKey: verified.environmentPublicKey,
-              }),
+          links
+            .upsert({
+              userId: input.userId,
+              ownerUserId: FideAccess.linkOwnerUserId(input),
+              request: input.request,
+              proof: verified,
+              endpoint,
+            })
+            .pipe(
+              Effect.andThen(
+                credentials.create({
+                  environmentId: verified.environmentId,
+                  environmentPublicKey: verified.environmentPublicKey,
+                }),
+              ),
             ),
-          ),
         )
         .pipe(
           Effect.mapError((cause) =>

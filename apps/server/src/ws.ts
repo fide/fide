@@ -139,6 +139,13 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import { captureFideRpcServices, makeFideRpcHandlers } from "./fide/rpcHandlers.ts";
+import { fideCallerFromRequest, type FideCaller } from "./fide/linkIdentity.ts";
+import {
+  guardTurnCommand,
+  makeConnectionProviderTurnGuard,
+  turnGateFor,
+} from "./fide/providerTurnGuard.ts";
+import { FideTurnGate } from "./fide/turnGate.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
@@ -1554,6 +1561,8 @@ export const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  // Fide: who is connecting, for the provider eligibility guard. Unknown callers are not loopback.
+  fideCaller: FideCaller = { session: currentSession, isLoopback: false },
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -1684,7 +1693,13 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
-      const fideRpcHandlers = yield* makeFideRpcHandlers({ projectStore, providerRegistry });
+      const fideTurnGuard = yield* makeConnectionProviderTurnGuard(fideCaller);
+      const fideTurnGate = turnGateFor(fideTurnGuard);
+      const fideRpcHandlers = yield* makeFideRpcHandlers({
+        projectStore,
+        providerRegistry,
+        turnGuard: fideTurnGuard,
+      });
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -2190,6 +2205,7 @@ export const layerWsRpc = (
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
+            Effect.andThen(guardTurnCommand(fideTurnGuard, command)),
             Effect.andThen(
               startup
                 .enqueueCommand(
@@ -2372,6 +2388,22 @@ export const layerWsRpc = (
             "orchestration_v2.command_id": input.commandId,
             "orchestration_v2.project_id": input.projectId,
           }).pipe(
+            // Fide: reject a first turn this caller may not run, with the guard's own message.
+            Effect.andThen(
+              input.initialMessage === undefined
+                ? Effect.void
+                : fideTurnGuard.checkInstance(input.modelSelection.instanceId).pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
+                    ),
+                  ),
+            ),
             Effect.andThen(
               startup
                 .enqueueCommand(
@@ -2418,6 +2450,7 @@ export const layerWsRpc = (
                       }),
                     ),
                     Effect.provide(intakeContext),
+                    Effect.provideService(FideTurnGate, fideTurnGate),
                   ),
                 )
                 .pipe(
@@ -2578,10 +2611,13 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
-        [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
+        // Fide: the gate refuses schedules whose runs this caller could not start themselves.
+        [WS_METHODS.scheduledTasksUpsert]: (input) =>
+          scheduledTasks.upsert(input).pipe(Effect.provideService(FideTurnGate, fideTurnGate)),
         [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.setEnabled(input)),
+            Effect.provideService(FideTurnGate, fideTurnGate),
           ),
         [WS_METHODS.scheduledTasksDelete]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
@@ -2590,6 +2626,7 @@ export const layerWsRpc = (
         [WS_METHODS.scheduledTasksRunNow]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.runNow(input)),
+            Effect.provideService(FideTurnGate, fideTurnGate),
           ),
         [WS_METHODS.scheduledTasksRotateWebhookToken]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
@@ -4167,6 +4204,7 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
+              fideCallerFromRequest(session, request),
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.

@@ -1,4 +1,4 @@
-import { FidePluginError } from "@t3tools/contracts";
+import { FideProviderEligibilityError, FidePluginError, WS_METHODS } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,6 +18,7 @@ import * as PluginRecord from "./plugins/PluginRecord.ts";
 import { makePluginRpcHandlers } from "./plugins/PluginRpc.ts";
 import * as PluginSource from "./plugins/PluginSource.ts";
 import { PluginToolCatalog } from "./plugins/PluginTools.ts";
+import { FideProviderCredentials, type ProviderTurnGuard } from "./providerTurnGuard.ts";
 
 /**
  * Request handlers run in the HTTP router's context, so the Fide RPC services are captured
@@ -29,8 +30,10 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const pluginToolCatalog = yield* PluginToolCatalog;
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
   const clientAccessStore = yield* ClientAccessStore;
+  const providerCredentials = yield* FideProviderCredentials;
   return Layer.mergeAll(
     Layer.succeed(PluginRecord.PluginRecord, pluginRecord),
+    Layer.succeed(FideProviderCredentials, providerCredentials),
     Layer.succeed(PluginSource.PluginSource, pluginSource),
     Layer.succeed(PluginToolCatalog, pluginToolCatalog),
     Layer.succeed(ClientAccessStore, clientAccessStore),
@@ -43,12 +46,13 @@ export const captureFideRpcServices = Effect.gen(function* () {
 const registeredWorkspacesError = () =>
   new FidePluginError({ message: "Could not read registered project workspaces." });
 
-/** Handlers for the `fide.plugins.*` and `fide.client.*` RPCs; ws.ts spreads them into its map. */
+/** Handlers for the `fide.*` RPCs; ws.ts spreads them into its map. */
 export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(function* (input: {
   readonly projectStore: ProjectStore.ProjectStoreV2["Service"];
   readonly providerRegistry: ProviderRegistry.ProviderRegistry["Service"];
+  readonly turnGuard: ProviderTurnGuard;
 }) {
-  const { projectStore, providerRegistry } = input;
+  const { projectStore, providerRegistry, turnGuard } = input;
   const config = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const hostEnvironment = yield* HostProcess.Environment;
@@ -97,5 +101,14 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       getProviders: providerRegistry.getProviders,
       managedPolicy: serverSettings.managedPolicy,
     }),
+    [WS_METHODS.fideProvidersEligibility]: () =>
+      turnGuard.eligibility().pipe(
+        Effect.mapError(
+          () =>
+            new FideProviderEligibilityError({
+              message: "Fide couldn't read this environment's provider credentials.",
+            }),
+        ),
+      ),
   };
 });

@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "065cb001-d5b7-43f2-a34a-da224ea6df16",
+  "prevIds": [
+    "fd15874c-bb6e-4797-a26b-1ff1b8ee3f2e"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "relay_environment_links",
+        "owner_user_id"
+      ],
+      "writes": [
+        "s|col|public.relay_environment_links.owner_user_id",
+        "n|col|public.relay_environment_links.owner_user_id",
+        "e|col|public.relay_environment_links.owner_user_id"
+      ],
+      "reads": [
+        "n|tbl|public.relay_environment_links",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "relay_environment_links",
+        "fide_server"
+      ],
+      "writes": [
+        "s|col|public.relay_environment_links.fide_server",
+        "n|col|public.relay_environment_links.fide_server",
+        "e|col|public.relay_environment_links.fide_server"
+      ],
+      "reads": [
+        "n|tbl|public.relay_environment_links",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_environment_links",
+        "name": "owner_user_id",
+        "type": "varchar(191)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_environment_links",
+        "name": "fide_server",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

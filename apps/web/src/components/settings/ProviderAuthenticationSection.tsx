@@ -28,6 +28,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SettingsRow } from "./settingsLayout";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { oauthSignInNotice } from "../../fide/providerEligibility";
+import { useFideProviderEligibility } from "../../fide/useFideProviderEligibility";
 
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
@@ -45,6 +47,7 @@ export function ProviderAuthenticationSection({
   readonly readOnly: boolean;
 }) {
   const gt = useGT();
+  const fideEligibility = useFideProviderEligibility(environmentId);
   const target = { environmentId, input: { instanceId } };
   const query = useEnvironmentQuery(serverEnvironment.providerAuthState(target), useMessages());
   const commands = { reportFailure: false, reportDefect: false };
@@ -81,6 +84,8 @@ export function ProviderAuthenticationSection({
   const usesCredentials =
     provider.driver === "antigravity" &&
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
+  // Fide: shared environments offer only usage-billed credentials (credential setup stays open).
+  const fideNotice = usesCredentials ? null : oauthSignInNotice(fideEligibility, instanceId);
   const accountDescription = active
     ? auth?.phase === "starting"
       ? (auth.message ?? (usesCredentials ? gt`Connecting…` : gt`Starting sign-in…`))
@@ -101,8 +106,9 @@ export function ProviderAuthenticationSection({
           ? gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`
           : usesCredentials
             ? gt`Connect on ${{ environment: environmentLabel }} to load models.`
-            : gt`Sign in on ${{ environment: environmentLabel }}.`;
-  const statusMessage = auth?.phase === "failed" ? auth.message : null;
+            : (fideNotice ?? gt`Sign in on ${{ environment: environmentLabel }}.`);
+  const statusMessage =
+    auth?.phase === "failed" ? auth.message : signedIn && !active ? fideNotice : null;
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
@@ -301,7 +307,10 @@ export function ProviderAuthenticationSection({
               >
                 <T>Cancel</T>
               </Button>
-            ) : !active && !needsExternalSetup && provider.setup?.canAuthenticate !== false ? (
+            ) : !active &&
+              !needsExternalSetup &&
+              fideNotice === null &&
+              provider.setup?.canAuthenticate !== false ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -331,7 +340,10 @@ export function ProviderAuthenticationSection({
                       : gt`Sign in`}
               </Button>
             ) : null}
-            {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
+            {!active &&
+            signedIn &&
+            fideNotice === null &&
+            (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
               <Button
                 size="sm"
                 variant="ghost"

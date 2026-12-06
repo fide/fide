@@ -132,6 +132,7 @@ import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolki
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import { FideTurnGate, type FideTurnGateShape } from "../fide/turnGate.ts";
 
 const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
   requestUrl(request).pipe(
@@ -177,6 +178,8 @@ export class McpClientAuthenticator extends Context.Service<
     readonly authenticate: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
+    /** Fide: provider eligibility for the turns and schedules outside clients start. */
+    readonly turnGate: FideTurnGateShape;
   }
 >()("t3/mcp/McpHttpServer/McpClientAuthenticator") {}
 
@@ -443,7 +446,18 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
     const linkExpiresAt = admitted.client?.linkExpiresAt;
-    return yield* httpEffect.pipe(
+    // Fide: only the client authenticator admits outside clients, so it holds their gate.
+    const turnGate =
+      admitted.client === undefined
+        ? undefined
+        : Option.isSome(clients)
+          ? clients.value.turnGate
+          : yield* Effect.die("An outside MCP client was admitted without a client authenticator.");
+    const gated =
+      turnGate === undefined
+        ? httpEffect
+        : httpEffect.pipe(Effect.provideService(FideTurnGate, turnGate));
+    return yield* gated.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, admitted),
       Effect.map(normalizeMcpHttpResponse),
       Effect.map((response) => endWithSession(response, request, admitted.client)),

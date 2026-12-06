@@ -1,0 +1,58 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+
+/** How the connected session reaches this environment's provider credentials. */
+export const FideAccessScope = Schema.Literals(["only_me", "workspace_members", "local"]);
+export type FideAccessScope = typeof FideAccessScope.Type;
+
+export const FideProviderBlockReason = Schema.Literals([
+  "personal-oauth",
+  "seat-oauth",
+  "oauth-unknown-plan",
+  "unknown-auth",
+  "unsupported-provider",
+]);
+export type FideProviderBlockReason = typeof FideProviderBlockReason.Type;
+
+export const FideProviderEligibility = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  driver: ProviderDriverKind,
+  allowed: Schema.Boolean,
+  /** Set when not allowed. */
+  reason: Schema.optionalKey(FideProviderBlockReason),
+  /** Plan-aware text to show as is; the server rejects turns with the same text. */
+  message: Schema.optionalKey(Schema.String),
+});
+export type FideProviderEligibility = typeof FideProviderEligibility.Type;
+
+export const FideProviderEligibilityResult = Schema.Struct({
+  accessScope: FideAccessScope,
+  /**
+   * The caller is a non-owner on a `Workspace members` environment (or the environment is a
+   * team-owned sandbox), so only usage-billed credentials run its turns and provider sign-in
+   * belongs to the owner. False for the owner, `Only me`, and local sessions.
+   */
+  restricted: Schema.Boolean,
+  /** Every enabled provider instance; all allowed when `restricted` is false. */
+  providers: Schema.Array(FideProviderEligibility),
+});
+export type FideProviderEligibilityResult = typeof FideProviderEligibilityResult.Type;
+
+export class FideProviderEligibilityError extends Schema.TaggedError<FideProviderEligibilityError>()(
+  "FideProviderEligibilityError",
+  { message: Schema.String },
+) {}
+
+export const FIDE_PROVIDER_ELIGIBILITY_WS_METHODS = {
+  fideProvidersEligibility: "fide.providers.eligibility",
+} as const;
+
+export const FideProviderEligibilityRpcs = [
+  Rpc.make(FIDE_PROVIDER_ELIGIBILITY_WS_METHODS.fideProvidersEligibility, {
+    payload: Schema.Struct({}),
+    success: FideProviderEligibilityResult,
+    error: Schema.Union([FideProviderEligibilityError, EnvironmentAuthorizationError]),
+  }),
+] as const;

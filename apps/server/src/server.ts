@@ -47,6 +47,7 @@ import * as PluginRecord from "./fide/plugins/PluginRecord.ts";
 import * as PluginSkills from "./fide/plugins/PluginSkills.ts";
 import * as PluginSource from "./fide/plugins/PluginSource.ts";
 import { PluginToolCatalog } from "./fide/plugins/PluginTools.ts";
+import { FideProviderCredentials, FideRemoteMcpTurnGate } from "./fide/providerTurnGuard.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -962,6 +963,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PluginOAuth.PluginOAuth.layer),
       Layer.provide(SandboxActivity.layer),
       Layer.provide(ClientAccessStore.layer),
+      Layer.provide(FideProviderCredentials.layer),
     ),
     speechStreamRouteLayer,
     FideControlServer.routeLayer.pipe(
@@ -990,7 +992,9 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   McpHttpServer.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
-    Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+    Layer.provide(
+      McpOAuth.layerMcpClientAuthenticator.pipe(Layer.provide(FideRemoteMcpTurnGate.layer)),
+    ),
     Layer.provide(ProjectionStoreV2.layer),
     // The same record the fide.plugins RPCs change; layers memoize by reference.
     Layer.provide(PluginSource.PluginSource.layer),

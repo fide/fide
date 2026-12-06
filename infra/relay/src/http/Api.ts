@@ -642,7 +642,8 @@ export const registerEnvironmentTunnelRecovery = Effect.fn(
   if (
     link === null ||
     link.environmentPublicKey !== input.environmentPublicKey ||
-    link.endpoint.providerKind !== "cloudflare_tunnel"
+    link.endpoint.providerKind !== "cloudflare_tunnel" ||
+    (FideAccess.requiresFideServer(input.userId) && !link.fideServer)
   ) {
     return yield* new HttpApiError.Unauthorized({});
   }
@@ -680,7 +681,8 @@ export const recoverEnvironmentTunnelRecord = Effect.fn(
   if (
     link === null ||
     link.environmentPublicKey !== input.environmentPublicKey ||
-    link.endpoint.providerKind !== "cloudflare_tunnel"
+    link.endpoint.providerKind !== "cloudflare_tunnel" ||
+    (FideAccess.requiresFideServer(input.userId) && !link.fideServer)
   ) {
     return yield* new HttpApiError.Unauthorized({});
   }
@@ -859,8 +861,13 @@ export const layerClientApi = HttpApiBuilder.group(
           function* (args) {
             const { payload } = args;
             yield* appendRelayCredentialResponseHeaders;
-            const { userId } = yield* RelayClientPrincipal;
-            const result = yield* linker.link({ userId, request: payload });
+            const principal = yield* RelayClientPrincipal;
+            const { userId } = principal;
+            const result = yield* linker.link({
+              userId,
+              ...(principal.personalUserId ? { personalUserId: principal.personalUserId } : {}),
+              request: payload,
+            });
             return {
               ok: true,
               cloudUserId: userId,
@@ -1136,6 +1143,7 @@ export const layerDpopClientApi = HttpApiBuilder.group(
               environmentId: params.environmentId,
               clientProofKeyThumbprint,
               ...(payload.deviceId ? { deviceId: payload.deviceId } : {}),
+              ...(principal.personalUserId ? { callerUserId: principal.personalUserId } : {}),
             });
           },
           mapRelayCommonApiErrors("invalid_dpop"),

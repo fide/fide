@@ -30,6 +30,8 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
+import { withProviderBlock } from "../../fide/providerEligibility";
+import { useFideProviderEligibility } from "../../fide/useFideProviderEligibility";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
@@ -119,16 +121,20 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const hasStartedSession = activeRuntime !== null;
   const runtimeProviderInstanceId = activeRuntime?.providerInstanceId ?? null;
   const currentModelSelection = activeThread?.modelSelection ?? null;
-  const getModelDisabledReason = makeModelDisabledReason(
-    currentModelSelection
-      ? {
-          hasStartedSession,
-          supportsProviderSwitchingViaHandoff,
-          currentModelSelection,
-          currentProviderInstanceId: runtimeProviderInstanceId,
-        }
-      : null,
-    messages,
+  const fideEligibility = useFideProviderEligibility(environmentId);
+  const getModelDisabledReason = withProviderBlock(
+    fideEligibility,
+    makeModelDisabledReason(
+      currentModelSelection
+        ? {
+            hasStartedSession,
+            supportsProviderSwitchingViaHandoff,
+            currentModelSelection,
+            currentProviderInstanceId: runtimeProviderInstanceId,
+          }
+        : null,
+      messages,
+    ),
   );
 
   const onProviderModelSelect = (

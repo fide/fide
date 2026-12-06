@@ -4,6 +4,7 @@ import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   WS_METHODS,
@@ -47,6 +48,8 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fideClientConfigure]: AuthAccessWriteScope,
   [WS_METHODS.fideClientCreateKey]: AuthAccessWriteScope,
   [WS_METHODS.fideClientRevokeKey]: AuthAccessWriteScope,
+  // The caller's own provider eligibility, which the model picker and provider setup show.
+  [WS_METHODS.fideProvidersEligibility]: AuthOrchestrationReadScope,
 } as const;
 
 /**

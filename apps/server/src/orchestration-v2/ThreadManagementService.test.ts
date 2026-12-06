@@ -43,6 +43,9 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
+import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
+import { FideProviderTurnRejectedError } from "../fide/providerTurnGuard.ts";
+import { FideTurnGate } from "../fide/turnGate.ts";
 import {
   ThreadWorktreeRestore,
   WorktreeRecreateError,
@@ -175,6 +178,58 @@ it.effect(
     }).pipe(Effect.provide(layerTest));
   },
 );
+
+it.effect("the dispatch chokepoint refuses a turn the caller's Fide gate rejects", () => {
+  const threadId = ThreadId.make("thread:thread-management:chokepoint");
+  const instanceId = ProviderInstanceId.make("codex_work");
+  const dispatched: Array<string> = [];
+  const layerTest = layerDispatchChokepointTest(
+    ServerSettings.layerTest({
+      providerInstances: { [instanceId]: { driver: "codex", enabled: true } },
+    }),
+  )(dispatched);
+  const refusal = new FideProviderTurnRejectedError({
+    reason: "personal-oauth",
+    message: "Teammates need a commercial credential.",
+  });
+  // An outside MCP client's gate on a Workspace members environment whose Codex uses ChatGPT login.
+  const gate = {
+    checkCommand: (command: { readonly type: string }) =>
+      command.type === "message.dispatch" ? Effect.fail(refusal) : Effect.void,
+    checkTarget: () => Effect.void,
+  };
+  const message = (id: string) =>
+    ({
+      type: "message.dispatch",
+      commandId: CommandId.make(`command:thread-management:gate-${id}`),
+      threadId,
+      messageId: MessageId.make(`message:thread-management:gate-${id}`),
+      text: "Run the tests",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "mcp",
+    }) as const;
+
+  return Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const error = yield* Effect.flip(
+      threads.dispatch(message("refused")).pipe(Effect.provideService(FideTurnGate, gate)),
+    );
+    expect(userFacingDispatchErrorMessage(error)).toBe(refusal.message);
+    yield* threads
+      .dispatch({
+        type: "thread.interaction-mode.set",
+        commandId: CommandId.make("command:thread-management:gate-mode"),
+        threadId,
+        interactionMode: "plan",
+      })
+      .pipe(Effect.provideService(FideTurnGate, gate));
+    // Work with no outside caller, such as a scheduled run, is not gated here.
+    yield* threads.dispatch(message("server"));
+    expect(dispatched).toEqual(["thread.interaction-mode.set", "message.dispatch"]);
+  }).pipe(Effect.provide(layerTest));
+});
 
 it.effect(
   "a replay of an already-accepted command id dispatches despite the instance now being disabled",

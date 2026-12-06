@@ -47,6 +47,7 @@ import {
   timingSafeEqualBase64Url,
 } from "./utils.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { FideRemoteMcpTurnGate } from "../fide/providerTurnGuard.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
 // Signed client metadata keeps unauthenticated registration stateless.
@@ -626,7 +627,9 @@ export const layerMcpClientAuthenticator = Layer.effect(
         ),
       ),
     );
+    const turnGate = yield* FideRemoteMcpTurnGate;
     return McpHttpServer.McpClientAuthenticator.of({
+      turnGate,
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
           return environmentAuth.authenticateMcpClient(request).pipe(

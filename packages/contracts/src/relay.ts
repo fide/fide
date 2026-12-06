@@ -353,6 +353,8 @@ export const RelayEnvironmentLinkProofInvalidReason = Schema.Literals([
   "origin_not_allowed",
   "endpoint_not_secure",
   "environment_key_mismatch",
+  // Fide: `Workspace members` links need a `fide` server (`descriptor.capabilities.fideServer`).
+  "fide_server_required",
 ]);
 export type RelayEnvironmentLinkProofInvalidReason =
   typeof RelayEnvironmentLinkProofInvalidReason.Type;
@@ -474,6 +476,8 @@ export const RelayEnvironmentConnectNotAuthorizedReason = Schema.Literals([
   "managed_endpoint_allocation_not_ready",
   "managed_endpoint_hostname_invalid",
   "managed_endpoint_mismatch",
+  // Fide: the `Workspace members` link was not made by a `fide` server.
+  "fide_server_required",
 ]);
 export type RelayEnvironmentConnectNotAuthorizedReason =
   typeof RelayEnvironmentConnectNotAuthorizedReason.Type;
@@ -725,6 +729,9 @@ export const RelayClientEnvironmentRecord = Schema.Struct({
   linkedAt: TrimmedNonEmptyString,
   accessMode: Schema.optionalKey(RelayClientEnvironmentAccessMode),
   canManage: Schema.optionalKey(Schema.Boolean),
+  // Fide: the personal subject (`workspace_<id>:user_<id>`) of the member who linked it; null for
+  // team-owned workspace sandboxes and links made before owners were recorded.
+  ownerUserId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
 });
 export type RelayClientEnvironmentRecord = typeof RelayClientEnvironmentRecord.Type;
 
@@ -872,6 +879,11 @@ export const RelayCloudMintCredentialProofPayload = Schema.Struct({
   deviceId: Schema.optional(TrimmedNonEmptyString),
   nonce: TrimmedNonEmptyString,
   scope: Schema.Array(Schema.Literal("environment:connect")),
+  // Fide: set only for `Workspace members` (`workspace_<id>`) links. Both are personal subjects
+  // (`workspace_<id>:user_<id>`); `ownerUserId` is null for team-owned sandboxes, and
+  // `callerUserId` is absent when the relay token names no member.
+  ownerUserId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  callerUserId: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type RelayCloudMintCredentialProofPayload = typeof RelayCloudMintCredentialProofPayload.Type;
 

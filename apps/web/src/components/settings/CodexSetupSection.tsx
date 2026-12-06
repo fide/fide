@@ -26,6 +26,7 @@ import {
   useId,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import { T, useGT, useMessages } from "gt-react";
@@ -52,6 +53,7 @@ import { SettingsRow } from "./settingsLayout";
 import { AddCodexAccountDialog } from "./AddCodexAccountDialog";
 import { getOnboardingProviderState } from "../../onboarding/providerReadiness.logic";
 import { getProviderSummary } from "./providerStatus";
+import { FideOAuthSignInGate } from "../../fide/FideOAuthSignInGate";
 import {
   settleAuthorizationPage,
   settleHandoffAuthorizationPage,
@@ -265,7 +267,21 @@ export function AddManagedCodexAccountDialog({
   );
 }
 
-function ManagedCodexSetup({
+// Fide: shared environments offer no ChatGPT sign-in.
+function ManagedCodexSetup(props: ComponentProps<typeof UpstreamManagedCodexSetup>) {
+  const gt = useGT();
+  return (
+    <FideOAuthSignInGate
+      environmentId={props.environmentId}
+      instanceId={props.instanceId}
+      title={gt`ChatGPT account`}
+    >
+      <UpstreamManagedCodexSetup {...props} />
+    </FideOAuthSignInGate>
+  );
+}
+
+function UpstreamManagedCodexSetup({
   environmentId,
   instanceId,
   provider,

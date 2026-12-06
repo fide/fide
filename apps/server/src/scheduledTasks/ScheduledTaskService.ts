@@ -87,6 +87,7 @@ import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookF
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { withLocalTracing } from "@t3tools/shared/relayTracing";
 import { routineSpan } from "@t3tools/shared/observability";
+import { FideTurnGate } from "../fide/turnGate.ts";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 
@@ -1631,6 +1632,22 @@ export const layer = Layer.effect(
       },
     );
 
+    // Fide: a schedule runs later with no caller to check, so whoever turns it on must be
+    // allowed to run its turns now. Bound runs follow the thread's current provider.
+    const checkScheduledTurns = Effect.fn("ScheduledTaskService.checkScheduledTurns")(function* (
+      task: Pick<ScheduledTask, "threadId" | "modelSelection">,
+      taskId: ScheduledTaskId,
+    ) {
+      const gate = yield* FideTurnGate;
+      yield* gate
+        .checkTarget(
+          task.threadId === null
+            ? { instanceId: task.modelSelection.instanceId }
+            : { threadId: task.threadId },
+        )
+        .pipe(Effect.mapError((cause) => taskError(cause.message, { taskId, cause })));
+    });
+
     const upsert: ScheduledTaskService["Service"]["upsert"] = Effect.fn(
       "ScheduledTaskService.upsert",
     )(function* (input) {
@@ -1763,6 +1780,8 @@ export const layer = Layer.effect(
         isSameSchedule(existingTask.schedule, schedule);
       if (!scheduleUnchanged)
         yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
+      if (input.enabled)
+        yield* checkScheduledTurns({ threadId, modelSelection: input.modelSelection }, id);
       const task: ScheduledTask = {
         id,
         title: input.title,
@@ -1818,6 +1837,7 @@ export const layer = Layer.effect(
       if (modeDenial !== undefined) {
         return yield* taskError(modeDenial, { taskId: input.id });
       }
+      if (input.enabled) yield* checkScheduledTurns(existing, input.id);
       const now = yield* localNow;
       yield* requireFutureOnce(
         { enabled: input.enabled, schedule: existing.schedule },

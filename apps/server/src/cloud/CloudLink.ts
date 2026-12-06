@@ -115,6 +115,7 @@ import {
   parseManagedEndpointLocalOrigin,
 } from "./linkChecks.ts";
 import { desktopUpdateRestartPending, pendingUpdateHandoffExists } from "./updateHandoff.ts";
+import * as FideLinkIdentity from "../fide/linkIdentity.ts";
 
 const CLOUD_MINT_NONCE_PREFIX = "cloud-mint-nonce-";
 const CLOUD_MINT_JTI_PREFIX = "cloud-mint-jti-";
@@ -1642,6 +1643,9 @@ const make = Effect.gen(function* () {
       if (!consumedReplayGuards) {
         return yield* new CloudLinkProofReplayedError({ request: "mint" });
       }
+
+      // Fide: the turn-start provider guard reads who owns this link and who is connecting.
+      yield* FideLinkIdentity.recordMintIdentity(secrets, { linkUserId: linkedCloudUserId, proof });
 
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.catch(internalError("issue-credential")),

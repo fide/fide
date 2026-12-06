@@ -33,6 +33,8 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { FideProviderTurnRejectedError } from "../fide/providerTurnGuard.ts";
+import { FideTurnGate } from "../fide/turnGate.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
 
@@ -1019,6 +1021,95 @@ it.effect("checks a task's destination thread only when the destination changes"
         new Map(all).set(destination, threadShell(project, { archivedAt })),
       );
       assert.equal((yield* save(destination)).task.threadId, destination);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("a caller the turn gate refuses cannot turn on a schedule's turns", () =>
+  Effect.gen(function* () {
+    const personal = ProviderInstanceId.make("claude-max");
+    const apiKey = ProviderInstanceId.make("claude-api");
+    const oauthThread = ThreadId.make("thread:on-personal-oauth");
+    const refusal = new FideProviderTurnRejectedError({
+      reason: "personal-oauth",
+      message: "Teammates need a commercial credential.",
+    });
+    // Stands in for a teammate's gate on a Workspace members environment.
+    const teammateGate = {
+      checkCommand: () => Effect.void,
+      checkTarget: (
+        target: { readonly threadId: ThreadId } | { readonly instanceId: ProviderInstanceId },
+      ) =>
+        ("threadId" in target ? target.threadId === oauthThread : target.instanceId === personal)
+          ? Effect.fail(refusal)
+          : Effect.void,
+    };
+    const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ManagedPolicy.layerTest(),
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(threadShell(ProjectId.make("project:test"))),
+          }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(false),
+          }),
+          NodeCrypto.layer,
+          Scheduler.layer,
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const input = (
+        id: string,
+        overrides: Partial<ScheduledTaskUpsertInput> = {},
+      ): ScheduledTaskUpsertInput => ({
+        id: ScheduledTaskId.make(id),
+        title: "Nightly review",
+        prompt: "Review today's changes",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId: ProjectId.make("project:test"),
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: personal, model: "claude-sonnet" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        ...overrides,
+      });
+      const gated = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(Effect.provideService(FideTurnGate, teammateGate));
+
+      const created = yield* gated(service.upsert(input("task:oauth"))).pipe(Effect.flip);
+      assert.equal(created.message, refusal.message);
+      const bound = yield* gated(
+        service.upsert(
+          input("task:bound", {
+            threadId: oauthThread,
+            modelSelection: { instanceId: apiKey, model: "claude-sonnet" },
+          }),
+        ),
+      ).pipe(Effect.flip);
+      assert.equal(bound.message, refusal.message);
+
+      // A schedule that stays off runs nothing, so it saves; turning it on is checked.
+      const { task } = yield* gated(service.upsert(input("task:oauth", { enabled: false })));
+      const enabled = yield* gated(service.setEnabled({ id: task.id, enabled: true })).pipe(
+        Effect.flip,
+      );
+      assert.equal(enabled.message, refusal.message);
+
+      const commercial = yield* gated(
+        service.upsert(
+          input("task:api-key", { modelSelection: { instanceId: apiKey, model: "claude-sonnet" } }),
+        ),
+      );
+      assert.isTrue(commercial.task.enabled);
+      // Without an outside caller (the owner, or the server itself) nothing is refused.
+      assert.isTrue((yield* service.setEnabled({ id: task.id, enabled: true })).task.enabled);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

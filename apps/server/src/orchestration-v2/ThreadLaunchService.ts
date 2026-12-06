@@ -72,6 +72,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import { FideTurnGate } from "../fide/turnGate.ts";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -1524,6 +1525,13 @@ const make = Effect.gen(function* () {
         commandId: input.commandId,
         instanceId: input.modelSelection.instanceId,
       });
+      // Fide: check before the thread exists, so a refused first turn leaves no empty thread.
+      if (input.initialMessage !== undefined) {
+        const gate = yield* FideTurnGate;
+        yield* gate
+          .checkTarget({ instanceId: input.modelSelection.instanceId })
+          .pipe(Effect.mapError(mapError(input, "dispatch-message")));
+      }
       return yield* Effect.gen(function* () {
         // Recover ids from accepted launch receipts before allocating; retries have no client id and new ids collide with receipts.
         const reusableLaunchReceipt =
