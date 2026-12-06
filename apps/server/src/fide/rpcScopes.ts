@@ -1,0 +1,74 @@
+import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  WS_METHODS,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts";
+
+/** Scopes for the `fide.*` RPCs; RpcAuthorization.ts spreads them into its map. */
+export const FIDE_RPC_REQUIRED_SCOPES = {
+  // Installing a plugin chooses commands for the host to run, as saving a project script does.
+  // The list and overlaps use the write scope too: no AuthSettingsReadScope exists, and it powers Settings > Plugins.
+  [WS_METHODS.fidePluginsList]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsOverlaps]: AuthSettingsWriteScope,
+  // Preparing fetches with the environment's source control credential.
+  [WS_METHODS.fidePluginsPrepare]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsDiscard]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsInstall]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsUninstall]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsSetProjectEnabled]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsUpdateInputs]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsRetry]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsOAuthStart]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsOAuthComplete]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsOAuthWait]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsOAuthSignOut]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsListFiles]: AuthFilesystemReadScope,
+  [WS_METHODS.fidePluginsSetToolEnabled]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginsCallTool]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginsWriteSkillFile]: AuthFilesystemWriteScope,
+  [WS_METHODS.fidePluginsCreateSkill]: AuthFilesystemWriteScope,
+  [WS_METHODS.fidePluginsDeleteSkill]: AuthFilesystemWriteScope,
+  [WS_METHODS.fidePluginsReadFile]: AuthFilesystemReadScope,
+  [WS_METHODS.fidePluginsListNativeMcp]: AuthFilesystemReadScope,
+  [WS_METHODS.fidePluginsInspectNativeMcp]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginsCallNativeMcpTool]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginsRemoveNativeMcp]: AuthFilesystemWriteScope,
+  [WS_METHODS.fidePluginsMoveNativeMcpToFide]: AuthSettingsWriteScope,
+  [WS_METHODS.fidePluginsSetToolOverride]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginsInspectMcpServer]: AuthProvidersManageScope,
+  // A Client API key lets an outside app run turns in a project: a credential, like a guest link.
+  [WS_METHODS.fideClientList]: AuthAccessReadScope,
+  [WS_METHODS.fideClientConfigure]: AuthAccessWriteScope,
+  [WS_METHODS.fideClientCreateKey]: AuthAccessWriteScope,
+  [WS_METHODS.fideClientRevokeKey]: AuthAccessWriteScope,
+} as const;
+
+/**
+ * Scopes for `fide.*` calls that need more than the method's entry in
+ * `FIDE_RPC_REQUIRED_SCOPES`; undefined for every other method.
+ */
+export const fideRequiredScopes = (
+  method: string,
+  payload: unknown,
+): ReadonlyArray<AuthEnvironmentScope> | undefined => {
+  if (method === WS_METHODS.fidePluginsMoveNativeMcpToFide) {
+    const copy =
+      typeof payload === "object" &&
+      payload !== null &&
+      "removeFromProvider" in payload &&
+      payload.removeFromProvider === false;
+    return copy
+      ? [AuthSettingsWriteScope, AuthProvidersManageScope]
+      : [AuthSettingsWriteScope, AuthProvidersManageScope, AuthFilesystemWriteScope];
+  }
+  if (method === WS_METHODS.fideClientConfigure || method === WS_METHODS.fideClientCreateKey) {
+    return [AuthAccessWriteScope, AuthOrchestrationOperateScope];
+  }
+  return undefined;
+};

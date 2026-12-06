@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
@@ -910,5 +911,80 @@ it.effect("requires provider management to send /logout through chat", () =>
       "kept-attachments-edit",
       "manager",
     ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "requires filesystem write to move a native MCP server, and permits copying without it",
+  () =>
+    Effect.gen(function* () {
+      const method = WS_METHODS.fidePluginsMoveNativeMcpToFide;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(method, (input) =>
+              Effect.succeed({ savedName: input.serverName ?? "server" }),
+            ),
+            RpcAuthorization.layer([AuthSettingsWriteScope, AuthProvidersManageScope]),
+          ),
+        ),
+      );
+      const input = {
+        provider: "codex",
+        format: "toml",
+        filePath: "/provider/config.toml",
+        keyPath: ["mcp_servers", "server"],
+        fingerprint: "example",
+        targetScope: "environment",
+      } as const;
+      expect(yield* client[method]({ ...input, removeFromProvider: false })).toEqual({
+        savedName: "server",
+      });
+      expect(
+        yield* client[method]({ ...input, removeFromProvider: true }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthFilesystemWriteScope });
+    }),
+);
+
+it.effect("requires orchestration operate as well as access write to create a Client API key", () =>
+  Effect.gen(function* () {
+    const method = WS_METHODS.fideClientCreateKey;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+      ),
+    );
+    const makeClient = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(method, (input) =>
+              Effect.succeed({
+                key: {
+                  id: "0123456789abcdef",
+                  name: input.name,
+                  prefix: "fa2a_0123456789abcdef_",
+                  createdAt: "2026-12-03T00:00:00.000Z",
+                },
+                secret: "fa2a_0123456789abcdef_secret",
+              }),
+            ),
+            RpcAuthorization.layer(scopes),
+          ),
+        ),
+      );
+    const input = { projectId: ProjectId.make("project-a"), name: "Catalina" };
+
+    const accessOnly = yield* makeClient([AuthAccessWriteScope]);
+    expect(yield* accessOnly[method](input).pipe(Effect.flip)).toMatchObject({
+      requiredPermission: AuthOrchestrationOperateScope,
+    });
+    const both = yield* makeClient([AuthAccessWriteScope, AuthOrchestrationOperateScope]);
+    expect((yield* both[method](input)).key.name).toBe("Catalina");
   }).pipe(Effect.scoped),
 );

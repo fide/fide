@@ -108,6 +108,8 @@ import {
   EnvironmentAuthorizationError,
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
+import { FIDE_CLIENT_WS_METHODS, FideClientRpcs } from "./fideClient.ts";
+import { FIDE_PLUGINS_WS_METHODS, FidePluginsRpcs } from "./fidePlugins.ts";
 import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
@@ -542,6 +544,9 @@ export const WS_METHODS = {
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
   attachmentsDelete: "attachments.delete",
+
+  ...FIDE_PLUGINS_WS_METHODS,
+  ...FIDE_CLIENT_WS_METHODS,
 
   mcpAppsCallTool: "mcpApps.callTool",
   mcpAppsToolInfo: "mcpApps.toolInfo",
@@ -2851,6 +2856,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
+  ...FidePluginsRpcs,
+  ...FideClientRpcs,
   WsMcpAppsCallToolRpc,
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,

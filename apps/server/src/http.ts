@@ -74,6 +74,7 @@ import {
   DESKTOP_RENDERER_ORIGINS,
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
+import { CLIENT_API_PATH_PREFIX } from "./fide/client/ClientApiServer.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
@@ -363,8 +364,15 @@ export const layerBrowserApiCors = Layer.unwrap(
         const withWildcardCors = wildcardCors(httpEffect);
         const withDevCors = devCors ? devCors(httpEffect) : undefined;
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
-          const path = request.url.split("?", 1)[0];
-          if (path === MCP_HTTP_PATH || path?.startsWith(`${MCP_HTTP_PATH}/up/`)) return httpEffect;
+          const path = request.url.split("?", 1)[0] ?? "";
+          // The Client API answers CORS per project from its allowed origins.
+          if (
+            path === MCP_HTTP_PATH ||
+            path.startsWith(`${MCP_HTTP_PATH}/up/`) ||
+            path.startsWith(CLIENT_API_PATH_PREFIX)
+          ) {
+            return httpEffect;
+          }
           if (!withDevCors) return withWildcardCors;
           if (request.headers.origin !== undefined) return withDevCors;
           if (request.method === "OPTIONS") {

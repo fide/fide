@@ -38,6 +38,15 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as FideControlServer from "./fide/FideControlServer.ts";
 import { SandboxActivity } from "./fide/SandboxActivity.ts";
+import * as ClientApiServer from "./fide/client/ClientApiServer.ts";
+import { ClientAccessStore } from "./fide/client/ClientAccessStore.ts";
+import { ClientTokenService } from "./fide/client/ClientTokenService.ts";
+import { HeadlessTurnRunner } from "./fide/client/HeadlessTurnRunner.ts";
+import * as PluginOAuth from "./fide/plugins/PluginOAuth.ts";
+import * as PluginRecord from "./fide/plugins/PluginRecord.ts";
+import * as PluginSkills from "./fide/plugins/PluginSkills.ts";
+import * as PluginSource from "./fide/plugins/PluginSource.ts";
+import { PluginToolCatalog } from "./fide/plugins/PluginTools.ts";
 import * as ServerConfig from "./config.ts";
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -946,12 +955,26 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer,
+    Ws.layer.pipe(
+      Layer.provide(PluginSource.PluginSource.layer),
+      Layer.provide(PluginRecord.PluginRecord.layer),
+      Layer.provide(PluginToolCatalog.layer),
+      Layer.provide(PluginOAuth.PluginOAuth.layer),
+      Layer.provide(SandboxActivity.layer),
+      Layer.provide(ClientAccessStore.layer),
+    ),
     speechStreamRouteLayer,
     FideControlServer.routeLayer.pipe(
       Layer.provide(PreviewAgentActivity.layer),
       Layer.provide(SandboxActivity.layer),
     ),
+    ClientApiServer.routeLayer.pipe(
+      Layer.provide(HeadlessTurnRunner.layer),
+      Layer.provide(ClientTokenService.layer),
+      Layer.provide(ClientAccessStore.layer),
+      Layer.provide(SandboxActivity.layer),
+    ),
+    PluginOAuth.layerCallbackRoute,
   ),
   McpGatewayHttp.layer.pipe(
     Layer.provide(
@@ -969,6 +992,11 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
+    // The same record the fide.plugins RPCs change; layers memoize by reference.
+    Layer.provide(PluginSource.PluginSource.layer),
+    Layer.provide(PluginRecord.PluginRecord.layer),
+    Layer.provide(PluginOAuth.PluginOAuth.layer),
+    Layer.provide(PluginSkills.layer),
   ),
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(

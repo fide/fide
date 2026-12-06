@@ -1,0 +1,112 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
+
+export const FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS = 30;
+export const FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS = 3600;
+export const FIDE_CLIENT_DEFAULT_TURN_LIMIT_SECONDS = 600;
+
+/** A key as clients see it; the secret is returned once, by `fide.client.createKey`. */
+export const FideClientKey = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  /** The key's non-secret start (`fcli_<id>_`), so a caller's key can be matched to its entry. */
+  prefix: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+export type FideClientKey = typeof FideClientKey.Type;
+
+/** What the operator sets for a project's Client API; `fide.client.configure` replaces it whole. */
+export const FideClientProjectSettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  /** Chosen by the operator; there is no default, so no endpoint silently gets Full access. */
+  runtimeMode: RuntimeMode,
+  /** Overrides the project's default model for external client threads. */
+  modelSelection: Schema.optionalKey(ModelSelection),
+  /** Server-side wall-clock turn limit in seconds; stops stalled unattended runs. */
+  turnLimitSeconds: Schema.Number.check(
+    Schema.isInt(),
+    Schema.isBetween({
+      minimum: FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS,
+      maximum: FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS,
+    }),
+  ),
+  /** Browser origins allowed to call this project's client endpoints over CORS. */
+  allowedOrigins: Schema.Array(TrimmedNonEmptyString),
+});
+export type FideClientProjectSettings = typeof FideClientProjectSettings.Type;
+
+export const FideClientProjectEntry = Schema.Struct({
+  ...FideClientProjectSettings.fields,
+  projectId: ProjectId,
+  keys: Schema.Array(FideClientKey),
+});
+export type FideClientProjectEntry = typeof FideClientProjectEntry.Type;
+
+export const FideClientListResult = Schema.Struct({
+  projects: Schema.Array(FideClientProjectEntry),
+});
+export type FideClientListResult = typeof FideClientListResult.Type;
+
+export const FideClientConfigureInput = Schema.Struct({
+  ...FideClientProjectSettings.fields,
+  projectId: ProjectId,
+});
+export type FideClientConfigureInput = typeof FideClientConfigureInput.Type;
+
+export const FideClientCreateKeyInput = Schema.Struct({
+  projectId: ProjectId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+});
+export type FideClientCreateKeyInput = typeof FideClientCreateKeyInput.Type;
+
+export const FideClientCreateKeyResult = Schema.Struct({
+  key: FideClientKey,
+  /** Shown once: only a salted hash is kept. */
+  secret: TrimmedNonEmptyString,
+});
+export type FideClientCreateKeyResult = typeof FideClientCreateKeyResult.Type;
+
+export const FideClientRevokeKeyInput = Schema.Struct({
+  projectId: ProjectId,
+  keyId: TrimmedNonEmptyString,
+});
+export type FideClientRevokeKeyInput = typeof FideClientRevokeKeyInput.Type;
+
+export class FideClientError extends Schema.TaggedError<FideClientError>()("FideClientError", {
+  message: Schema.String,
+}) {}
+
+export const FIDE_CLIENT_WS_METHODS = {
+  fideClientList: "fide.client.list",
+  fideClientConfigure: "fide.client.configure",
+  fideClientCreateKey: "fide.client.createKey",
+  fideClientRevokeKey: "fide.client.revokeKey",
+} as const;
+
+const rpcError = Schema.Union([FideClientError, EnvironmentAuthorizationError]);
+
+export const FideClientRpcs = [
+  Rpc.make(FIDE_CLIENT_WS_METHODS.fideClientList, {
+    payload: Schema.Struct({}),
+    success: FideClientListResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_CLIENT_WS_METHODS.fideClientConfigure, {
+    payload: FideClientConfigureInput,
+    success: FideClientProjectEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_CLIENT_WS_METHODS.fideClientCreateKey, {
+    payload: FideClientCreateKeyInput,
+    success: FideClientCreateKeyResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_CLIENT_WS_METHODS.fideClientRevokeKey, {
+    payload: FideClientRevokeKeyInput,
+    error: rpcError,
+  }),
+] as const;

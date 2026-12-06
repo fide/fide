@@ -1,0 +1,101 @@
+import { FidePluginError } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import { HttpClient } from "effect/http";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+
+import type * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { ClientAccessStore } from "./client/ClientAccessStore.ts";
+import { makeClientAccessRpcHandlers } from "./client/ClientAccessRpc.ts";
+import * as PluginOAuth from "./plugins/PluginOAuth.ts";
+import * as PluginRecord from "./plugins/PluginRecord.ts";
+import { makePluginRpcHandlers } from "./plugins/PluginRpc.ts";
+import * as PluginSource from "./plugins/PluginSource.ts";
+import { PluginToolCatalog } from "./plugins/PluginTools.ts";
+
+/**
+ * Request handlers run in the HTTP router's context, so the Fide RPC services are captured
+ * once with the server and provided to each connection.
+ */
+export const captureFideRpcServices = Effect.gen(function* () {
+  const pluginRecord = yield* PluginRecord.PluginRecord;
+  const pluginSource = yield* PluginSource.PluginSource;
+  const pluginToolCatalog = yield* PluginToolCatalog;
+  const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
+  const clientAccessStore = yield* ClientAccessStore;
+  return Layer.mergeAll(
+    Layer.succeed(PluginRecord.PluginRecord, pluginRecord),
+    Layer.succeed(PluginSource.PluginSource, pluginSource),
+    Layer.succeed(PluginToolCatalog, pluginToolCatalog),
+    Layer.succeed(ClientAccessStore, clientAccessStore),
+    ...(Option.isSome(pluginOAuth)
+      ? [Layer.succeed(PluginOAuth.PluginOAuth, pluginOAuth.value)]
+      : []),
+  );
+});
+
+const registeredWorkspacesError = () =>
+  new FidePluginError({ message: "Could not read registered project workspaces." });
+
+/** Handlers for the `fide.plugins.*` and `fide.client.*` RPCs; ws.ts spreads them into its map. */
+export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(function* (input: {
+  readonly projectStore: ProjectStore.ProjectStoreV2["Service"];
+  readonly providerRegistry: ProviderRegistry.ProviderRegistry["Service"];
+}) {
+  const { projectStore, providerRegistry } = input;
+  const config = yield* ServerConfig.ServerConfig;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const hostEnvironment = yield* HostProcess.Environment;
+  const pluginRecord = yield* PluginRecord.PluginRecord;
+  const pluginSource = yield* PluginSource.PluginSource;
+  const pluginToolCatalog = yield* PluginToolCatalog;
+  const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
+  const clientAccessStore = yield* ClientAccessStore;
+  const pluginPath = yield* Path.Path;
+  const pluginSpawner = yield* Effect.serviceOption(ChildProcessSpawner);
+  const pluginHttpClient = yield* Effect.serviceOption(HttpClient.HttpClient);
+
+  return {
+    ...makePluginRpcHandlers(
+      pluginRecord,
+      pluginSource,
+      {
+        settings: serverSettings,
+        stateDir: config.stateDir,
+        path: pluginPath,
+        getProviders: providerRegistry.getProviders,
+        projectRoots: projectStore.listShells().pipe(
+          Effect.map((projects) => projects.map((project) => project.workspaceRoot)),
+          Effect.mapError(registeredWorkspacesError),
+        ),
+        projectRoot: (projectId) =>
+          projectStore.getShell(projectId).pipe(
+            Effect.mapError(registeredWorkspacesError),
+            Effect.flatMap((project) =>
+              Option.isNone(project)
+                ? Effect.fail(
+                    new FidePluginError({ message: "Select a registered project workspace." }),
+                  )
+                : Effect.succeed(project.value.workspaceRoot),
+            ),
+          ),
+        hostEnv: hostEnvironment,
+        spawner: pluginSpawner,
+        httpClient: pluginHttpClient,
+      },
+      pluginToolCatalog,
+      Option.getOrUndefined(pluginOAuth),
+    ),
+    ...makeClientAccessRpcHandlers(clientAccessStore, {
+      activeProjects: projectStore.listShells(),
+      getProviders: providerRegistry.getProviders,
+      managedPolicy: serverSettings.managedPolicy,
+    }),
+  };
+});
