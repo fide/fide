@@ -25,6 +25,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpAppModelContext from "./McpAppModelContext.ts";
+import { toolForAppView } from "../fide/plugins/pluginToolNames.ts";
 
 /** Reports stopped sessions without starting them; app views must not spend provider turns. */
 export class McpAppRequests extends Context.Service<
@@ -124,7 +125,8 @@ const make = Effect.gen(function* () {
 
   const toolInfo = Effect.fn("McpAppRequests.toolInfo")(function* (input: McpAppToolInfoInput) {
     const resolved = yield* resolve(input);
-    const tool = yield* findTool(input.threadId, resolved, input.name);
+    const name = toolForAppView(resolved.app, input.name);
+    const tool = yield* findTool(input.threadId, resolved, name);
     const title = tool === undefined ? undefined : toolTitle(tool);
     return {
       callable: tool !== undefined && mcpAppToolCallableByApp(tool._meta),
@@ -137,7 +139,8 @@ const make = Effect.gen(function* () {
   const callTool = Effect.fn("McpAppRequests.callTool")(function* (input: McpAppCallToolInput) {
     const resolved = yield* resolve(input);
     // Enforce hidden-tool restrictions server-side; client checks cannot enforce the spec.
-    const tool = yield* findTool(input.threadId, resolved, input.name);
+    const name = toolForAppView(resolved.app, input.name);
+    const tool = yield* findTool(input.threadId, resolved, name);
     if (tool === undefined || !mcpAppToolCallableByApp(tool._meta)) {
       return yield* fail(input.threadId, "tool-not-callable");
     }
@@ -145,7 +148,7 @@ const make = Effect.gen(function* () {
       .callTool({
         providerThread: resolved.providerThread,
         server: resolved.app.server,
-        tool: input.name,
+        tool: name,
         arguments: input.arguments,
       })
       .pipe(Effect.mapError(adapterFailure(input.threadId)));

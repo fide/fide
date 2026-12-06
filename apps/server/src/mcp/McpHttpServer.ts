@@ -28,6 +28,7 @@ import {
   type RunId,
   RuntimeMode,
   OrchestrationV2LinkedSender,
+  type ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 
@@ -56,6 +57,9 @@ import {
 } from "../telemetry/ProviderDimensions.ts";
 import { isUpstreamToolName } from "@t3tools/shared/fide/agentNames";
 import { withFideToolNames } from "../fide/McpToolNames.ts";
+import * as PluginAgentTools from "../fide/plugins/PluginAgentTools.ts";
+import * as PluginSkills from "../fide/plugins/PluginSkills.ts";
+import * as PluginTools from "../fide/plugins/PluginTools.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -354,14 +358,20 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const forgeOfThread = yield* Cache.make({
     capacity: 1_000,
     timeToLive: Duration.minutes(1),
-    lookup: (threadId: ThreadId): Effect.Effect<boolean | undefined> =>
-      Option.isNone(pullRequests) || Option.isNone(projections)
+    lookup: (
+      threadId: ThreadId,
+    ): Effect.Effect<{ readonly projectId: ProjectId; readonly forge?: boolean } | undefined> =>
+      Option.isNone(projections)
         ? Effect.undefined
         : projections.value.getThreadShell(threadId).pipe(
             Effect.flatMap((thread) =>
               thread === null
                 ? Effect.undefined
-                : pullRequests.value.servesProject(thread.projectId),
+                : Option.isNone(pullRequests)
+                  ? Effect.succeed({ projectId: thread.projectId })
+                  : pullRequests.value
+                      .servesProject(thread.projectId)
+                      .pipe(Effect.map((forge) => ({ projectId: thread.projectId, forge }))),
             ),
             Effect.orElseSucceed(() => undefined),
           ),
@@ -401,7 +411,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
     // abandoned wait must not interrupt the lookup, or every retry starts it over.
-    const forge =
+    const project =
       limited.thread === undefined
         ? undefined
         : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(
@@ -417,7 +427,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       origin,
-      ...(forge === undefined ? {} : { forge }),
+      ...(project?.forge === undefined ? {} : { forge: project.forge }),
+      ...(project === undefined ? {} : { projectId: project.projectId }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
@@ -1687,7 +1698,7 @@ const layerToolExposure = Layer.effect(
     return McpToolExposure.make(
       () =>
         server.tools
-          .filter(({ tool }) => !isUpstreamToolName(tool.name))
+          .filter(({ tool }) => !isUpstreamToolName(tool.name) && !PluginTools.isAppOnlyTool(tool))
           .map(({ tool, annotations }) => ({
             name: tool.name,
             description: tool.description ?? "",
@@ -1921,7 +1932,12 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
-    Layer.provide(ToolFailures.layer),
-  ),
+  Layer.mergeAll(
+    layerTools,
+    layerToolSearch,
+    layerMilestoneEvents,
+    PluginTools.layer.pipe(Layer.provide(McpServer.McpServer.layer)),
+    PluginSkills.layerTool(toolkitRegistration).pipe(Layer.provide(McpServer.McpServer.layer)),
+    PluginAgentTools.layer(toolkitRegistration),
+  ).pipe(Layer.provide(ToolFailures.layer)),
 );

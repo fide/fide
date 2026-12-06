@@ -1,0 +1,735 @@
+// @effect-diagnostics nodeBuiltinImport:off - Streaming SHA-256 folder digest for install verification.
+import { createHash } from "node:crypto";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import {
+  FidePluginSource,
+  FidePluginToolOverrides,
+  type FidePluginsSetToolOverrideInput,
+  ProjectId,
+  isFidePluginInputActive,
+} from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../../config.ts";
+import {
+  PluginManifestError,
+  readPluginFolder,
+  type InputSpec,
+  type PluginDefinition,
+} from "./PluginManifest.ts";
+
+const recordVersion = 1;
+
+export class PluginRecordError extends Schema.TaggedError<PluginRecordError>()(
+  "PluginRecordError",
+  {
+    /** What is wrong and what to change; names the file or input when there is one. */
+    problem: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.problem;
+  }
+}
+
+export type PluginError = PluginRecordError | PluginManifestError;
+
+const InputValue = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
+export type InputValues = Readonly<Record<string, typeof InputValue.Type>>;
+
+/** Where Fide keeps the checkouts it fetches; a plugin with a `source` lives under here. */
+export const pluginSourcesDir = (stateDir: string, path: Path.Path) =>
+  path.join(stateDir, "fide", "plugin-sources");
+
+const StoredPlugin = Schema.Struct({
+  disabledTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  toolOverrides: Schema.optionalKey(FidePluginToolOverrides),
+  name: Schema.String,
+  root: Schema.String,
+  /** Set only when Fide fetched the plugin's folder itself, which makes Fide's to delete. */
+  source: Schema.optionalKey(FidePluginSource),
+  /** Canonical `sha256:<hex>` digest of the plugin folder recorded at install time. */
+  digest: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+  inputs: Schema.Record(Schema.String, InputValue),
+  enabledProjectIds: Schema.Array(ProjectId),
+  installedAt: Schema.String,
+});
+export type StoredPlugin = typeof StoredPlugin.Type;
+
+const RecordFile = Schema.Struct({
+  version: Schema.Literal(recordVersion),
+  plugins: Schema.Array(StoredPlugin),
+});
+
+const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
+const decodeSecretInputs = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, InputValue)),
+);
+const secretEncoder = new TextEncoder();
+const secretDecoder = new TextDecoder();
+const secretKey = (pluginName: string) => `fide-plugin-inputs-${pluginName}`;
+/** Secret store key holding a plugin's per-server OAuth grants (`PluginOAuth.ts`). */
+export const pluginOAuthSecretKey = (pluginName: string) => `fide-plugin-oauth-${pluginName}`;
+
+export interface InstalledPlugin extends StoredPlugin {
+  /** Keys of sensitive inputs with a saved value; the values never leave the server. */
+  readonly redactedInputs: ReadonlyArray<string>;
+  /** Re-read from the folder; fails when the folder is missing, moved, or no longer valid. */
+  readonly definition: Result.Result<PluginDefinition, PluginManifestError>;
+}
+
+export interface EnabledPlugin {
+  readonly definition: PluginDefinition;
+  readonly inputs: InputValues;
+}
+
+/**
+ * Validates inputs and splits sensitive ones out for the secret store. Omitted inputs keep their
+ * `existing` value (a blank sensitive string counts as omitted, so a form can leave a saved
+ * secret untouched); `clearInputs` resets an input to its manifest default.
+ */
+const partitionInputs = (
+  specs: Readonly<Record<string, InputSpec>>,
+  given: InputValues,
+  pluginName: string,
+  options?: {
+    readonly existing?: InputValues;
+    readonly clearInputs?: ReadonlyArray<string>;
+    /** Agents never pass secrets: refuse any, and let a missing required one wait for Settings. */
+    readonly withoutSecrets?: boolean;
+  },
+): Effect.Effect<
+  { readonly plain: InputValues; readonly secret: InputValues },
+  PluginRecordError
+> => {
+  const fail = (problem: string) =>
+    Effect.fail(new PluginRecordError({ problem: `Plugin "${pluginName}": ${problem}` }));
+  const declared = Object.keys(specs);
+  const clearSet = new Set(options?.clearInputs ?? []);
+  const unknown = [
+    ...new Set([...Object.keys(given), ...clearSet].filter((key) => !Object.hasOwn(specs, key))),
+  ];
+  if (unknown.length > 0) {
+    return fail(
+      `unknown input ${unknown.map((key) => `"${key}"`).join(", ")}; ${
+        declared.length === 0
+          ? "this plugin declares no inputs"
+          : `declared inputs are ${declared.map((key) => `"${key}"`).join(", ")}`
+      }. Remove the unknown input.`,
+    );
+  }
+  const existing = options?.existing ?? {};
+  return Effect.gen(function* () {
+    const candidate: Record<string, typeof InputValue.Type> = {};
+    for (const [key, spec] of Object.entries(specs)) {
+      const sensitive = spec.sensitive === true;
+      if (sensitive && options?.withoutSecrets === true && Object.hasOwn(given, key)) {
+        return yield* fail(
+          `input "${key}" (${spec.title}) is secret, so it can't be passed here; leave it out and have the user set it in Settings → Plugins.`,
+        );
+      }
+      const provided = Object.hasOwn(given, key) && !(sensitive && given[key] === "");
+      if (provided && clearSet.has(key)) {
+        return yield* fail(`input "${key}" cannot be both set and cleared.`);
+      }
+      const value = provided
+        ? given[key]
+        : !clearSet.has(key) && Object.hasOwn(existing, key)
+          ? existing[key]
+          : spec.default;
+
+      if (
+        value === undefined ||
+        (spec.required === true && spec.type === "string" && value === "")
+      ) {
+        continue;
+      }
+      if (typeof value !== spec.type) {
+        return yield* fail(
+          `input "${key}" must be a ${spec.type} but is a ${typeof value}; provide a ${spec.type}.`,
+        );
+      }
+      if (typeof value === "number") {
+        if (!Number.isFinite(value)) {
+          return yield* fail(`input "${key}" must be a finite number.`);
+        }
+        if (spec.min !== undefined && value < spec.min) {
+          return yield* fail(
+            `input "${key}" is ${value}, below the minimum ${spec.min}; raise it.`,
+          );
+        }
+        if (spec.max !== undefined && value > spec.max) {
+          return yield* fail(
+            `input "${key}" is ${value}, above the maximum ${spec.max}; lower it.`,
+          );
+        }
+      }
+      if (spec.options !== undefined && !spec.options.some((option) => option.value === value)) {
+        return yield* fail(
+          `input "${key}" must be one of ${spec.options.map((option) => `"${option.value}"`).join(", ")}.`,
+        );
+      }
+      candidate[key] = value;
+    }
+
+    const plain: Record<string, typeof InputValue.Type> = {};
+    const secret: Record<string, typeof InputValue.Type> = {};
+    for (const [key, spec] of Object.entries(specs)) {
+      const sensitive = spec.sensitive === true;
+      const active = isFidePluginInputActive(specs, candidate, key);
+      if (!Object.hasOwn(candidate, key)) {
+        // The plugin installs anyway; its servers report the missing input until it is set.
+        if (active && spec.required === true && !(sensitive && options?.withoutSecrets === true)) {
+          return yield* fail(`input "${key}" (${spec.title}) is required; provide a ${spec.type}.`);
+        }
+        continue;
+      }
+      const value = candidate[key]!;
+      if (sensitive) secret[key] = value;
+      else plain[key] = value;
+    }
+    return { plain, secret };
+  });
+};
+
+/** The checkout folder inside `sourcesDir` that holds `root`, or undefined when `root` is elsewhere. */
+export const checkoutOf = (
+  sourcesDir: string,
+  root: string,
+  path: Path.Path,
+): string | undefined => {
+  const relative = path.relative(sourcesDir, root);
+  if (
+    relative === "" ||
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    return undefined;
+  }
+  const [first = ""] = relative.split(path.sep);
+  return path.join(sourcesDir, first);
+};
+
+/**
+ * Fide deletes and sweeps what is under `sourcesDir`, so a folder there is installed only through
+ * the GitHub URL that fetched it, never as a path.
+ */
+export const managedFolderProblem = (
+  sourcesDir: string,
+  root: string,
+  path: Path.Path,
+): string | undefined =>
+  checkoutOf(sourcesDir, root, path) === undefined
+    ? undefined
+    : `${root} is inside the folder where Fide keeps plugins it downloaded, which Fide cleans up. Install that plugin from its GitHub URL, or from a folder outside ${sourcesDir}.`;
+
+/** Canonical `sha256:<hex>` digest over sorted relative paths and contents of a plugin folder (excluding `.git`). */
+export const hashPluginFolder = Effect.fn("PluginRecord.hashPluginFolder")(function* (
+  root: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const entries: Array<{ readonly rel: string; readonly full: string; readonly kind: "file" | "link" }> = [];
+  const walk = Effect.fn("PluginRecord.hashPluginFolder.walk")(function* (
+    dir: string,
+    prefix: string,
+  ): Effect.fn.Return<void, PluginRecordError> {
+    const names = yield* fs.readDirectory(dir).pipe(
+      Effect.mapError(
+        (cause) =>
+          new PluginRecordError({
+            problem: `Plugin folder "${dir}" could not be read (${cause.message}).`,
+          }),
+      ),
+    );
+    for (const name of names) {
+      if (prefix === "" && name === ".git") continue;
+      const full = path.join(dir, name);
+      const rel = prefix === "" ? name : `${prefix}/${name}`;
+      const info = yield* fs.lstat(full).pipe(
+        Effect.mapError(
+          (cause) =>
+            new PluginRecordError({
+              problem: `Plugin entry "${full}" could not be inspected (${cause.message}).`,
+            }),
+        ),
+      );
+      if (info.type === "Directory") {
+        yield* walk(full, rel);
+      } else if (info.type === "SymbolicLink") {
+        entries.push({ rel, full, kind: "link" });
+      } else if (info.type === "File") {
+        entries.push({ rel, full, kind: "file" });
+      }
+    }
+  });
+  yield* walk(root, "");
+  entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  const hash = createHash("sha256");
+  for (const entry of entries) {
+    if (entry.kind === "link") {
+      const target = yield* fs.readLink(entry.full).pipe(
+        Effect.mapError(
+          (cause) =>
+            new PluginRecordError({
+              problem: `Plugin link "${entry.full}" could not be read (${cause.message}).`,
+            }),
+        ),
+      );
+      hash.update(`link\0${entry.rel}\0${target}\0\n`);
+    } else {
+      const bytes = yield* fs.readFile(entry.full).pipe(
+        Effect.mapError(
+          (cause) =>
+            new PluginRecordError({
+              problem: `Plugin file "${entry.full}" could not be read (${cause.message}).`,
+            }),
+        ),
+      );
+      hash.update(`file\0${entry.rel}\0${bytes.byteLength}\0`);
+      hash.update(bytes);
+      hash.update("\n");
+    }
+  }
+  return `sha256:${hash.digest("hex")}`;
+});
+
+export class PluginRecord extends Context.Service<
+  PluginRecord,
+  {
+    readonly list: () => Effect.Effect<ReadonlyArray<InstalledPlugin>, PluginError>;
+    readonly install: (input: {
+      readonly root: string;
+      /** Passed only for a checkout under `pluginSourcesDir`; uninstalling deletes it. */
+      readonly source?: FidePluginSource;
+      /** Precomputed folder digest from `PluginSource.prepare`; computed when omitted. */
+      readonly digest?: string;
+      /** Expected `sha256:<hex>` digest from preview; fails if the folder changed since. */
+      readonly expectedDigest?: string;
+      readonly inputs?: InputValues;
+      readonly enabledProjectIds?: ReadonlyArray<ProjectId>;
+      /** For agents: refuse secret values and install without required secrets. */
+      readonly withoutSecrets?: boolean;
+    }) => Effect.Effect<InstalledPlugin, PluginError>;
+    readonly uninstall: (name: string) => Effect.Effect<void, PluginError>;
+    readonly setProjectEnabled: (input: {
+      readonly name: string;
+      readonly projectId: ProjectId;
+      readonly enabled: boolean;
+    }) => Effect.Effect<InstalledPlugin, PluginError>;
+    readonly setToolOverride: (
+      input: FidePluginsSetToolOverrideInput,
+    ) => Effect.Effect<InstalledPlugin, PluginError>;
+    readonly setToolEnabled: (input: {
+      readonly name: string;
+      readonly toolName: string;
+      readonly enabled: boolean;
+    }) => Effect.Effect<InstalledPlugin, PluginError>;
+    readonly updateInputs: (input: {
+      readonly name: string;
+      readonly inputs: InputValues;
+      readonly clearInputs?: ReadonlyArray<string>;
+    }) => Effect.Effect<InstalledPlugin, PluginError>;
+    /** Resolves plain and secret inputs for server-side MCP launch only; never return to clients. */
+    readonly resolveInputs: (name: string) => Effect.Effect<InputValues, PluginError>;
+    /** Fails if an enabled plugin's folder is missing or invalid, so a project never silently loses one. */
+    readonly enabledForProject: (
+      projectId: ProjectId,
+    ) => Effect.Effect<ReadonlyArray<EnabledPlugin>, PluginError>;
+    /** Emits after each install, uninstall, input update, or enablement change is saved. */
+    readonly changes: Stream.Stream<void>;
+  }
+>()("t3/fide/plugins/PluginRecord") {
+  // Provides its own secret store so upstream layers that build PluginSkills need no edits.
+  static readonly layer = Layer.effect(
+    PluginRecord,
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+      const file = path.join(config.stateDir, "fide", "plugins.json");
+      const sourcesDir = pluginSourcesDir(config.stateDir, path);
+      const lock = yield* Semaphore.make(1);
+      const changed = yield* PubSub.unbounded<void>();
+
+      const corrupt = (detail: string) =>
+        new PluginRecordError({
+          problem: `${file} ${detail}. Fix or delete the file; deleting it uninstalls every plugin.`,
+        });
+
+      const readSecrets = (name: string): Effect.Effect<InputValues, PluginRecordError> =>
+        secrets.get(secretKey(name)).pipe(
+          Effect.mapError(
+            () =>
+              new PluginRecordError({
+                problem: `Plugin "${name}": stored sensitive inputs could not be read from the secret store.`,
+              }),
+          ),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeed({} as InputValues),
+              onSome: (bytes) =>
+                decodeSecretInputs(secretDecoder.decode(bytes)).pipe(
+                  Effect.mapError(
+                    () =>
+                      new PluginRecordError({
+                        problem: `Plugin "${name}": stored sensitive inputs are unreadable; reconfigure or reinstall the plugin.`,
+                      }),
+                  ),
+                ),
+            }),
+          ),
+        );
+
+      const writeSecrets = (
+        name: string,
+        values: InputValues,
+      ): Effect.Effect<void, PluginRecordError> =>
+        Object.keys(values).length === 0
+          ? removeSecrets(name)
+          : secrets.set(secretKey(name), secretEncoder.encode(JSON.stringify(values))).pipe(
+              Effect.mapError(
+                () =>
+                  new PluginRecordError({
+                    problem: `Plugin "${name}": sensitive inputs could not be saved to the secret store.`,
+                  }),
+              ),
+            );
+
+      const removeSecrets = (name: string): Effect.Effect<void, PluginRecordError> =>
+        secrets.remove(secretKey(name)).pipe(
+          Effect.mapError(
+            () =>
+              new PluginRecordError({
+                problem: `Plugin "${name}": sensitive inputs could not be removed from the secret store.`,
+              }),
+          ),
+        );
+
+      const load = Effect.gen(function* () {
+        const present = yield* fs
+          .exists(file)
+          .pipe(Effect.mapError((cause) => corrupt(`cannot be inspected (${cause.message})`)));
+        if (!present) return [] as ReadonlyArray<StoredPlugin>;
+        const text = yield* fs
+          .readFileString(file)
+          .pipe(Effect.mapError((cause) => corrupt(`cannot be read (${cause.message})`)));
+        const decoded = yield* decodeRecordFile(text).pipe(
+          Effect.mapError((cause) => corrupt(`is not a valid plugin record (${cause.message})`)),
+        );
+        return decoded.plugins;
+      });
+
+      const write = (plugins: ReadonlyArray<StoredPlugin>) =>
+        writeFileStringAtomically({
+          filePath: file,
+          contents: `${JSON.stringify({ version: recordVersion, plugins }, null, 2)}\n`,
+        }).pipe(
+          Effect.provide(io),
+          Effect.mapError(
+            (cause) =>
+              new PluginRecordError({
+                problem: `${file} could not be written (${cause.message}); check that the folder is writable.`,
+              }),
+          ),
+        );
+
+      const save = (plugins: ReadonlyArray<StoredPlugin>) =>
+        Effect.andThen(write(plugins), PubSub.publish(changed, undefined));
+
+      const read = (root: string) => Effect.result(readPluginFolder(root)).pipe(Effect.provide(io));
+
+      const toInstalled = (
+        stored: StoredPlugin,
+        definition: Result.Result<PluginDefinition, PluginManifestError>,
+        storedSecrets: InputValues,
+      ): InstalledPlugin => {
+        const specs = Result.isSuccess(definition) ? definition.success.inputs : {};
+        // A manifest may mark an input sensitive after install; its value stays in plugins.json
+        // until the next updateInputs moves it, but clients still see it only as saved.
+        const redacted = new Set(Object.keys(storedSecrets));
+        for (const key of Object.keys(stored.inputs)) {
+          if (specs[key]?.sensitive === true) redacted.add(key);
+        }
+        return {
+          ...stored,
+          inputs: Object.fromEntries(
+            Object.entries(stored.inputs).filter(([key]) => !redacted.has(key)),
+          ),
+          redactedInputs: [...redacted].toSorted(),
+          definition,
+        };
+      };
+
+      const withDefinition = Effect.fn("PluginRecord.withDefinition")(function* (
+        stored: StoredPlugin,
+      ) {
+        const [definition, storedSecrets] = yield* Effect.all([
+          read(stored.root),
+          readSecrets(stored.name),
+        ]);
+        return toInstalled(stored, definition, storedSecrets);
+      });
+
+      const find = (plugins: ReadonlyArray<StoredPlugin>, name: string) => {
+        const stored = plugins.find((plugin) => plugin.name === name);
+        return stored === undefined
+          ? Effect.fail(
+              new PluginRecordError({
+                problem: `Plugin "${name}" is not installed${
+                  plugins.length === 0
+                    ? ""
+                    : `; installed plugins are ${plugins.map((plugin) => plugin.name).join(", ")}`
+                }.`,
+              }),
+            )
+          : Effect.succeed(stored);
+      };
+
+      const replace = (plugins: ReadonlyArray<StoredPlugin>, next: StoredPlugin) =>
+        plugins.map((plugin) => (plugin.name === next.name ? next : plugin));
+
+      return PluginRecord.of({
+        changes: Stream.fromPubSub(changed),
+        list: Effect.fn("PluginRecord.list")(function* () {
+          const plugins = yield* lock.withPermits(1)(load);
+          return yield* Effect.forEach(plugins, withDefinition);
+        }),
+
+        install: Effect.fn("PluginRecord.install")(function* (input) {
+          if (!path.isAbsolute(input.root)) {
+            return yield* new PluginRecordError({
+              problem: `Plugin folder "${input.root}" must be an absolute path on this environment; give the full path.`,
+            });
+          }
+          const root = path.resolve(input.root);
+          if (input.source === undefined) {
+            const problem = managedFolderProblem(sourcesDir, root, path);
+            if (problem !== undefined) return yield* new PluginRecordError({ problem });
+          }
+          const definition = yield* readPluginFolder(root).pipe(Effect.provide(io));
+          const digest =
+            input.digest ?? (yield* hashPluginFolder(root).pipe(Effect.provide(io)));
+          if (input.expectedDigest !== undefined && input.expectedDigest !== digest) {
+            return yield* new PluginRecordError({
+              problem: `Plugin "${definition.name}" changed since it was previewed. Run preview again before installing.`,
+            });
+          }
+          const { plain, secret } = yield* partitionInputs(
+            definition.inputs,
+            input.inputs ?? {},
+            definition.name,
+            input.withoutSecrets === true ? { withoutSecrets: true } : undefined,
+          );
+          return yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const plugins = yield* load;
+              const existing = plugins.find((plugin) => plugin.name === definition.name);
+              if (existing !== undefined) {
+                return yield* new PluginRecordError({
+                  problem: `Plugin "${definition.name}" is already installed from ${existing.root}; uninstall it first to install it again.`,
+                });
+              }
+              const stored: StoredPlugin = {
+                name: definition.name,
+                root,
+                ...(input.source === undefined ? {} : { source: input.source }),
+                digest,
+                ...(definition.version === undefined ? {} : { version: definition.version }),
+                inputs: plain,
+                enabledProjectIds: [...new Set(input.enabledProjectIds ?? [])],
+                installedAt: DateTime.formatIso(yield* DateTime.now),
+              };
+              yield* writeSecrets(definition.name, secret);
+              yield* save([...plugins, stored]).pipe(
+                Effect.onError(() => removeSecrets(definition.name).pipe(Effect.ignore)),
+              );
+              return toInstalled(stored, Result.succeed(definition), secret);
+            }),
+          );
+        }),
+
+        updateInputs: Effect.fn("PluginRecord.updateInputs")(function* (input) {
+          return yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const plugins = yield* load;
+              const stored = yield* find(plugins, input.name);
+              const definition = yield* readPluginFolder(stored.root).pipe(Effect.provide(io));
+              const existingSecrets = yield* readSecrets(stored.name);
+              // Partitioning against the current manifest also moves an input it newly marks
+              // sensitive out of plugins.json.
+              const { plain, secret } = yield* partitionInputs(
+                definition.inputs,
+                input.inputs,
+                definition.name,
+                {
+                  existing: { ...stored.inputs, ...existingSecrets },
+                  ...(input.clearInputs === undefined ? {} : { clearInputs: input.clearInputs }),
+                },
+              );
+              const next: StoredPlugin = { ...stored, inputs: plain };
+              yield* writeSecrets(stored.name, secret);
+              yield* save(replace(plugins, next)).pipe(
+                Effect.onError(() =>
+                  writeSecrets(stored.name, existingSecrets).pipe(Effect.ignore),
+                ),
+              );
+              return toInstalled(next, Result.succeed(definition), secret);
+            }),
+          );
+        }),
+
+        uninstall: Effect.fn("PluginRecord.uninstall")(function* (name) {
+          yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const plugins = yield* load;
+              const stored = yield* find(plugins, name);
+              // Only a checkout Fide fetched into its own folder; never a folder the user chose.
+              const checkout =
+                stored.source === undefined ? undefined : checkoutOf(sourcesDir, stored.root, path);
+              if (checkout !== undefined) {
+                yield* fs.remove(checkout, { recursive: true, force: true }).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new PluginRecordError({
+                        problem: `Could not delete the files of plugin "${name}" at ${checkout} (${cause.message}); delete the folder yourself or fix its permissions, then uninstall again.`,
+                      }),
+                  ),
+                );
+              }
+              yield* save(plugins.filter((plugin) => plugin.name !== name));
+              // After saving, so a failed save never leaves an installed plugin without its secrets.
+              yield* removeSecrets(name).pipe(
+                Effect.mapError(
+                  () =>
+                    new PluginRecordError({
+                      problem: `Plugin "${name}" was uninstalled, but its sensitive inputs could not be removed from the secret store; installing it again overwrites them.`,
+                    }),
+                ),
+              );
+              yield* secrets.remove(pluginOAuthSecretKey(name)).pipe(
+                Effect.mapError(
+                  () =>
+                    new PluginRecordError({
+                      problem: `Plugin "${name}" was uninstalled, but its saved OAuth tokens could not be removed from the secret store.`,
+                    }),
+                ),
+              );
+            }),
+          );
+        }),
+
+        setProjectEnabled: Effect.fn("PluginRecord.setProjectEnabled")(function* (input) {
+          return yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const plugins = yield* load;
+              const stored = yield* find(plugins, input.name);
+              const [definition, storedSecrets] = yield* Effect.all([
+                read(stored.root),
+                readSecrets(stored.name),
+              ]);
+              if (input.enabled && Result.isFailure(definition)) return yield* definition.failure;
+              const others = stored.enabledProjectIds.filter((id) => id !== input.projectId);
+              const next: StoredPlugin = {
+                ...stored,
+                enabledProjectIds: input.enabled ? [...others, input.projectId] : others,
+              };
+              yield* save(replace(plugins, next));
+              return toInstalled(next, definition, storedSecrets);
+            }),
+          );
+        }),
+
+        setToolEnabled: Effect.fn("PluginRecord.setToolEnabled")(function* (input) {
+          return yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const plugins = yield* load;
+              const stored = yield* find(plugins, input.name);
+              const { disabledTools, ...rest } = stored;
+              const disabled = new Set(disabledTools);
+              if (input.enabled) disabled.delete(input.toolName);
+              else disabled.add(input.toolName);
+              const next: StoredPlugin = {
+                ...rest,
+                ...(disabled.size === 0 ? {} : { disabledTools: [...disabled].sort() }),
+              };
+              const [definition, storedSecrets] = yield* Effect.all([
+                read(stored.root),
+                readSecrets(stored.name),
+              ]);
+              yield* save(replace(plugins, next));
+              return toInstalled(next, definition, storedSecrets);
+            }),
+          );
+        }),
+
+        setToolOverride: Effect.fn("PluginRecord.setToolOverride")(function* (input) {
+          return yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const plugins = yield* load;
+              const stored = yield* find(plugins, input.name);
+              const { toolOverrides, ...rest } = stored;
+              const overrides = new Map(
+                Object.entries(toolOverrides ?? {}).filter(
+                  ([, override]) => override.description !== undefined,
+                ),
+              );
+              if (input.description === null) overrides.delete(input.toolName);
+              else overrides.set(input.toolName, { description: input.description });
+              const next: StoredPlugin = {
+                ...rest,
+                ...(overrides.size === 0 ? {} : { toolOverrides: Object.fromEntries(overrides) }),
+              };
+              const [definition, storedSecrets] = yield* Effect.all([
+                read(stored.root),
+                readSecrets(stored.name),
+              ]);
+              yield* save(replace(plugins, next));
+              return toInstalled(next, definition, storedSecrets);
+            }),
+          );
+        }),
+
+        resolveInputs: Effect.fn("PluginRecord.resolveInputs")(function* (name) {
+          return yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const plugins = yield* load;
+              const stored = yield* find(plugins, name);
+              const storedSecrets = yield* readSecrets(stored.name);
+              return { ...stored.inputs, ...storedSecrets };
+            }),
+          );
+        }),
+
+        enabledForProject: Effect.fn("PluginRecord.enabledForProject")(function* (projectId) {
+          const plugins = yield* lock.withPermits(1)(load);
+          return yield* Effect.forEach(
+            plugins.filter((plugin) => plugin.enabledProjectIds.includes(projectId)),
+            (stored) =>
+              readPluginFolder(stored.root).pipe(
+                Effect.provide(io),
+                Effect.map((definition): EnabledPlugin => ({ definition, inputs: stored.inputs })),
+              ),
+          );
+        }),
+      });
+    }),
+  ).pipe(Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(NodeCrypto.layer))));
+}

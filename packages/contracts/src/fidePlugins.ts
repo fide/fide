@@ -1,0 +1,755 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+
+// Wire shapes for the environment's plugin record (`apps/server/src/fide/plugins/`).
+
+export const FidePluginInputValue = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
+export type FidePluginInputValue = typeof FidePluginInputValue.Type;
+
+export const FidePluginInputValues = Schema.Record(Schema.String, FidePluginInputValue);
+export type FidePluginInputValues = typeof FidePluginInputValues.Type;
+
+export const FidePluginInputOption = Schema.Struct({
+  value: Schema.String,
+  label: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+});
+export type FidePluginInputOption = typeof FidePluginInputOption.Type;
+
+export const FidePluginInputWhen = Schema.Record(
+  Schema.String,
+  Schema.Union([FidePluginInputValue, Schema.Array(FidePluginInputValue)]),
+);
+export type FidePluginInputWhen = typeof FidePluginInputWhen.Type;
+
+export const FidePluginInputSpec = Schema.Struct({
+  type: Schema.Literals(["string", "number", "boolean"]),
+  title: Schema.String,
+  description: Schema.String,
+  default: Schema.optionalKey(FidePluginInputValue),
+  required: Schema.optionalKey(Schema.Boolean),
+  sensitive: Schema.optionalKey(Schema.Boolean),
+  min: Schema.optionalKey(Schema.Number),
+  max: Schema.optionalKey(Schema.Number),
+  options: Schema.optionalKey(Schema.Array(FidePluginInputOption)),
+  when: Schema.optionalKey(FidePluginInputWhen),
+});
+export type FidePluginInputSpec = typeof FidePluginInputSpec.Type;
+
+/** Effective input value for condition evaluation: provided/saved value, else manifest default. */
+function effectiveFidePluginInputValue(
+  spec: FidePluginInputSpec,
+  values: Readonly<Record<string, FidePluginInputValue | undefined>>,
+  key: string,
+): FidePluginInputValue | undefined {
+  if (Object.hasOwn(values, key) && values[key] !== undefined) return values[key];
+  return spec.default;
+}
+
+/**
+ * Whether `key` is active under `specs` and `values`. An input with `when` is active only when
+ * every referenced input is itself active and its effective value matches the condition.
+ */
+export function isFidePluginInputActive(
+  specs: Readonly<Record<string, FidePluginInputSpec>>,
+  values: Readonly<Record<string, FidePluginInputValue | undefined>>,
+  key: string,
+  visiting?: Set<string>,
+): boolean {
+  const spec = specs[key];
+  if (spec === undefined) return false;
+  const when = spec.when;
+  if (when === undefined) return true;
+  const seen = visiting ?? new Set<string>();
+  if (seen.has(key)) return false;
+  seen.add(key);
+  for (const [depKey, expected] of Object.entries(when)) {
+    const depSpec = specs[depKey];
+    if (depSpec === undefined || !isFidePluginInputActive(specs, values, depKey, seen)) {
+      seen.delete(key);
+      return false;
+    }
+    const actual = effectiveFidePluginInputValue(depSpec, values, depKey);
+    const matched = Array.isArray(expected)
+      ? actual !== undefined && expected.includes(actual)
+      : actual === expected;
+    if (!matched) {
+      seen.delete(key);
+      return false;
+    }
+  }
+  seen.delete(key);
+  return true;
+}
+
+/** Active input values (including manifest defaults for active inputs); drops inactive entries. */
+export function activeFidePluginInputs(
+  specs: Readonly<Record<string, FidePluginInputSpec>>,
+  values: Readonly<Record<string, FidePluginInputValue | undefined>>,
+): FidePluginInputValues {
+  const active: Record<string, FidePluginInputValue> = {};
+  for (const [key, spec] of Object.entries(specs)) {
+    if (!isFidePluginInputActive(specs, values, key)) continue;
+    const value = effectiveFidePluginInputValue(spec, values, key);
+    if (value !== undefined) active[key] = value;
+  }
+  return active;
+}
+
+/** Where a plugin was fetched from; a plugin installed from an environment folder has none. */
+export const FidePluginSource = Schema.Struct({
+  kind: Schema.Literal("github"),
+  /** `owner/name` on github.com. */
+  repository: Schema.String,
+  /** The branch, tag, or commit the URL named; the default branch when it named none. */
+  ref: Schema.String,
+  /** The commit the plugin was fetched at; the checkout never moves off it. */
+  commit: Schema.String,
+  /** The plugin's folder in the repository; empty for the repository root. */
+  path: Schema.String,
+});
+export type FidePluginSource = typeof FidePluginSource.Type;
+
+export const FidePluginExecutionTier = Schema.Literals(["no-local-code", "local-code"]);
+export type FidePluginExecutionTier = typeof FidePluginExecutionTier.Type;
+
+export const FidePluginSkippedItem = Schema.Struct({
+  kind: Schema.Literals(["mcp-server", "skill", "unsupported-component"]),
+  name: Schema.String,
+  reason: Schema.String,
+});
+export type FidePluginSkippedItem = typeof FidePluginSkippedItem.Type;
+
+export const FidePluginSummary = Schema.Struct({
+  status: Schema.Literal("ok"),
+  version: Schema.optionalKey(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+  format: Schema.Literals(["agent-plugins", "claude"]),
+  executionTier: Schema.optionalKey(FidePluginExecutionTier),
+  skills: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
+  mcpServers: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      transport: Schema.Literals(["stdio", "streamable-http", "sse"]),
+      /**
+       * What it runs: the command line of a stdio server, the URL of a remote one. Optional so a
+       * newer client can still list plugins on an environment that predates it.
+       */
+      runs: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  inputs: Schema.Record(Schema.String, FidePluginInputSpec),
+  skipped: Schema.optionalKey(Schema.Array(FidePluginSkippedItem)),
+  warnings: Schema.Array(Schema.String),
+});
+
+/** The plugin's folder could not be read; `problem` says what to fix. */
+export const FidePluginUnavailable = Schema.Struct({
+  status: Schema.Literal("unavailable"),
+  problem: Schema.String,
+});
+
+export const FidePluginOAuthState = Schema.Literals(["signed-out", "connected", "needs-auth"]);
+export type FidePluginOAuthState = typeof FidePluginOAuthState.Type;
+
+/** One MCP tool exposed to models, with its live description and JSON Schema. */
+export const FidePluginMcpTool = Schema.Struct({
+  name: Schema.String,
+  modelName: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  originalDescription: Schema.optionalKey(Schema.String),
+  inputSchema: Schema.optionalKey(Schema.Unknown),
+});
+export type FidePluginMcpTool = typeof FidePluginMcpTool.Type;
+
+/** Live status of one MCP server declared by an installed plugin. */
+export const FidePluginMcpServerStatus = Schema.Union([
+  Schema.Struct({
+    name: Schema.String,
+    status: Schema.Literal("off"),
+    oauth: Schema.optionalKey(FidePluginOAuthState),
+  }),
+  Schema.Struct({
+    name: Schema.String,
+    status: Schema.Literal("connecting"),
+    oauth: Schema.optionalKey(FidePluginOAuthState),
+  }),
+  Schema.Struct({
+    name: Schema.String,
+    status: Schema.Literal("connected"),
+    toolCount: Schema.Number,
+    tools: Schema.optionalKey(Schema.Array(FidePluginMcpTool)),
+    oauth: Schema.optionalKey(FidePluginOAuthState),
+  }),
+  Schema.Struct({
+    name: Schema.String,
+    status: Schema.Literal("needs-auth"),
+    problem: Schema.String,
+    /** True when a grant existed before (reconnect) rather than first-time sign-in. */
+    hasGrant: Schema.optionalKey(Schema.Boolean),
+    oauth: Schema.optionalKey(FidePluginOAuthState),
+  }),
+  Schema.Struct({
+    name: Schema.String,
+    status: Schema.Literal("failed"),
+    problem: Schema.String,
+    oauth: Schema.optionalKey(FidePluginOAuthState),
+  }),
+]);
+export type FidePluginMcpServerStatus = typeof FidePluginMcpServerStatus.Type;
+
+export const FidePluginRuntime = Schema.Struct({
+  mcpServers: Schema.Array(FidePluginMcpServerStatus),
+  /** Non-connection runtime problems (e.g. missing picked tool, duplicate tool, view URI conflict). */
+  problems: Schema.Array(Schema.String),
+});
+export type FidePluginRuntime = typeof FidePluginRuntime.Type;
+
+export const FidePluginToolOverride = Schema.Struct({
+  description: Schema.optionalKey(Schema.String),
+});
+export type FidePluginToolOverride = typeof FidePluginToolOverride.Type;
+export const FidePluginToolOverrides = Schema.Record(Schema.String, FidePluginToolOverride);
+
+export const FidePluginEntry = Schema.Struct({
+  name: Schema.String,
+  root: Schema.String,
+  /** The version when installed; the folder may have changed since. */
+  version: Schema.optionalKey(Schema.String),
+  /** Absent for a plugin installed from a folder on the environment. */
+  source: Schema.optionalKey(FidePluginSource),
+  /** Canonical `sha256:<hex>` digest of the plugin folder recorded at install time. */
+  digest: Schema.optionalKey(Schema.String),
+  inputs: FidePluginInputValues,
+  /** Keys of sensitive inputs stored on this environment; values are never sent to clients. */
+  redactedInputs: Schema.optionalKey(Schema.Array(Schema.String)),
+  enabledProjectIds: Schema.Array(ProjectId),
+  disabledTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  toolOverrides: Schema.optionalKey(FidePluginToolOverrides),
+  installedAt: Schema.String,
+  definition: Schema.Union([FidePluginSummary, FidePluginUnavailable]),
+  /** Live MCP server state on this environment; absent from servers that predate it. */
+  runtime: Schema.optionalKey(FidePluginRuntime),
+});
+export type FidePluginEntry = typeof FidePluginEntry.Type;
+
+export const FidePluginOverlap = Schema.Struct({
+  plugin: Schema.String,
+  pluginServer: Schema.String,
+  standaloneServer: Schema.String,
+});
+export type FidePluginOverlap = typeof FidePluginOverlap.Type;
+
+export const FidePluginsListResult = Schema.Struct({ plugins: Schema.Array(FidePluginEntry) });
+export type FidePluginsListResult = typeof FidePluginsListResult.Type;
+
+export const FidePluginsOverlapsInput = Schema.Struct({ projectId: ProjectId });
+export type FidePluginsOverlapsInput = typeof FidePluginsOverlapsInput.Type;
+
+export const FidePluginsOverlapsResult = Schema.Struct({
+  overlaps: Schema.Array(FidePluginOverlap),
+});
+export type FidePluginsOverlapsResult = typeof FidePluginsOverlapsResult.Type;
+
+/** What to install: a folder on the environment, or a checkout `prepare` fetched. */
+export const FidePluginsInstallSource = Schema.Union([
+  Schema.Struct({ root: TrimmedNonEmptyString }),
+  Schema.Struct({ staged: TrimmedNonEmptyString }),
+]);
+export type FidePluginsInstallSource = typeof FidePluginsInstallSource.Type;
+
+const installOptions = {
+  inputs: Schema.optionalKey(FidePluginInputValues),
+  /** Projects to turn the plugin on for, saved with the install. */
+  enabledProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+  /** Expected `sha256:<hex>` digest from `prepare`; install fails if the folder changed since. */
+  expectedDigest: Schema.optionalKey(TrimmedNonEmptyString),
+};
+
+export const FidePluginsInstallInput = Schema.Union([
+  Schema.Struct({ root: TrimmedNonEmptyString, ...installOptions }),
+  Schema.Struct({ staged: TrimmedNonEmptyString, ...installOptions }),
+]);
+export type FidePluginsInstallInput = typeof FidePluginsInstallInput.Type;
+
+/** `source` is an absolute folder path on the environment or a github.com folder URL. */
+export const FidePluginsPrepareInput = Schema.Struct({ source: TrimmedNonEmptyString });
+export type FidePluginsPrepareInput = typeof FidePluginsPrepareInput.Type;
+
+/** What `install` would record, for review. Nothing is recorded until `install` runs. */
+export const FidePluginsPrepareResult = Schema.Struct({
+  name: Schema.String,
+  /** Pass to `install`. A fetched checkout is deleted by `discard` or after it expires. */
+  install: FidePluginsInstallSource,
+  source: Schema.optionalKey(FidePluginSource),
+  /** Canonical `sha256:<hex>` digest of the prepared plugin folder. */
+  digest: Schema.optionalKey(Schema.String),
+  definition: FidePluginSummary,
+});
+export type FidePluginsPrepareResult = typeof FidePluginsPrepareResult.Type;
+
+export const FidePluginsDiscardInput = Schema.Struct({ staged: TrimmedNonEmptyString });
+export type FidePluginsDiscardInput = typeof FidePluginsDiscardInput.Type;
+
+export const FidePluginsUninstallInput = Schema.Struct({ name: TrimmedNonEmptyString });
+export type FidePluginsUninstallInput = typeof FidePluginsUninstallInput.Type;
+
+export const FidePluginsSetProjectEnabledInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  enabled: Schema.Boolean,
+});
+export type FidePluginsSetProjectEnabledInput = typeof FidePluginsSetProjectEnabledInput.Type;
+
+export const FidePluginsRetryInput = Schema.Struct({ name: TrimmedNonEmptyString });
+export type FidePluginsRetryInput = typeof FidePluginsRetryInput.Type;
+
+export const FidePluginOAuthServerStatus = Schema.Struct({
+  server: Schema.String,
+  status: FidePluginOAuthState,
+  url: Schema.optionalKey(Schema.String),
+  problem: Schema.optionalKey(Schema.String),
+  hasGrant: Schema.optionalKey(Schema.Boolean),
+});
+export type FidePluginOAuthServerStatus = typeof FidePluginOAuthServerStatus.Type;
+
+export const FidePluginsOAuthStartInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  server: TrimmedNonEmptyString,
+  /** Origin the user's browser reaches this environment on, for the redirect callback. */
+  callbackOrigin: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type FidePluginsOAuthStartInput = typeof FidePluginsOAuthStartInput.Type;
+
+export const FidePluginsOAuthStartResult = Schema.Struct({
+  flowId: Schema.String,
+  authorizationUrl: Schema.String,
+  redirectUri: Schema.String,
+});
+export type FidePluginsOAuthStartResult = typeof FidePluginsOAuthStartResult.Type;
+
+export const FidePluginsOAuthCompleteInput = Schema.Struct({
+  flowId: TrimmedNonEmptyString,
+  redirectUrl: TrimmedNonEmptyString,
+});
+export type FidePluginsOAuthCompleteInput = typeof FidePluginsOAuthCompleteInput.Type;
+
+export const FidePluginsOAuthWaitInput = Schema.Struct({
+  flowId: TrimmedNonEmptyString,
+});
+export type FidePluginsOAuthWaitInput = typeof FidePluginsOAuthWaitInput.Type;
+
+export const FidePluginsOAuthSignOutInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  server: TrimmedNonEmptyString,
+});
+export type FidePluginsOAuthSignOutInput = typeof FidePluginsOAuthSignOutInput.Type;
+
+/** Changes only the inputs given; omitted inputs, and blank sensitive strings, keep their value. */
+export const FidePluginsUpdateInputsInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  inputs: FidePluginInputValues,
+  /** Inputs to reset to their manifest default, or to no value when they have none. */
+  clearInputs: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type FidePluginsUpdateInputsInput = typeof FidePluginsUpdateInputsInput.Type;
+
+export const FidePluginInspectFileEntry = Schema.Struct({
+  path: Schema.String,
+  size: Schema.Number,
+});
+export type FidePluginInspectFileEntry = typeof FidePluginInspectFileEntry.Type;
+
+export const FidePluginsListFilesInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+});
+export type FidePluginsListFilesInput = typeof FidePluginsListFilesInput.Type;
+
+export const FidePluginsListFilesResult = Schema.Struct({
+  root: Schema.String,
+  files: Schema.Array(FidePluginInspectFileEntry),
+});
+export type FidePluginsListFilesResult = typeof FidePluginsListFilesResult.Type;
+
+export const FidePluginsReadFileInput = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("plugin"),
+    name: TrimmedNonEmptyString,
+    relativePath: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("skill"),
+    skillPath: TrimmedNonEmptyString,
+    relativePath: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("mcp-script"),
+    serverName: TrimmedNonEmptyString,
+    projectId: Schema.optionalKey(ProjectId),
+    filePath: TrimmedNonEmptyString,
+  }),
+]);
+export type FidePluginsReadFileInput = typeof FidePluginsReadFileInput.Type;
+
+export const FidePluginsReadFileResult = Schema.Struct({
+  path: Schema.String,
+  content: Schema.String,
+  size: Schema.Number,
+  truncated: Schema.Boolean,
+  writable: Schema.optionalKey(Schema.Boolean),
+  files: Schema.optionalKey(Schema.Array(FidePluginInspectFileEntry)),
+  /** Skills: the folder `files` lists, which deleting the skill removes. */
+  root: Schema.optionalKey(Schema.String),
+  /** Skills: the folder also holds entries `files` leaves out (hidden, skipped or past the caps). */
+  filesUnlisted: Schema.optionalKey(Schema.Boolean),
+});
+export type FidePluginsReadFileResult = typeof FidePluginsReadFileResult.Type;
+
+export const FidePluginsInspectMcpServerInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type FidePluginsInspectMcpServerInput = typeof FidePluginsInspectMcpServerInput.Type;
+
+export const FidePluginsInspectMcpServerResult = Schema.Struct({
+  tools: Schema.Array(FidePluginMcpTool),
+  scriptFiles: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      label: Schema.String,
+    }),
+  ),
+  problem: Schema.optionalKey(Schema.String),
+});
+export type FidePluginsInspectMcpServerResult = typeof FidePluginsInspectMcpServerResult.Type;
+
+export const FidePluginsSetToolEnabledInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  toolName: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+});
+export type FidePluginsSetToolEnabledInput = typeof FidePluginsSetToolEnabledInput.Type;
+
+export const FidePluginsCallToolInput = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("plugin"),
+    plugin: TrimmedNonEmptyString,
+    toolName: TrimmedNonEmptyString,
+    arguments: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("standalone"),
+    serverName: TrimmedNonEmptyString,
+    projectId: Schema.optionalKey(ProjectId),
+    toolName: TrimmedNonEmptyString,
+    arguments: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+]);
+export type FidePluginsCallToolInput = typeof FidePluginsCallToolInput.Type;
+
+export const FidePluginsCallToolResult = Schema.Struct({
+  isError: Schema.Boolean,
+  content: Schema.Array(Schema.Unknown),
+  structuredContent: Schema.optionalKey(Schema.Unknown),
+  durationMs: Schema.Number,
+});
+export type FidePluginsCallToolResult = typeof FidePluginsCallToolResult.Type;
+
+export const FideNativeMcpProvider = Schema.Literals([
+  "claude",
+  "codex",
+  "opencode",
+  "cursor",
+  "kiro",
+  "pi",
+  "antigravity",
+  "fx",
+]);
+export type FideNativeMcpProvider = typeof FideNativeMcpProvider.Type;
+const FideNativeMcpFormat = Schema.Literals(["json", "toml"]);
+export const FideNativeMcpServer = Schema.Struct({
+  id: Schema.String,
+  provider: FideNativeMcpProvider,
+  name: Schema.String,
+  scope: Schema.Literals(["user", "project"]),
+  filePath: Schema.String,
+  format: FideNativeMcpFormat,
+  keyPath: Schema.Array(Schema.String),
+  transportType: Schema.Literals(["stdio", "http"]),
+  summary: Schema.String,
+  hasSecrets: Schema.Boolean,
+  disabled: Schema.optionalKey(Schema.Boolean),
+  fingerprint: Schema.String,
+  overlapsPlugin: Schema.optionalKey(Schema.String),
+  droppedKeys: Schema.optionalKey(Schema.Array(Schema.String)),
+  unsupported: Schema.optionalKey(Schema.Literals(["sse"])),
+});
+export type FideNativeMcpServer = typeof FideNativeMcpServer.Type;
+export const FideNativeMcpConfigIssue = Schema.Struct({
+  provider: FideNativeMcpProvider,
+  filePath: Schema.String,
+  message: Schema.String,
+});
+export type FideNativeMcpConfigIssue = typeof FideNativeMcpConfigIssue.Type;
+
+const nativeMcpProject = { projectId: Schema.optionalKey(ProjectId) };
+const nativeMcpSource = {
+  ...nativeMcpProject,
+  filePath: TrimmedNonEmptyString,
+  keyPath: Schema.Array(Schema.String),
+  format: FideNativeMcpFormat,
+};
+const nativeMcpMutation = {
+  ...nativeMcpSource,
+  provider: FideNativeMcpProvider,
+  fingerprint: TrimmedNonEmptyString,
+};
+export const FidePluginsListNativeMcpInput = Schema.Struct(nativeMcpProject);
+export type FidePluginsListNativeMcpInput = typeof FidePluginsListNativeMcpInput.Type;
+export const FidePluginsListNativeMcpResult = Schema.Struct({
+  servers: Schema.Array(FideNativeMcpServer),
+  issues: Schema.Array(FideNativeMcpConfigIssue),
+});
+export type FidePluginsListNativeMcpResult = typeof FidePluginsListNativeMcpResult.Type;
+
+export const FidePluginsInspectNativeMcpInput = Schema.Struct(nativeMcpSource);
+export type FidePluginsInspectNativeMcpInput = typeof FidePluginsInspectNativeMcpInput.Type;
+
+export const FidePluginsCallNativeMcpToolInput = Schema.Struct({
+  ...nativeMcpSource,
+  toolName: TrimmedNonEmptyString,
+  arguments: Schema.Record(Schema.String, Schema.Unknown),
+});
+export type FidePluginsCallNativeMcpToolInput = typeof FidePluginsCallNativeMcpToolInput.Type;
+
+export const FidePluginsRemoveNativeMcpInput = Schema.Struct(nativeMcpMutation);
+export type FidePluginsRemoveNativeMcpInput = typeof FidePluginsRemoveNativeMcpInput.Type;
+export const FidePluginsRemoveNativeMcpResult = Schema.Struct({
+  removedFrom: Schema.String,
+});
+export type FidePluginsRemoveNativeMcpResult = typeof FidePluginsRemoveNativeMcpResult.Type;
+
+export const FidePluginsMoveNativeMcpToFideInput = Schema.Struct({
+  ...nativeMcpMutation,
+  targetScope: Schema.Literals(["environment", "project"]),
+  serverName: Schema.optionalKey(TrimmedNonEmptyString),
+  removeFromProvider: Schema.Boolean,
+});
+export type FidePluginsMoveNativeMcpToFideInput = typeof FidePluginsMoveNativeMcpToFideInput.Type;
+export const FidePluginsMoveNativeMcpToFideResult = Schema.Struct({
+  savedName: Schema.String,
+  removedFrom: Schema.optionalKey(Schema.String),
+});
+export type FidePluginsMoveNativeMcpToFideResult = typeof FidePluginsMoveNativeMcpToFideResult.Type;
+
+export const FidePluginsSetToolOverrideInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  toolName: TrimmedNonEmptyString,
+  description: Schema.Union([Schema.String, Schema.Null]),
+});
+export type FidePluginsSetToolOverrideInput = typeof FidePluginsSetToolOverrideInput.Type;
+
+export const FidePluginsWriteSkillFileInput = Schema.Struct({
+  skillPath: TrimmedNonEmptyString,
+  relativePath: Schema.optionalKey(TrimmedNonEmptyString),
+  content: Schema.String,
+});
+export type FidePluginsWriteSkillFileInput = typeof FidePluginsWriteSkillFileInput.Type;
+
+export const FidePluginsWriteSkillFileResult = Schema.Struct({
+  path: Schema.String,
+  size: Schema.Number,
+});
+export type FidePluginsWriteSkillFileResult = typeof FidePluginsWriteSkillFileResult.Type;
+
+export const FidePluginsCreateSkillInput = Schema.Struct({
+  scope: Schema.Literals(["personal", "project"]),
+  cwd: Schema.optionalKey(TrimmedNonEmptyString),
+  name: TrimmedNonEmptyString,
+  description: Schema.String,
+  instructions: Schema.String,
+});
+export type FidePluginsCreateSkillInput = typeof FidePluginsCreateSkillInput.Type;
+
+export const FidePluginsCreateSkillResult = Schema.Struct({
+  path: Schema.String,
+  directory: Schema.String,
+});
+export type FidePluginsCreateSkillResult = typeof FidePluginsCreateSkillResult.Type;
+
+export const FidePluginsDeleteSkillInput = Schema.Struct({ skillPath: TrimmedNonEmptyString });
+export type FidePluginsDeleteSkillInput = typeof FidePluginsDeleteSkillInput.Type;
+
+export class FidePluginError extends Schema.TaggedError<FidePluginError>()("FidePluginError", {
+  message: Schema.String,
+}) {}
+
+export const FIDE_PLUGINS_WS_METHODS = {
+  fidePluginsListNativeMcp: "fide.plugins.listNativeMcp",
+  fidePluginsInspectNativeMcp: "fide.plugins.inspectNativeMcp",
+  fidePluginsCallNativeMcpTool: "fide.plugins.callNativeMcpTool",
+  fidePluginsRemoveNativeMcp: "fide.plugins.removeNativeMcp",
+  fidePluginsMoveNativeMcpToFide: "fide.plugins.moveNativeMcpToFide",
+  fidePluginsSetToolOverride: "fide.plugins.setToolOverride",
+  fidePluginsList: "fide.plugins.list",
+  fidePluginsOverlaps: "fide.plugins.overlaps",
+  fidePluginsPrepare: "fide.plugins.prepare",
+  fidePluginsDiscard: "fide.plugins.discard",
+  fidePluginsInstall: "fide.plugins.install",
+  fidePluginsUninstall: "fide.plugins.uninstall",
+  fidePluginsSetProjectEnabled: "fide.plugins.setProjectEnabled",
+  fidePluginsUpdateInputs: "fide.plugins.updateInputs",
+  fidePluginsRetry: "fide.plugins.retry",
+  fidePluginsOAuthStart: "fide.plugins.oauth.start",
+  fidePluginsOAuthComplete: "fide.plugins.oauth.complete",
+  fidePluginsOAuthWait: "fide.plugins.oauth.wait",
+  fidePluginsOAuthSignOut: "fide.plugins.oauth.signOut",
+  fidePluginsListFiles: "fide.plugins.listFiles",
+  fidePluginsSetToolEnabled: "fide.plugins.setToolEnabled",
+  fidePluginsCallTool: "fide.plugins.callTool",
+  fidePluginsWriteSkillFile: "fide.plugins.writeSkillFile",
+  fidePluginsCreateSkill: "fide.plugins.createSkill",
+  fidePluginsDeleteSkill: "fide.plugins.deleteSkill",
+  fidePluginsReadFile: "fide.plugins.readFile",
+  fidePluginsInspectMcpServer: "fide.plugins.inspectMcpServer",
+} as const;
+
+const rpcError = Schema.Union([FidePluginError, EnvironmentAuthorizationError]);
+
+export const FidePluginsRpcs = [
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsListNativeMcp, {
+    payload: FidePluginsListNativeMcpInput,
+    success: FidePluginsListNativeMcpResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsInspectNativeMcp, {
+    payload: FidePluginsInspectNativeMcpInput,
+    success: FidePluginsInspectMcpServerResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsCallNativeMcpTool, {
+    payload: FidePluginsCallNativeMcpToolInput,
+    success: FidePluginsCallToolResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsRemoveNativeMcp, {
+    payload: FidePluginsRemoveNativeMcpInput,
+    success: FidePluginsRemoveNativeMcpResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsMoveNativeMcpToFide, {
+    payload: FidePluginsMoveNativeMcpToFideInput,
+    success: FidePluginsMoveNativeMcpToFideResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsSetToolOverride, {
+    payload: FidePluginsSetToolOverrideInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsList, {
+    payload: Schema.Struct({}),
+    success: FidePluginsListResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsOverlaps, {
+    payload: FidePluginsOverlapsInput,
+    success: FidePluginsOverlapsResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsPrepare, {
+    payload: FidePluginsPrepareInput,
+    success: FidePluginsPrepareResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsDiscard, {
+    payload: FidePluginsDiscardInput,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsInstall, {
+    payload: FidePluginsInstallInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsUninstall, {
+    payload: FidePluginsUninstallInput,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsSetProjectEnabled, {
+    payload: FidePluginsSetProjectEnabledInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsUpdateInputs, {
+    payload: FidePluginsUpdateInputsInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsRetry, {
+    payload: FidePluginsRetryInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsOAuthStart, {
+    payload: FidePluginsOAuthStartInput,
+    success: FidePluginsOAuthStartResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsOAuthComplete, {
+    payload: FidePluginsOAuthCompleteInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsOAuthWait, {
+    payload: FidePluginsOAuthWaitInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsOAuthSignOut, {
+    payload: FidePluginsOAuthSignOutInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsListFiles, {
+    payload: FidePluginsListFilesInput,
+    success: FidePluginsListFilesResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsSetToolEnabled, {
+    payload: FidePluginsSetToolEnabledInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsCallTool, {
+    payload: FidePluginsCallToolInput,
+    success: FidePluginsCallToolResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsWriteSkillFile, {
+    payload: FidePluginsWriteSkillFileInput,
+    success: FidePluginsWriteSkillFileResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsCreateSkill, {
+    payload: FidePluginsCreateSkillInput,
+    success: FidePluginsCreateSkillResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsDeleteSkill, {
+    payload: FidePluginsDeleteSkillInput,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsReadFile, {
+    payload: FidePluginsReadFileInput,
+    success: FidePluginsReadFileResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsInspectMcpServer, {
+    payload: FidePluginsInspectMcpServerInput,
+    success: FidePluginsInspectMcpServerResult,
+    error: rpcError,
+  }),
+] as const;

@@ -1,11 +1,14 @@
 import { SourceControlSignInError, type SourceControlProviderKind } from "@t3tools/contracts";
 import {
   defineSourceControlDriver,
+  SourceControlGitCredentialError,
   withOwnServices,
   type SourceControlSignIn,
 } from "@t3tools/source-control-core/server/driver";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import { HttpClient } from "effect/http";
 
 import { definition } from "../shared/definition.ts";
@@ -55,6 +58,29 @@ const makeSignIn = Effect.gen(function* () {
     cancel: appSignIn.cancel,
     access: appAccess.reach,
   } satisfies SourceControlSignIn;
+});
+
+// The header GitHub's git transport takes in place of a username and password.
+export const makeGitAuthorizationHeader = Effect.gen(function* () {
+  const appAccess = yield* GitHubAppAccess.GitHubAppAccess;
+  return Effect.fn("GitHubDriver.gitAuthorizationHeader")(
+    function* (host: string, repository: string) {
+      const { token } = yield* appAccess.credentialFor(host, repository);
+      return Redacted.make(
+        `AUTHORIZATION: basic ${Base64.encode(`x-access-token:${Redacted.value(token)}`)}`,
+      );
+    },
+    Effect.mapError(
+      (error) =>
+        new SourceControlGitCredentialError({
+          detail: error.message,
+          reason:
+            error._tag === "GitHubCliMissingError" || error._tag === "GitHubNotSignedInError"
+              ? "missing"
+              : "failed",
+        }),
+    ),
+  );
 });
 
 const starredPath = (repository: string) => {
@@ -110,6 +136,7 @@ const makeInstance = Effect.gen(function* () {
         Effect.provideService(HttpClient.HttpClient, mediaHttpClient),
       ),
       signIn: makeSignIn,
+      gitAuthorizationHeader: makeGitAuthorizationHeader,
       isRepositoryStarred: makeIsRepositoryStarred,
       starRepository: makeStarRepository,
     }),

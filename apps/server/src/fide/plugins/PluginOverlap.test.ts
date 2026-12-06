@@ -1,0 +1,34 @@
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
+import { it } from "@effect/vitest";
+import { expect } from "vite-plus/test";
+
+import { httpEndpoint, stdioEndpoint } from "./PluginOverlap.ts";
+
+it("compares HTTP origins and paths without query, fragment, credentials, or trailing slash", () => {
+  const target = httpEndpoint("https://user:pass@EXAMPLE.com:443/a/../mcp/?key=secret#fragment");
+  expect(target).toBe(httpEndpoint("https://example.com/mcp"));
+  expect(target).not.toBe(httpEndpoint("https://example.com/other"));
+  expect(target).not.toBe(httpEndpoint("http://example.com/mcp"));
+  expect(httpEndpoint("file:///mcp")).toBeUndefined();
+  expect(httpEndpoint("invalid")).toBeUndefined();
+});
+
+it.effect(
+  "matches known stdio package invocations and plugin-relative executables conservatively",
+  () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      expect(stdioEndpoint("/usr/bin/npx", ["-y", "@scope/mcp@1.0.0", "--mode", "a"], path)).toBe(
+        stdioEndpoint("npx", ["@scope/mcp"], path),
+      );
+      expect(stdioEndpoint("npx", ["--package", "one", "two"], path)).toBeUndefined();
+      expect(stdioEndpoint("node", ["server.js"], path)).toBeUndefined();
+      expect(stdioEndpoint("./bin/mcp", [], path, "/plugins/one")).toBe(
+        stdioEndpoint("/plugins/one/bin/mcp", [], path),
+      );
+      expect(stdioEndpoint("./bin/mcp", [], path, "/plugins/one")).not.toBe(
+        stdioEndpoint("./bin/mcp", [], path, "/plugins/two"),
+      );
+    }).pipe(Effect.provide(Path.layer)),
+);

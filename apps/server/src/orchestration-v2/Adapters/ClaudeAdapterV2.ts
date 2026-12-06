@@ -39,6 +39,8 @@ import {
   type ClaudeLedgerUsage,
   type ClaudeModelLedger,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
+import { fideBuiltInToolNames } from "../../fide/McpToolNames.ts";
+import { recordClaudeLoadedPlugins } from "../../fide/plugins/ClaudeLoadedPlugins.ts";
 import { toMcpElicitationResponse } from "../../provider/CodexMcpElicitation.ts";
 import {
   type CanUseTool,
@@ -77,6 +79,8 @@ import type {
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
+import { FIDE_MCP_SERVER_NAME } from "@t3tools/shared/fide/agentNames";
+import { toFideAgentText } from "@t3tools/shared/fide/agentText";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
   claudeMcpToolName,
@@ -2658,12 +2662,12 @@ function splitClaudeSleepTimerSteps(tail: string): string[] | undefined {
 
 // Claude Code defers most MCP tools behind ToolSearch, and the system prompt tells it when
 // to reach for t3_background_wait.
-const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `
+const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = toFideAgentText(`
 
 ### Background work you wait on
 
 To wait for a background command or Monitor you started (tests, a build), call \`t3_background_wait\` with \`taskIds: ["<id>"]\` before ending your turn. Do not mark work you leave running, or PRs. Load deferred tools with ToolSearch first.
-`;
+`);
 
 // Claude 5.1+ returns text written before a tool call as a progress update, which the API
 // returns only as a summary.
@@ -2981,7 +2985,7 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapterV2.readLaunch
   },
 );
 
-export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
+export const CLAUDE_T3_MCP_TOOL_WILDCARD = `mcp__${FIDE_MCP_SERVER_NAME}__*`;
 
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
 export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
@@ -3004,10 +3008,10 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__html_render",
   "mcp__t3-code__send_to_user",
   "mcp__t3-code__t3_submit_output",
-];
+].map(toFideAgentText);
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
-const CLAUDE_T3_MCP_SERVER = "t3-code";
+const CLAUDE_T3_MCP_SERVER = FIDE_MCP_SERVER_NAME;
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -3029,9 +3033,11 @@ export function claudeMcpQueryOverrides(input: {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  // Fide: name each built-in tool instead of CLAUDE_T3_MCP_TOOL_WILDCARD, which would also
+  // pre-approve plugin tools served on the same server; those keep Claude's normal approval.
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
-    : [CLAUDE_T3_MCP_TOOL_WILDCARD];
+    : [...fideBuiltInToolNames()].map((name) => `mcp__${FIDE_MCP_SERVER_NAME}__${name}`);
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
@@ -9869,6 +9875,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (
               !toolCall.toolName.startsWith("mcp__") ||
               toolCall.toolName.startsWith("mcp__t3-code__") ||
+              toolCall.toolName.startsWith(`mcp__${FIDE_MCP_SERVER_NAME}__`) ||
               !claudeSupportsMcpApps(liveQuery.capabilities)
             ) {
               return undefined;
@@ -14928,6 +14935,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     }
                   }
                   if (message.type === "system" && message.subtype === "init") {
+                    // Fide: lets plugin notices say when Claude Code loads a same-named plugin.
+                    recordClaudeLoadedPlugins(
+                      turnInput.threadId,
+                      (message.plugins ?? []).map((plugin) => plugin.name),
+                    );
                     for (const server of message.mcp_servers ?? []) {
                       if (server.status === "connected") {
                         announcedMcpSignIns.delete(
