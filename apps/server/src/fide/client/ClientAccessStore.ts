@@ -27,7 +27,7 @@ const recordVersion = 1;
 const keyIdBytes = 8;
 const secretBytes = 32;
 const saltBytes = 16;
-const keyPattern = /^fcli_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
+const keyPattern = /^fide_proj_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
 
 export type ClientAccessRevocationEvent =
   | { readonly kind: "project-disabled"; readonly projectId: ProjectId }
@@ -68,7 +68,7 @@ const RecordFile = Schema.Struct({
 });
 const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
 
-const keyPrefix = (id: string) => `fcli_${id}_`;
+const keyPrefix = (id: string) => `fide_proj_${id}_`;
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 

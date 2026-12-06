@@ -153,6 +153,17 @@ export function FideConnectTargetFields({
             );
           })}
         </RadioGroup>
+        {accessMode === "workspace_members" ? (
+          <p
+            role="note"
+            className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+          >
+            Teammates can only run direct turns with a Console API key, Amazon Bedrock, or Google
+            Vertex configured directly inside this machine (never stored by Fide). As the machine
+            owner, you can still use your own OAuth login; teammates can use commercial providers,
+            suggest a message, or hand off the thread to their own environment.
+          </p>
+        ) : null}
       </div>
     </>
   );

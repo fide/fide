@@ -13,7 +13,7 @@ export const FIDE_CLIENT_DEFAULT_TURN_LIMIT_SECONDS = 600;
 export const FideClientKey = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
-  /** The key's non-secret start (`fcli_<id>_`), so a caller's key can be matched to its entry. */
+  /** The key's non-secret start (`fide_proj_<id>_`), so a caller's key can be matched to its entry. */
   prefix: TrimmedNonEmptyString,
   createdAt: IsoDateTime,
 });

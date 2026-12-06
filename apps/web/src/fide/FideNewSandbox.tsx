@@ -578,6 +578,15 @@ function FideNewSandboxForm({
             </div>
           </div>
 
+          <p
+            role="note"
+            className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+          >
+            Shared workspace sandboxes require a Console API key, Amazon Bedrock, or Google Vertex
+            configured directly inside the sandbox (never stored by Fide). Personal and per-seat
+            OAuth logins are only allowed on Only me environments.
+          </p>
+
           {error ? (
             <p role="alert" className="text-xs text-destructive">
               {error}

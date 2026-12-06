@@ -57,7 +57,7 @@ it.effect("authenticates only a created key, only on its own enabled project", (
       yield* store.configure({ ...settings, projectId: projectB });
       const { key, secret } = yield* store.createKey({ projectId: projectA, name: "Catalina" });
 
-      assert.strictEqual(key.prefix, `fcli_${key.id}_`);
+      assert.strictEqual(key.prefix, `fide_proj_${key.id}_`);
       assert.isTrue(secret.startsWith(key.prefix));
       assert.deepStrictEqual(yield* store.authenticate(projectA, secret), Option.some(key));
       assert.isTrue(yield* store.isKeyActive(projectA, key.id));
