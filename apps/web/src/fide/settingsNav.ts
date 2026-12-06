@@ -53,6 +53,8 @@ export const FIDE_SETTINGS_CATEGORY_SCOPES: Readonly<
   "/settings/account": null,
 };
 
+export const FIDE_MCP_SERVERS_SEARCH_ID = "tools-mcp-servers";
+
 export const FIDE_SETTINGS_SEARCH_ITEMS = [
   {
     id: "tools-skills",

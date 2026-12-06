@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 
+import { FIDE_MCP_SERVERS_SEARCH_ID } from "../settingsNav";
 import { ToolsSettings } from "./ToolsSettings";
 
 const route = getRouteApi("/_chat/settings/tools");
@@ -15,7 +16,11 @@ export function FideToolsRoute() {
     plugin !== undefined
       ? "plugins"
       : (tab ??
-        (hash === "tools-mcp-servers" ? "mcp" : hash === "tools-skills" ? "skills" : undefined));
+        (hash === FIDE_MCP_SERVERS_SEARCH_ID
+          ? "mcp"
+          : hash === "tools-skills"
+            ? "skills"
+            : undefined));
   return (
     <ToolsSettings
       {...(resolvedTab === undefined ? {} : { tab: resolvedTab })}

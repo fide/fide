@@ -82,6 +82,7 @@ import {
   SettingsSection,
 } from "~/components/settings/settingsLayout";
 import { useSearchableSetting } from "~/components/settings/settingsSearch";
+import { FIDE_MCP_SERVERS_SEARCH_ID } from "../settingsNav";
 import {
   collectEnabledSkillProviders,
   collectSkillProviders,
@@ -846,7 +847,7 @@ function McpServersPanel({ tabs }: { tabs: ReactNode }) {
       </div>
       {targets.length === 0 ? (
         <SettingsSection
-          {...searchableSetting("mcp-servers")}
+          {...searchableSetting(FIDE_MCP_SERVERS_SEARCH_ID)}
           title="MCP servers"
           hideTitle
         >
@@ -1049,7 +1050,7 @@ function McpTargetSection({
 
   const ownSection = (
     <SettingsSection
-      {...(index === 0 ? searchableSetting("mcp-servers") : {})}
+      {...(index === 0 ? searchableSetting(FIDE_MCP_SERVERS_SEARCH_ID) : {})}
       title={
         grouped && !isProjectScope
           ? target.label

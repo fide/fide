@@ -14,6 +14,7 @@ import { mFallback, msg, useMessages, type Msg } from "gt-react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import {
+  FIDE_MCP_SERVERS_SEARCH_ID,
   FIDE_SETTINGS_CATEGORY_SCOPES,
   FIDE_SETTINGS_SEARCH_ITEMS,
   FIDE_SETTINGS_SECTION_LABELS,
@@ -1204,15 +1205,16 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/scheduled-tasks",
   },
   {
-    id: "mcp-servers",
+    id: FIDE_MCP_SERVERS_SEARCH_ID,
     title: msg("MCP servers"),
     to: "/settings/tools",
-    scope: "environment",
+    scope: "project-defaults",
     mcpGatewayOnly: true,
     // One entry: Found in your agents is hidden from connections that can't add servers.
     searchTerms: [
+      msg("model context protocol mcp add server command url stdio http headers env tools agents"),
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
-      msg("import mcp servers claude codex grok cursor kiro antigravity config"),
+      msg("import mcp servers claude codex grok cursor kiro antigravity opencode pi config"),
     ],
   },
   {

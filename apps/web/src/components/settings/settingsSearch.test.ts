@@ -3,6 +3,8 @@ import { mFallback, type Msg } from "gt-react";
 
 import {
   filterAvailableSettingsSearchItems,
+  getSettingsSearchTargetScope,
+  isSettingsSearchScopeAvailable,
   searchSettings,
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
@@ -97,6 +99,20 @@ describe("searchSettings", () => {
       ).map((item) => item.to);
       expect(navPaths.includes("/settings/tools")).toBe(enabled);
       expect(searchPaths.includes("/settings/tools")).toBe(enabled);
+    }
+  });
+
+  it("finds the Fide MCP servers tab by keyword across Tools scopes", () => {
+    const targetId = "tools-mcp-servers";
+    for (const query of ["stdio", "opencode"]) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({ id: targetId, to: "/settings/tools" }),
+      );
+    }
+    const target = getSettingsSearchTargetScope(targetId);
+    expect(target).toMatchObject({ scope: "project-defaults" });
+    for (const scope of ["environment", "all", "project", "checkout"] as const) {
+      expect(isSettingsSearchScopeAvailable(target!.scope, scope)).toBe(true);
     }
   });
 
