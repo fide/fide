@@ -1540,9 +1540,9 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
       }).pipe(
         Effect.map((body) => body.result?.structuredContent?.tools?.map((tool) => tool.name)),
       );
-      const report = (token: string) =>
+      const report = (token: string, name = "t3_feedback") =>
         rpc(token, "tools/call", {
-          name: "t3_feedback",
+          name,
           arguments: { kind: "bug", subject: "", expected: "a", actual: "b", workaround: "" },
         });
 
@@ -1556,9 +1556,15 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
       }
 
       yield* settings.updateSettings({ agentFeedback: { mode: "on-request" } });
-      expect(yield* found).toEqual(expect.arrayContaining(["t3_feedback"]));
+      expect(yield* found).toEqual(["fide_feedback"]);
       for (const token of ["agentToken", "cliToken"]) {
-        expect(yield* listed(token)).toEqual(["t3_feedback"]);
+        // The upstream name still answers, but only the Fide name is listed.
+        expect(yield* listed(token)).toEqual(["fide_feedback"]);
+        for (const name of ["t3_feedback", "fide_feedback"]) {
+          expect(JSON.stringify((yield* report(token, name)).error ?? null)).not.toContain(
+            "not found",
+          );
+        }
       }
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

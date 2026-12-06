@@ -10,6 +10,8 @@ import type {
   ToolCall,
 } from "@cursor/sdk";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { FIDE_MCP_SERVER_NAME } from "@t3tools/shared/fide/agentNames";
+import { toFideAgentText } from "@t3tools/shared/fide/agentText";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -216,7 +218,8 @@ export function cursorRuntimeAgentPolicy(
   };
 }
 
-const T3_MCP_SERVER = "t3-code";
+// Fide registers its MCP server under its own name; Cursor team policy blocks by that name.
+const T3_MCP_SERVER = FIDE_MCP_SERVER_NAME;
 
 export function cursorMcpServers(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
@@ -1050,8 +1053,9 @@ interface ActiveCursorTurn {
 
 type CursorTurnUsage = NonNullable<Extract<InteractionUpdate, { type: "turn-ended" }>["usage"]>;
 
-const CURSOR_BACKGROUND_WAIT_INSTRUCTIONS =
-  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId or pid>"]` (as strings) before you end your turn. It returns at once, and T3 wakes you when the shell exits. Do not mark work you leave running, or PRs.';
+const CURSOR_BACKGROUND_WAIT_INSTRUCTIONS = toFideAgentText(
+  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId or pid>"]` (as strings) before you end your turn. It returns at once, and T3 wakes you when the shell exits. Do not mark work you leave running, or PRs.',
+);
 
 const BACKGROUND_SHELL_DETAIL_COMMAND_MAX_LENGTH = 200;
 

@@ -38,6 +38,7 @@ import {
   parseGoalCommand,
   type TurnTokenUsage,
 } from "@t3tools/contracts";
+import { FIDE_MCP_SERVER_NAME } from "@t3tools/shared/fide/agentNames";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import { parseGrepOutput } from "@t3tools/shared/grepOutput";
@@ -1301,7 +1302,7 @@ export function acpMcpContext(
   return {
     servers: [
       {
-        name: "t3-code",
+        name: FIDE_MCP_SERVER_NAME,
         command: self.command,
         args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
         env: [
@@ -1315,13 +1316,16 @@ export function acpMcpContext(
       },
       ...bridgedUserServers,
     ],
-    acpServers: [{ type: "acp", name: "t3-code", serverId: "t3-code" }, ...bridgedUserServers],
+    acpServers: [
+      { type: "acp", name: FIDE_MCP_SERVER_NAME, serverId: FIDE_MCP_SERVER_NAME },
+      ...bridgedUserServers,
+    ],
     httpServers:
       mcpOverHttp === true
         ? [
             {
               type: "http",
-              name: "t3-code",
+              name: FIDE_MCP_SERVER_NAME,
               url: session.endpoint,
               headers: [
                 { name: "Authorization", value: session.authorizationHeader },

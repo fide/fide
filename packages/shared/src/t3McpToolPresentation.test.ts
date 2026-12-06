@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { toFideToolName } from "./fide/agentNames.ts";
 import {
   T3_MCP_TOOL_NAMES,
   resolveT3McpSummaryAction,
@@ -30,6 +31,23 @@ describe("resolveT3McpToolPresentation", () => {
       }
       expect(resolveT3McpToolPresentation(`mcp__another-server__${tool}`), tool).toBeNull();
     }
+  });
+
+  it("recognizes Fide's names for the server and its tools", () => {
+    for (const tool of T3_MCP_TOOL_NAMES) {
+      const presentation = resolveT3McpToolPresentation(tool);
+      const fideTool = toFideToolName(tool);
+      for (const name of [
+        `mcp__fide__${fideTool}`,
+        `mcp__fide-direct__${fideTool}`,
+        `fide.${fideTool}`,
+        `fide-thread_abc_${fideTool}`,
+        fideTool,
+      ]) {
+        expect(resolveT3McpToolPresentation(name), name).toEqual(presentation);
+      }
+    }
+    expect(resolveT3McpToolPresentation("mcp__other__fide_thread_read")).toBeNull();
   });
 });
 

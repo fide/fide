@@ -6,6 +6,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as AcpSchema from "effect-acp/compat";
 
+import { FIDE_MCP_SERVER_NAME } from "@t3tools/shared/fide/agentNames";
 import { responsePayloads } from "@t3tools/shared/mcpResponsePayloads";
 import {
   MCP_TOOL_EXPOSURE_HEADER,
@@ -236,7 +237,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
 
   return {
     connect: Effect.fn("mcpOverAcpBridge.connect")(function* (request) {
-      if (request.serverId !== "t3-code") {
+      if (request.serverId !== FIDE_MCP_SERVER_NAME) {
         return yield* new AcpMcpOverAcpError({
           message: `Unknown ACP MCP server "${request.serverId}".`,
         });

@@ -1,3 +1,4 @@
+import { toFideAgentText } from "@t3tools/shared/fide/agentText";
 import * as Effect from "effect/Effect";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -15,7 +16,7 @@ export const layer = McpToolAccess.toLayer(ToolSearchToolkit, {
       );
       const exposure = yield* McpToolExposure.McpToolExposure;
       return {
-        tools: yield* exposure.search(scope.thread.providerSessionId, query, {
+        tools: yield* exposure.search(scope.thread.providerSessionId, toFideAgentText(query), {
           mode: scope.toolExposure,
         }),
       };

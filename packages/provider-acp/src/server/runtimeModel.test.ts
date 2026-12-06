@@ -1051,6 +1051,36 @@ describe("extractMcpToolCallIdentity", () => {
     }
   });
 
+  it("recovers T3 identity from Fide's server and tool names", () => {
+    const identityFor = (title: string) =>
+      extractMcpToolCallIdentity(
+        toolCallFromUpdate({
+          sessionUpdate: "tool_call",
+          toolCallId: "fide-1",
+          kind: "other",
+          title,
+          status: "pending",
+        }),
+      );
+    for (const title of [
+      "mcp__fide__fide_thread_read",
+      "fide__fide_thread_read",
+      "fide/fide_thread_read",
+      "Run mcp_fide_fide_thread_read",
+      "fide_thread_read",
+      'fide_thread_read: {"threadId":"t"}',
+      "fide_thread_read_fide",
+      "mcp__editor_fide_f6129534__fide_thread_read",
+    ]) {
+      expect(identityFor(title), title).toEqual({ server: "t3-code", tool: "t3_thread_read" });
+    }
+    expect(identityFor("mcp__fide__delegate_task")).toEqual({
+      server: "t3-code",
+      tool: "delegate_task",
+    });
+    expect(identityFor("fide_not_a_tool")).toBeUndefined();
+  });
+
   it("unwraps T3 tool_call proxy invocations to the target tool and arguments", () => {
     const htmlArgs = { title: "Chart", html: "<p>hi</p>", height: 320 };
     expect(
