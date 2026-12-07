@@ -74,6 +74,7 @@ import {
   DESKTOP_RENDERER_ORIGINS,
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
+import { A2A_API_PATH_PREFIX } from "./fide/a2a/A2AServer.ts";
 import { CLIENT_API_PATH_PREFIX } from "./fide/client/ClientApiServer.ts";
 import { requestUrl } from "./requestUrl.ts";
 
@@ -365,11 +366,12 @@ export const layerBrowserApiCors = Layer.unwrap(
         const withDevCors = devCors ? devCors(httpEffect) : undefined;
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
           const path = request.url.split("?", 1)[0] ?? "";
-          // The Client API answers CORS per project from its allowed origins.
+          // The Client API answers CORS per project from its allowed origins; A2A refuses browsers.
           if (
             path === MCP_HTTP_PATH ||
             path.startsWith(`${MCP_HTTP_PATH}/up/`) ||
-            path.startsWith(CLIENT_API_PATH_PREFIX)
+            path.startsWith(CLIENT_API_PATH_PREFIX) ||
+            path.startsWith(A2A_API_PATH_PREFIX)
           ) {
             return httpEffect;
           }

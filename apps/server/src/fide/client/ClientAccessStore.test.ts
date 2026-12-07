@@ -125,6 +125,69 @@ it.effect(
     ),
 );
 
+const a2a = {
+  title: "Taylor",
+  description: "Plans trips from a client brief.",
+  requireAuthForCard: false,
+} as const;
+
+it.effect("loads a record written before A2A settings existed with A2A off", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { store, recordFile } = yield* setup;
+      yield* fs.makeDirectory(path.dirname(recordFile), { recursive: true });
+      yield* fs.writeFileString(
+        recordFile,
+        JSON.stringify({ version: 1, projects: [{ ...settings, projectId: projectA, keys: [] }] }),
+      );
+      const [entry] = yield* store.list();
+      assert.strictEqual(entry?.enabled, true);
+      assert.isFalse(entry !== undefined && "a2a" in entry);
+    }),
+  ),
+);
+
+it.effect("keeps A2A settings across a fresh service instance", () =>
+  run(
+    Effect.gen(function* () {
+      const { base, store } = yield* setup;
+      yield* store.configure({ ...settings, a2a, projectId: projectA });
+      const reopened = yield* makeStore(base);
+      const entry = yield* reopened.store.get(projectA);
+      assert.deepStrictEqual(
+        Option.map(entry, (value) => value.a2a),
+        Option.some(a2a),
+      );
+    }),
+  ),
+);
+
+it.effect("emits a2a-disabled when A2A is removed, and project-disabled when the project is", () =>
+  run(
+    Effect.gen(function* () {
+      const { store } = yield* setup;
+      const events: ClientAccessRevocationEvent[] = [];
+      const unsubscribe = store.onAccessRevoked((event) => events.push(event));
+
+      yield* store.configure({ ...settings, a2a, projectId: projectA });
+      yield* store.configure({ ...settings, projectId: projectA });
+      // Already off: removing it again emits nothing.
+      yield* store.configure({ ...settings, projectId: projectA });
+      yield* store.configure({ ...settings, a2a, projectId: projectA });
+      // Disabling the project ends every stream, so it is reported once, as project-disabled.
+      yield* store.configure({ ...settings, enabled: false, projectId: projectA });
+      unsubscribe();
+
+      assert.deepStrictEqual(events, [
+        { kind: "a2a-disabled", projectId: projectA },
+        { kind: "project-disabled", projectId: projectA },
+      ]);
+    }),
+  ),
+);
+
 it.effect("revokes a key, and fails loudly for unknown keys, projects, and duplicate names", () =>
   run(
     Effect.gen(function* () {

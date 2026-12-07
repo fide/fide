@@ -38,6 +38,7 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as FideControlServer from "./fide/FideControlServer.ts";
 import { SandboxActivity } from "./fide/SandboxActivity.ts";
+import * as A2AServer from "./fide/a2a/A2AServer.ts";
 import * as ClientApiServer from "./fide/client/ClientApiServer.ts";
 import { ClientAccessStore } from "./fide/client/ClientAccessStore.ts";
 import { ClientTokenService } from "./fide/client/ClientTokenService.ts";
@@ -973,6 +974,11 @@ const layerMakeRoutes = Layer.mergeAll(
     ClientApiServer.routeLayer.pipe(
       Layer.provide(HeadlessTurnRunner.layer),
       Layer.provide(ClientTokenService.layer),
+      Layer.provide(ClientAccessStore.layer),
+      Layer.provide(SandboxActivity.layer),
+    ),
+    A2AServer.routeLayer.pipe(
+      Layer.provide(HeadlessTurnRunner.layer),
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(SandboxActivity.layer),
     ),

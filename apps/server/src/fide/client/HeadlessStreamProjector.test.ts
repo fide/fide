@@ -200,6 +200,7 @@ it("orders history by run ordinal and returns the client's text without the meta
   assert.deepStrictEqual(turns, [
     {
       runId: otherRunId,
+      userMessageId: firstMessage,
       status: "completed",
       requestedAt: "2026-12-03T20:00:05.000Z",
       completedAt: "2026-12-03T20:00:09.000Z",
@@ -208,6 +209,7 @@ it("orders history by run ordinal and returns the client's text without the meta
     },
     {
       runId,
+      userMessageId: secondMessage,
       status: "running",
       requestedAt: "2026-12-03T20:00:00.000Z",
       completedAt: null,

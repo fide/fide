@@ -73,6 +73,7 @@ const makeTestHarness = (runnerOverrides?: Partial<HeadlessTurnRunner["Service"]
         Effect.succeed<ReadonlyArray<HeadlessHistoryTurn>>([
           {
             runId,
+            userMessageId: "msg-1",
             status: "completed",
             requestedAt: "2026-12-03T20:00:00.000Z",
             completedAt: "2026-12-03T20:00:02.000Z",

@@ -43,6 +43,7 @@ export type HeadlessTurnErrorCode =
   | "THREAD_NOT_FOUND"
   | "THREAD_BUSY"
   | "NO_ACTIVE_RUN"
+  | "RUN_NOT_FOUND"
   | "TURN_FAILED";
 
 export class HeadlessTurnError extends Schema.TaggedError<HeadlessTurnError>()(
@@ -55,11 +56,14 @@ export class HeadlessTurnError extends Schema.TaggedError<HeadlessTurnError>()(
       "THREAD_NOT_FOUND",
       "THREAD_BUSY",
       "NO_ACTIVE_RUN",
+      "RUN_NOT_FOUND",
       "TURN_FAILED",
     ]),
     message: Schema.String,
   },
 ) {}
+
+const isRunNotFound = Schema.is(ThreadManagement.ThreadManagementRunNotFoundError);
 
 /** A queued run also holds the thread: a client turn would only queue behind it. */
 const isBusyRun = (run: OrchestrationV2Run): boolean =>
@@ -79,6 +83,11 @@ export class HeadlessTurnRunner extends Context.Service<
       readonly projectId: ProjectId;
       readonly threadId?: ThreadId | undefined;
       readonly title?: string | undefined;
+      /**
+       * Makes a new-thread launch idempotent: a retry with the same key lands in the thread the
+       * first attempt created. Ignored when `threadId` is given.
+       */
+      readonly idempotencyKey?: string | undefined;
     }) => Effect.Effect<ThreadId, HeadlessTurnError>;
     readonly dispatchTurn: (input: {
       readonly projectId: ProjectId;
@@ -94,16 +103,24 @@ export class HeadlessTurnRunner extends Context.Service<
       readonly afterSequence: number;
       readonly turnLimitSeconds: number;
     }) => Stream.Stream<HeadlessStreamEvent>;
+    /** With `runId`, attaches only to that run and fails `NO_ACTIVE_RUN` once it has ended. */
     readonly subscribeActiveRun: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
+      readonly runId?: RunId | undefined;
     }) => Effect.Effect<
-      { readonly runId: RunId; readonly stream: Stream.Stream<HeadlessStreamEvent> },
+      {
+        readonly runId: RunId;
+        readonly status: OrchestrationV2Run["status"];
+        readonly stream: Stream.Stream<HeadlessStreamEvent>;
+      },
       HeadlessTurnError
     >;
+    /** With `runId`, interrupts only that run and never a later one in the same thread. */
     readonly cancelRun: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
+      readonly runId?: RunId | undefined;
     }) => Effect.Effect<
       { readonly runId: RunId | null; readonly status: string },
       HeadlessTurnError
@@ -111,6 +128,8 @@ export class HeadlessTurnRunner extends Context.Service<
     readonly getHistory: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
+      /** Loads tool outputs the projection omitted for size; defaults to `true`. */
+      readonly includeOmittedToolOutputs?: boolean | undefined;
     }) => Effect.Effect<ReadonlyArray<HeadlessHistoryTurn>, HeadlessTurnError>;
   }
 >()("t3/fide/client/HeadlessTurnRunner") {
@@ -218,12 +237,13 @@ export class HeadlessTurnRunner extends Context.Service<
           );
       });
 
-      const interruptSafely = (projectId: ProjectId, threadId: ThreadId) =>
+      const interruptSafely = (projectId: ProjectId, threadId: ThreadId, runId: RunId) =>
         randomUuidV4.pipe(
           Effect.flatMap((id) =>
             threadManagement.interruptThread({
               projectId,
               threadId,
+              runId,
               commandId: CommandId.make(id),
             }),
           ),
@@ -266,7 +286,7 @@ export class HeadlessTurnRunner extends Context.Service<
                   const result = projector.push(item.event as HeadlessOrchestrationEvent);
                   if (result.waitingDetected && !waitingTriggered) {
                     waitingTriggered = true;
-                    yield* interruptSafely(input.projectId, input.threadId);
+                    yield* interruptSafely(input.projectId, input.threadId, input.runId);
                     return {
                       events: [
                         ...result.events,
@@ -302,7 +322,7 @@ export class HeadlessTurnRunner extends Context.Service<
                   timedOut = true;
                 }),
               ),
-              Effect.andThen(interruptSafely(input.projectId, input.threadId)),
+              Effect.andThen(interruptSafely(input.projectId, input.threadId, input.runId)),
             );
             const runFailed = (code: string, message: string): HeadlessStreamEvent => ({
               type: "run.failed",
@@ -359,7 +379,11 @@ export class HeadlessTurnRunner extends Context.Service<
           }
           const launched = yield* threadLaunch
             .launch({
-              commandId: CommandId.make(yield* randomUuidV4),
+              commandId: CommandId.make(
+                input.idempotencyKey === undefined
+                  ? yield* randomUuidV4
+                  : `fcli-launch:${input.projectId}:${input.idempotencyKey}`,
+              ),
               projectId: input.projectId,
               title: input.title?.trim() || "Client conversation",
               generateTitle: input.title === undefined,
@@ -466,7 +490,7 @@ export class HeadlessTurnRunner extends Context.Service<
               if (Option.isNone(latest)) return;
               const target = latest.value.runs.find((r) => r.id === sent.run.id);
               if (target !== undefined && isBusyRun(target)) {
-                yield* interruptSafely(input.projectId, input.threadId);
+                yield* interruptSafely(input.projectId, input.threadId, sent.run.id);
               }
             }),
           );
@@ -484,15 +508,29 @@ export class HeadlessTurnRunner extends Context.Service<
         subscribeActiveRun: Effect.fn("HeadlessTurnRunner.subscribeActiveRun")(function* (input) {
           const { entry } = yield* resolveEnabledProject(input.projectId);
           const records = yield* loadProjectThread(input.projectId, input.threadId);
-          const active = records.runs.findLast(isBusyRun);
-          if (active === undefined) {
+          const target =
+            input.runId === undefined
+              ? records.runs.findLast(isBusyRun)
+              : records.runs.find((run) => run.id === input.runId);
+          if (input.runId !== undefined && target === undefined) {
             return yield* new HeadlessTurnError({
-              code: "NO_ACTIVE_RUN",
-              message: "No active run in this thread.",
+              code: "RUN_NOT_FOUND",
+              message: `Run ${input.runId} was not found in this thread.`,
             });
           }
+          if (target === undefined || !isBusyRun(target)) {
+            return yield* new HeadlessTurnError({
+              code: "NO_ACTIVE_RUN",
+              message:
+                input.runId === undefined
+                  ? "No active run in this thread."
+                  : `Run ${input.runId} has already ended.`,
+            });
+          }
+          const active = target;
           return {
             runId: active.id,
+            status: active.status,
             stream: streamRunImpl({
               projectId: input.projectId,
               threadId: input.threadId,
@@ -511,14 +549,19 @@ export class HeadlessTurnRunner extends Context.Service<
               projectId: input.projectId,
               threadId: input.threadId,
               commandId: CommandId.make(yield* randomUuidV4),
+              ...(input.runId === undefined ? {} : { runId: input.runId }),
             })
             .pipe(
-              Effect.mapError(
-                () =>
-                  new HeadlessTurnError({
-                    code: "TURN_FAILED",
-                    message: "Could not interrupt the active run.",
-                  }),
+              Effect.mapError((error) =>
+                isRunNotFound(error)
+                  ? new HeadlessTurnError({
+                      code: "RUN_NOT_FOUND",
+                      message: `Run ${input.runId ?? ""} was not found in this thread.`,
+                    })
+                  : new HeadlessTurnError({
+                      code: "TURN_FAILED",
+                      message: "Could not interrupt the active run.",
+                    }),
               ),
             );
           if (result.type === "no_active_run") {
@@ -532,6 +575,7 @@ export class HeadlessTurnRunner extends Context.Service<
             .waitForThread({
               projectId: input.projectId,
               threadId: input.threadId,
+              runId: result.run.id,
               timeoutMs: 3000,
             })
             .pipe(Effect.option);
@@ -546,9 +590,11 @@ export class HeadlessTurnRunner extends Context.Service<
           yield* resolveEnabledProject(input.projectId);
           const records = yield* loadProjectThread(input.projectId, input.threadId);
           // Hydrate omitted tool outputs so reloaded history matches streamed tool cards.
+          const hydrate = input.includeOmittedToolOutputs ?? true;
           const hydratedItems: OrchestrationV2TurnItem[] = [];
           for (const item of records.turnItems) {
             if (
+              hydrate &&
               (item.type === "dynamic_tool" || item.type === "command_execution") &&
               item.outputOmitted === true
             ) {

@@ -54,7 +54,8 @@ export type HeadlessStreamEvent =
 
 export interface HeadlessHistoryTurn {
   readonly runId: string;
-  readonly status: string;
+  readonly userMessageId: string;
+  readonly status: OrchestrationV2Run["status"];
   readonly requestedAt: string;
   readonly completedAt: string | null;
   readonly userText: string;
@@ -321,6 +322,7 @@ export const buildHistoryTurns = (input: {
       }
       return {
         runId: run.id,
+        userMessageId: run.userMessageId,
         status: run.status,
         requestedAt: DateTime.formatIso(run.requestedAt),
         completedAt: run.completedAt === null ? null : DateTime.formatIso(run.completedAt),

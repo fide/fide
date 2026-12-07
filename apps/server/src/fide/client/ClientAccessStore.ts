@@ -31,6 +31,8 @@ const keyPattern = /^fide_proj_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
 
 export type ClientAccessRevocationEvent =
   | { readonly kind: "project-disabled"; readonly projectId: ProjectId }
+  /** A2A was switched off while the project's Client API stays on; only A2A streams end. */
+  | { readonly kind: "a2a-disabled"; readonly projectId: ProjectId }
   | { readonly kind: "key-revoked"; readonly projectId: ProjectId; readonly keyId: string };
 
 export class ClientAccessStoreError extends Schema.TaggedError<ClientAccessStoreError>()(
@@ -228,20 +230,28 @@ export class ClientAccessStore extends Context.Service<
         }),
 
         configure: Effect.fn("ClientAccessStore.configure")(function* ({ projectId, ...settings }) {
-          const { entry, disabledNow } = yield* locked(
+          const { entry, disabledNow, a2aDisabledNow } = yield* locked(
             Effect.gen(function* () {
               const projects = yield* load;
               const existing = projects.find((project) => project.projectId === projectId);
               const next: StoredProject = { ...settings, projectId, keys: existing?.keys ?? [] };
               yield* save(existing === undefined ? [...projects, next] : replace(projects, next));
+              const disabledNow = existing?.enabled === true && !next.enabled;
               return {
                 entry: toEntry(next),
-                disabledNow: existing?.enabled === true && !next.enabled,
+                disabledNow,
+                a2aDisabledNow:
+                  !disabledNow &&
+                  existing?.enabled === true &&
+                  existing.a2a !== undefined &&
+                  next.a2a === undefined,
               };
             }),
           );
           if (disabledNow) {
             notifyRevoked({ kind: "project-disabled", projectId });
+          } else if (a2aDisabledNow) {
+            notifyRevoked({ kind: "a2a-disabled", projectId });
           }
           return entry;
         }),

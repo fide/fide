@@ -19,6 +19,17 @@ export const FideClientKey = Schema.Struct({
 });
 export type FideClientKey = typeof FideClientKey.Type;
 
+/** A project's A2A v1.0 endpoint; it reuses the project's runtime mode, model, turn limit, and keys. */
+export const FideClientA2ASettings = Schema.Struct({
+  /** The Agent Card `name`. */
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  /** The Agent Card `description`. */
+  description: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
+  /** When true, the Agent Card needs a project key like JSON-RPC calls do. */
+  requireAuthForCard: Schema.Boolean,
+});
+export type FideClientA2ASettings = typeof FideClientA2ASettings.Type;
+
 /** What the operator sets for a project's Client API; `fide.client.configure` replaces it whole. */
 export const FideClientProjectSettings = Schema.Struct({
   enabled: Schema.Boolean,
@@ -36,6 +47,8 @@ export const FideClientProjectSettings = Schema.Struct({
   ),
   /** Browser origins allowed to call this project's client endpoints over CORS. */
   allowedOrigins: Schema.Array(TrimmedNonEmptyString),
+  /** A2A is served exactly while this is present and the project is enabled; absent means off. */
+  a2a: Schema.optionalKey(FideClientA2ASettings),
 });
 export type FideClientProjectSettings = typeof FideClientProjectSettings.Type;
 

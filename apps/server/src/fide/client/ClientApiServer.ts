@@ -160,7 +160,9 @@ const tokenErrorResponse = (error: ClientTokenError, corsHeaders: Record<string,
 
 const turnErrorResponse = (error: HeadlessTurnError, corsHeaders: Record<string, string>) => {
   const status =
-    error.code === "PROJECT_NOT_ENABLED" || error.code === "THREAD_NOT_FOUND"
+    error.code === "PROJECT_NOT_ENABLED" ||
+    error.code === "THREAD_NOT_FOUND" ||
+    error.code === "RUN_NOT_FOUND"
       ? 404
       : error.code === "THREAD_BUSY" || error.code === "NO_ACTIVE_RUN"
         ? 409
@@ -183,7 +185,10 @@ const makeRevocableSseResponse = Effect.fn("ClientApiServer.makeRevocableSseResp
     const revoked = yield* Deferred.make<void>();
     const unsubscribe = input.store.onAccessRevoked((event) => {
       if (event.projectId !== input.projectId) return;
-      if (event.kind === "project-disabled" || event.keyId === input.keyId) {
+      if (
+        event.kind === "project-disabled" ||
+        (event.kind === "key-revoked" && event.keyId === input.keyId)
+      ) {
         Deferred.doneUnsafe(revoked, Effect.void);
       }
     });
