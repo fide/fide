@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
+import * as ProjectBoundaryGuard from "../../../fide/mcp/ProjectBoundaryGuard.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -82,7 +83,12 @@ const make = Effect.gen(function* () {
       Effect.map(Option.fromNullishOr),
       Effect.mapError((cause) => new IssueLinkFailedError({ cause })),
     );
-    if (Option.isNone(thread) || thread.value.deletedAt !== null) {
+    const boundary = yield* ProjectBoundaryGuard.currentBoundary;
+    if (
+      Option.isNone(thread) ||
+      thread.value.deletedAt !== null ||
+      (boundary.projectScope !== null && thread.value.projectId !== boundary.projectScope)
+    ) {
       return yield* new IssueThreadNotFoundError({ threadId });
     }
     return thread.value;
@@ -97,6 +103,10 @@ const make = Effect.gen(function* () {
     yield* McpInvocationContext.requireMcpCapability("issues");
     const projectId = requested ?? (yield* callerThread())?.projectId;
     if (projectId === undefined) return yield* new IssueProjectRequiredError();
+    const boundary = yield* ProjectBoundaryGuard.currentBoundary;
+    if (boundary.projectScope !== null && projectId !== boundary.projectScope) {
+      return yield* new IssueProjectNotFoundError({ projectId });
+    }
     return yield* issues.projectScope(projectId, select).pipe(
       Effect.catchTags({
         IssueUnavailableError: () => Effect.fail(new IssueProjectNotFoundError({ projectId })),

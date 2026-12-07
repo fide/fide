@@ -150,6 +150,7 @@ import {
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as ProjectBoundaryGuard from "../fide/mcp/ProjectBoundaryGuard.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
 // Return recoverable handles before common MCP client timeouts expire.
@@ -1579,12 +1580,15 @@ const make = Effect.gen(function* () {
     parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
     projectId: ProjectId | undefined,
     missingMessage = "Pass projectId: this MCP client is not running inside a T3 thread.",
-  ) =>
-    projectId !== undefined
-      ? Effect.succeed(projectId)
-      : parent !== undefined
-        ? Effect.succeed(parent.thread.projectId)
-        : Effect.fail(failure("target_required", missingMessage));
+  ): Effect.Effect<ProjectId, OrchestratorMcpFailure> => {
+    const resolved: Effect.Effect<ProjectId, OrchestratorMcpFailure> =
+      projectId !== undefined
+        ? Effect.succeed(projectId)
+        : parent !== undefined
+          ? Effect.succeed(parent.thread.projectId)
+          : Effect.fail(failure("target_required", missingMessage));
+    return resolved.pipe(Effect.tap(ProjectBoundaryGuard.requireProjectInScope));
+  };
 
   const loadTargetThread = Effect.fn("OrchestratorMcpService.loadTargetThread")(function* (
     scope: McpInvocationScope,
@@ -1593,12 +1597,13 @@ const make = Effect.gen(function* () {
     const shell = yield* threadManagement
       .getThreadShell(threadId)
       .pipe(Effect.mapError(threadManagementFailure));
-    if (shell === null || shell.deletedAt !== null) {
-      return yield* threadNotFound(
-        threadManagement,
-        scope,
-        threadId,
-        `Thread ${threadId} was not found.`,
+    if (
+      shell === null ||
+      shell.deletedAt !== null ||
+      (yield* ProjectBoundaryGuard.isOutsideScope(shell.projectId))
+    ) {
+      return yield* ProjectBoundaryGuard.threadMissing(
+        threadNotFound(threadManagement, scope, threadId, `Thread ${threadId} was not found.`),
       );
     }
     // Keeps legacy import and project validation; callers read only the thread row.
@@ -1702,12 +1707,18 @@ const make = Effect.gen(function* () {
         : yield* threadManagement
             .getThreadShell(candidate)
             .pipe(Effect.mapError(threadManagementFailure));
-    if (shell === null || shell.deletedAt !== null) {
-      return yield* threadNotFound(
-        threadManagement,
-        scope,
-        threadId,
-        `Thread ${threadId} is no longer available.`,
+    if (
+      shell === null ||
+      shell.deletedAt !== null ||
+      (yield* ProjectBoundaryGuard.isOutsideScope(shell.projectId))
+    ) {
+      return yield* ProjectBoundaryGuard.threadMissing(
+        threadNotFound(
+          threadManagement,
+          scope,
+          threadId,
+          `Thread ${threadId} is no longer available.`,
+        ),
       );
     }
     const input = { projectId: shell.projectId, threadId: shell.id };
@@ -2584,7 +2595,7 @@ const make = Effect.gen(function* () {
         ),
       );
     const task = tasks.find((candidate) => candidate.id === scheduledTaskId);
-    if (task === undefined) {
+    if (task === undefined || (yield* ProjectBoundaryGuard.isOutsideScope(task.projectId))) {
       return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
     }
     yield* requireScheduledTaskWithinLimits(task, limits);
@@ -3085,6 +3096,7 @@ const make = Effect.gen(function* () {
           ? undefined
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
+        yield* ProjectBoundaryGuard.requireNoEnvironmentForwarding(environmentId);
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
@@ -3593,6 +3605,7 @@ const make = Effect.gen(function* () {
                       text: request.prompt,
                       attachments: [],
                     };
+              yield* ProjectBoundaryGuard.inheritExternalScope(threadId);
               const created = yield* threadManagement
                 .dispatch({
                   type: "thread.create",
@@ -3728,13 +3741,15 @@ const make = Effect.gen(function* () {
     ),
     listThreads: Effect.fn("OrchestratorMcpService.listThreads")(function* (scope, input) {
       const { parent } = yield* loadCaller(scope, []);
-      const projectId = input.allProjects
-        ? null
-        : yield* resolveProjectTarget(
-            parent,
-            input.projectId,
-            "Pass projectId, or allProjects: true for every project. This MCP client is not running inside a T3 thread.",
-          );
+      const projectId = yield* ProjectBoundaryGuard.narrowProjectFilter(
+        input.allProjects
+          ? null
+          : yield* resolveProjectTarget(
+              parent,
+              input.projectId,
+              "Pass projectId, or allProjects: true for every project. This MCP client is not running inside a T3 thread.",
+            ),
+      );
       if (!input.allProjects && input.projectId !== undefined) {
         yield* requireProject(input.projectId);
       }

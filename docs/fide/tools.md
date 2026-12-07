@@ -55,6 +55,15 @@ On the **Skills** tab in **Settings → Tools**, Fide shows your **Project skill
 - **Editing skills:** You can create, edit, and delete personal or project skills directly in Fide. Built-in agent skills (such as `.system` folders) and plugin-managed skills are marked **Read-only** so edits aren't overwritten when the agent or plugin updates—create a personal or project skill with the same name to customize one.
 - **Hiding skills in `settings.json`:** `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment (use each skill's exact name). Only Claude, Codex, and OpenCode honor `disabledSkills`; agents that don't support hiding individual skills are labeled as managed in that agent.
 
+## Built-in tools and project boundaries
+
+On a Fide server, the **Built-in** tab in **Settings → Tools** (and in a thread's right-panel **Tools** tab) lets you control Fide's own built-in tools (`fide_*`) at the environment level or per project:
+
+- **Restrict to this project:** Off by default on new environments (cross-project access is allowed). Turn it on at the environment level as a default or per project to prevent agents in that project from reading, listing, searching, or messaging threads in other projects, launching scratch threads, forwarding calls to linked environments, or running environment-administration tools. This boundary is one-way (it restricts this project's agents from reaching out; it does not hide the project from other projects' agents).
+- **Capability groups:** Toggle **Browser preview**, **Devices**, **Threads & delegation**, **Source control & issues**, **HTML visuals**, **Schedules & workflows**, **Plugin management**, and **Environment administration** (which is locked off while a project is restricted). Expand any group to inspect the exact `fide_*` tools it covers.
+- **When changes take effect:** Calls to disabled tools are refused immediately; some agents may still show a tool in their cached list until their session restarts.
+- **Shell caveat:** Built-in tool scoping is a tool and orchestration boundary, not an OS sandbox. An agent running with shell/file access (`Auto` or `Full access`) still shares the environment's OS user; use a separate sandbox environment when you need OS-level isolation.
+
 ## Per project
 
 Ask an agent to add a server for one project only, or switch servers and skills for a project in **Settings → Tools** (using the top scope selector) or from the thread's right-panel **Tools** tab. In `settings.json`, `projectSettingsOverrides`, keyed by project id, changes these for one project:

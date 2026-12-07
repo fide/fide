@@ -52,6 +52,7 @@ import {
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
+import * as ProjectBoundaryGuard from "../../../fide/mcp/ProjectBoundaryGuard.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -412,7 +413,12 @@ const make = Effect.gen(function* () {
       Effect.map(Option.fromNullishOr),
       Effect.mapError((cause) => new Failure({ cause })),
     );
-    if (Option.isNone(thread) || thread.value.deletedAt !== null) {
+    const boundary = yield* ProjectBoundaryGuard.currentBoundary;
+    if (
+      Option.isNone(thread) ||
+      thread.value.deletedAt !== null ||
+      (boundary.projectScope !== null && thread.value.projectId !== boundary.projectScope)
+    ) {
       return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
     }
     return thread.value;
@@ -471,6 +477,13 @@ const make = Effect.gen(function* () {
     const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
     const threadId = input.threadId ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new PullRequestThreadRequiredError();
+    const boundary = yield* ProjectBoundaryGuard.currentBoundary;
+    if (boundary.projectScope !== null) {
+      const shell = yield* engine.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+      if (shell === null || shell.deletedAt !== null || shell.projectId !== boundary.projectScope) {
+        return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
+      }
+    }
     return yield* watches
       .setWatching({ threadId, target: input, watching, until: input.until })
       .pipe(

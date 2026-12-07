@@ -24,6 +24,7 @@ import { hasPendingBackgroundSubagent } from "@t3tools/shared/orchestrationV2Pen
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
+import * as ProjectBoundaryGuard from "../fide/mcp/ProjectBoundaryGuard.ts";
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
@@ -265,17 +266,23 @@ export const assertBroadestAccess = (context: Caller, what: string) => {
       );
 };
 
-export const resolveProjectId = (context: Caller, projectId: ProjectId | undefined) =>
-  projectId !== undefined
-    ? Effect.succeed(projectId)
-    : context.caller !== undefined
-      ? Effect.succeed(context.caller.projectId)
-      : Effect.fail(
-          new OrchestratorMcpFailure({
-            code: "target_required",
-            message: "Pass projectId: this MCP client is not running inside a T3 thread.",
-          }),
-        );
+export const resolveProjectId = (
+  context: Caller,
+  projectId: ProjectId | undefined,
+): Effect.Effect<ProjectId, OrchestratorMcpFailure> => {
+  const resolved: Effect.Effect<ProjectId, OrchestratorMcpFailure> =
+    projectId !== undefined
+      ? Effect.succeed(projectId)
+      : context.caller !== undefined
+        ? Effect.succeed(context.caller.projectId)
+        : Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "target_required",
+              message: "Pass projectId: this MCP client is not running inside a T3 thread.",
+            }),
+          );
+  return resolved.pipe(Effect.tap(ProjectBoundaryGuard.requireProjectInScope));
+};
 
 const resolveThreadId = (context: Caller, threadId: ThreadId | undefined) =>
   threadId !== undefined
@@ -295,12 +302,13 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
   const context = yield* readCaller();
   const targetId = yield* resolveThreadId(context, threadId);
   const shell = yield* context.threads.getThreadShell(targetId).pipe(Effect.mapError(unavailable));
-  if (shell === null || shell.deletedAt !== null) {
-    return yield* threadNotFound(
-      context.threads,
-      context.scope,
-      targetId,
-      "The thread was not found.",
+  if (
+    shell === null ||
+    shell.deletedAt !== null ||
+    (yield* ProjectBoundaryGuard.isOutsideScope(shell.projectId))
+  ) {
+    return yield* ProjectBoundaryGuard.threadMissing(
+      threadNotFound(context.threads, context.scope, targetId, "The thread was not found."),
     );
   }
   const projection = yield* context.threads

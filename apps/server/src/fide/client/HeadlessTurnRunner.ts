@@ -27,6 +27,7 @@ import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { ExternalThreadScopeStore } from "../mcp/ExternalThreadScopeStore.ts";
 import { FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
 import { FideTurnGate } from "../turnGate.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
@@ -146,6 +147,29 @@ export class HeadlessTurnRunner extends Context.Service<
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const threadManagement = yield* ThreadManagement.ThreadManagementService;
       const remoteTurnGate = yield* Effect.serviceOption(FideRemoteMcpTurnGate);
+      // The server provides it; upstream-shaped unit tests run without it.
+      const externalThreads = yield* Effect.serviceOption(ExternalThreadScopeStore);
+      const storeFailure = (error: { readonly problem: string }) =>
+        new HeadlessTurnError({ code: "TURN_FAILED", message: error.problem });
+      // External clients only continue threads A2A or the Client API started, so an interactive
+      // thread is never silently limited to its project.
+      const requireExternalThread = (threadId: ThreadId) =>
+        Option.isNone(externalThreads)
+          ? Effect.void
+          : externalThreads.value.isExternal(threadId).pipe(
+              Effect.mapError(storeFailure),
+              Effect.flatMap((external) =>
+                external
+                  ? Effect.void
+                  : Effect.fail(
+                      new HeadlessTurnError({
+                        code: "THREAD_NOT_FOUND",
+                        message:
+                          "External clients can only continue threads created via A2A or the Client API.",
+                      }),
+                    ),
+              ),
+            );
       const resolveTurnGate = Effect.gen(function* () {
         if (Option.isSome(remoteTurnGate)) return remoteTurnGate.value;
         return yield* FideTurnGate;
@@ -386,6 +410,7 @@ export class HeadlessTurnRunner extends Context.Service<
         ensureThread: Effect.fn("HeadlessTurnRunner.ensureThread")(function* (input) {
           const { modelSelection, runtimeMode } = yield* resolveEnabledProject(input.projectId);
           if (input.threadId !== undefined) {
+            yield* requireExternalThread(input.threadId);
             const records = yield* loadProjectThread(input.projectId, input.threadId);
             if (records.thread.deletedAt !== null || records.thread.archivedAt !== null) {
               return yield* new HeadlessTurnError({
@@ -432,11 +457,17 @@ export class HeadlessTurnRunner extends Context.Service<
                   }),
               ),
             );
+          if (Option.isSome(externalThreads)) {
+            yield* externalThreads.value
+              .markExternal(launched.threadId)
+              .pipe(Effect.mapError(storeFailure));
+          }
           return launched.threadId;
         }),
 
         dispatchTurn: Effect.fn("HeadlessTurnRunner.dispatchTurn")(function* (input) {
           const { entry } = yield* resolveEnabledProject(input.projectId);
+          yield* requireExternalThread(input.threadId);
           const records = yield* loadProjectThread(input.projectId, input.threadId);
           if (records.thread.deletedAt !== null || records.thread.archivedAt !== null) {
             return yield* new HeadlessTurnError({
@@ -548,6 +579,7 @@ export class HeadlessTurnRunner extends Context.Service<
 
         subscribeActiveRun: Effect.fn("HeadlessTurnRunner.subscribeActiveRun")(function* (input) {
           const { entry } = yield* resolveEnabledProject(input.projectId);
+          yield* requireExternalThread(input.threadId);
           const records = yield* loadProjectThread(input.projectId, input.threadId);
           const target =
             input.runId === undefined
@@ -584,6 +616,7 @@ export class HeadlessTurnRunner extends Context.Service<
 
         cancelRun: Effect.fn("HeadlessTurnRunner.cancelRun")(function* (input) {
           yield* resolveEnabledProject(input.projectId);
+          yield* requireExternalThread(input.threadId);
           yield* loadProjectThread(input.projectId, input.threadId);
           const result = yield* threadManagement
             .interruptThread({
@@ -629,6 +662,7 @@ export class HeadlessTurnRunner extends Context.Service<
 
         getHistory: Effect.fn("HeadlessTurnRunner.getHistory")(function* (input) {
           yield* resolveEnabledProject(input.projectId);
+          yield* requireExternalThread(input.threadId);
           const records = yield* loadProjectThread(input.projectId, input.threadId);
           // Hydrate omitted tool outputs so reloaded history matches streamed tool cards.
           const hydrate = input.includeOmittedToolOutputs ?? true;

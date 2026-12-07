@@ -57,6 +57,8 @@ import {
 } from "../telemetry/ProviderDimensions.ts";
 import { isUpstreamToolName } from "@t3tools/shared/fide/agentNames";
 import { withFideToolNames } from "../fide/McpToolNames.ts";
+import * as ProjectBoundaryGuard from "../fide/mcp/ProjectBoundaryGuard.ts";
+import * as ProjectBoundaryResolver from "../fide/mcp/ProjectBoundaryResolver.ts";
 import * as PluginAgentTools from "../fide/plugins/PluginAgentTools.ts";
 import * as PluginSkills from "../fide/plugins/PluginSkills.ts";
 import * as PluginTools from "../fide/plugins/PluginTools.ts";
@@ -356,6 +358,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  // Fide: what each request may reach, read fresh rather than from `forgeOfThread`'s cache.
+  const resolveBoundary = yield* ProjectBoundaryResolver.makeProjectBoundaryResolver;
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -469,6 +473,23 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const admitted = yield* authenticateRequest(request);
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
+    // Fide: a caller whose project cannot be read gets no tools at all.
+    const boundary =
+      resolveBoundary === undefined
+        ? undefined
+        : yield* resolveBoundary(admitted).pipe(
+            Effect.catchTags({ ProjectBoundaryUnresolved: (error) => Effect.succeed(error) }),
+          );
+    if (ProjectBoundaryResolver.isProjectBoundaryUnresolved(boundary)) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "project_boundary_unresolved", message: boundary.problem },
+        { status: 403, headers: { "cache-control": "no-store" } },
+      );
+    }
+    const scoped =
+      boundary?.callerProjectId == null
+        ? admitted
+        : { ...admitted, projectId: boundary.callerProjectId };
     const linkExpiresAt = admitted.client?.linkExpiresAt;
     // Fide: only the client authenticator admits outside clients, so it holds their gate.
     const turnGate =
@@ -477,12 +498,18 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         : Option.isSome(clients)
           ? clients.value.turnGate
           : yield* Effect.die("An outside MCP client was admitted without a client authenticator.");
-    const gated =
+    const turnGated =
       turnGate === undefined
         ? httpEffect
         : httpEffect.pipe(Effect.provideService(FideTurnGate, turnGate));
+    const gated =
+      boundary === undefined
+        ? turnGated
+        : turnGated.pipe(
+            Effect.provideService(ProjectBoundaryGuard.ProjectBoundaryContext, boundary),
+          );
     return yield* gated.pipe(
-      Effect.provideService(McpInvocationContext.McpInvocationContext, admitted),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, scoped),
       Effect.map(normalizeMcpHttpResponse),
       Effect.map((response) => endWithSession(response, request, admitted.client)),
       Effect.map((response) =>
@@ -1688,7 +1715,8 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
     allowSessionTermination: true,
-    registrations,
+    // Fide: every server gates its tools by the request's project boundary.
+    registrations: Layer.merge(registrations, ProjectBoundaryGuard.layerToolVisibility),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
@@ -1743,7 +1771,9 @@ const layerToolExposure = Layer.effect(
             name: tool.name,
             description: tool.description ?? "",
             inputSchema: tool.inputSchema,
-            isEnabled: () => isToolRegistrationEnabled(annotations),
+            isEnabled: () =>
+              isToolRegistrationEnabled(annotations) &&
+              ProjectBoundaryGuard.isToolAllowedForCurrentRequest(tool.name),
           })),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );

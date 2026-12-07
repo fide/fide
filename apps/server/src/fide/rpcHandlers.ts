@@ -1,5 +1,6 @@
 import {
   FideAuthError,
+  FideBuiltinToolsError,
   type FideAuthUpdateClientSessionScopesInput,
   FideProviderEligibilityError,
   FidePluginError,
@@ -20,6 +21,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClientAccessStore } from "./client/ClientAccessStore.ts";
 import { makeClientAccessRpcHandlers } from "./client/ClientAccessRpc.ts";
+import { makeBuiltinToolPolicyRpcHandlers } from "./mcp/BuiltinToolPolicyRpc.ts";
+import { BuiltinToolPolicyStore } from "./mcp/BuiltinToolPolicyStore.ts";
 import * as PluginOAuth from "./plugins/PluginOAuth.ts";
 import * as PluginRecord from "./plugins/PluginRecord.ts";
 import { makePluginRpcHandlers } from "./plugins/PluginRpc.ts";
@@ -37,6 +40,7 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const pluginToolCatalog = yield* PluginToolCatalog;
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
   const clientAccessStore = yield* ClientAccessStore;
+  const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const providerCredentials = yield* FideProviderCredentials;
   return Layer.mergeAll(
     Layer.succeed(PluginRecord.PluginRecord, pluginRecord),
@@ -44,6 +48,7 @@ export const captureFideRpcServices = Effect.gen(function* () {
     Layer.succeed(PluginSource.PluginSource, pluginSource),
     Layer.succeed(PluginToolCatalog, pluginToolCatalog),
     Layer.succeed(ClientAccessStore, clientAccessStore),
+    Layer.succeed(BuiltinToolPolicyStore, builtinToolPolicyStore),
     ...(Option.isSome(pluginOAuth)
       ? [Layer.succeed(PluginOAuth.PluginOAuth, pluginOAuth.value)]
       : []),
@@ -70,6 +75,7 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
   const pluginToolCatalog = yield* PluginToolCatalog;
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
   const clientAccessStore = yield* ClientAccessStore;
+  const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const pluginPath = yield* Path.Path;
   const pluginSpawner = yield* Effect.serviceOption(ChildProcessSpawner);
   const pluginHttpClient = yield* Effect.serviceOption(HttpClient.HttpClient);
@@ -110,6 +116,16 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       getProviders: providerRegistry.getProviders,
       getSettings: serverSettings.getSettings,
       managedPolicy: serverSettings.managedPolicy,
+    }),
+    ...makeBuiltinToolPolicyRpcHandlers(builtinToolPolicyStore, {
+      projectExists: (projectId) =>
+        projectStore.getShell(projectId).pipe(
+          Effect.map(Option.isSome),
+          Effect.mapError(
+            () =>
+              new FideBuiltinToolsError({ message: "Could not read this environment's projects." }),
+          ),
+        ),
     }),
     [WS_METHODS.fideAuthUpdateClientSessionScopes]: (
       update: FideAuthUpdateClientSessionScopesInput,

@@ -4,7 +4,7 @@
 
 Any Fide project can expose an authenticated, project-scoped [Agent2Agent (A2A) v1.0](https://a2a-protocol.org/) JSON-RPC server so external orchestrators and backend services can discover the project through its Agent Card, start or resume Fide threads, stream reply text and tool calls over SSE, and inspect or cancel tasks.
 
-Every thread created or resumed over A2A is a regular Fide thread in that project (launched in the project root), so you can open and inspect it in Fide at any time. The environment must be running and reachable directly at its public URL; paused cloud sandboxes do not auto-wake on incoming A2A requests.
+Every thread created or resumed over A2A is a regular Fide thread in that project (launched in the project root), so you can open and inspect it in Fide at any time. Project-scoped A2A threads are automatically restricted to that project (they cannot list, read, or message threads in other projects, install plugins or MCP servers, or run environment-administration tools) and can only continue threads created via A2A or the Client API. The environment must be running and reachable directly at its public URL; paused cloud sandboxes do not auto-wake on incoming A2A requests.
 
 For browser-facing web apps, use [Custom clients](./custom-clients.md) instead—the A2A endpoint is server-to-server only.
 

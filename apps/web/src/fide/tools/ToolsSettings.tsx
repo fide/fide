@@ -21,6 +21,9 @@ import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
+import { BuiltInToolsSection } from "./BuiltInToolsSection";
+import { shouldShowBuiltInTools } from "./builtinToolsSection.logic";
+
 import { EnvironmentPluginsSection } from "../plugins/EnvironmentPluginsSection";
 import { FideCopyablePath } from "../FideCopyablePath";
 import { FideMcpServerEditor } from "../plugins/FideMcpServerEditor";
@@ -164,6 +167,19 @@ function useToolsTargets(): ReadonlyArray<ToolsTarget> {
   }));
 }
 
+/** The targets whose environment runs a Fide server, the only ones with built-in tool settings. */
+function useBuiltInToolsTargets() {
+  const { connectedEnvironments } = useSettingsScope();
+  const targets = useToolsTargets();
+  const connected = new Map(
+    connectedEnvironments.map((environment) => [environment.environmentId, environment]),
+  );
+  return targets.flatMap((target) => {
+    const environment = connected.get(target.environmentId);
+    return environment && shouldShowBuiltInTools(environment) ? [{ target, environment }] : [];
+  });
+}
+
 interface TargetAccess {
   readonly canWriteSettings: boolean;
   readonly canManageServers: boolean;
@@ -302,7 +318,7 @@ interface ToolsDetailModal {
 const AMBIGUOUS_TARGET_TEXT =
   "Several checkouts in scope could hold this. Pick one in the scope filter above.";
 
-/** Settings → Tools: plugins, MCP servers, and skills agents get, as three tabs. */
+/** Settings → Tools: plugins, MCP servers, skills, and built-in tools agents get, as tabs. */
 export function ToolsSettings({
   tab = "plugins",
   selectedPlugin,
@@ -330,6 +346,7 @@ export function ToolsSettings({
   readonly onTabChange: (tab: ToolsTab) => void;
 }) {
   const targets = useToolsTargets();
+  const hasBuiltInTools = useBuiltInToolsTargets().length > 0;
   const uniqueEnvironmentIds = [...new Set(targets.map((target) => target.environmentId))];
   const pluginCount = useFidePluginCount(uniqueEnvironmentIds);
   const environmentProviders = useEnvironmentProviders(
@@ -368,7 +385,9 @@ export function ToolsSettings({
       value={[tab]}
       onValueChange={(next) => {
         const value = next[0];
-        if (value === "plugins" || value === "mcp" || value === "skills") onTabChange(value);
+        if (value === "plugins" || value === "mcp" || value === "skills" || value === "builtin") {
+          onTabChange(value);
+        }
       }}
     >
       <Toggle value="plugins">
@@ -383,6 +402,7 @@ export function ToolsSettings({
         Skills
         {skillsCount !== null ? <TabCount count={skillsCount} /> : null}
       </Toggle>
+      {hasBuiltInTools || tab === "builtin" ? <Toggle value="builtin">Built-in</Toggle> : null}
     </ToggleGroup>
   );
   return (
@@ -402,15 +422,63 @@ export function ToolsSettings({
           onSelect={onSelectMcp}
           onOpenPlugin={onSelectPlugin}
         />
-      ) : (
+      ) : tab === "skills" ? (
         <SkillsPanel
           tabs={tabs}
           selected={selectedSkill}
           onSelect={onSelectSkill}
           onOpenPlugin={onSelectPlugin}
         />
+      ) : (
+        <BuiltInToolsPanel tabs={tabs} />
       )}
     </SettingsPageContainer>
+  );
+}
+
+// ── Built-in tools ───────────────────────────────────────────────────
+
+function BuiltInToolsPanel({ tabs }: { readonly tabs: ReactNode }) {
+  const targets = useToolsTargets();
+  const supported = useBuiltInToolsTargets();
+  const grouped = targets.length > 1;
+  const duplicateEnvironment =
+    new Set(targets.map((entry) => entry.environmentId)).size < targets.length;
+  return (
+    <>
+      <div className="px-3 sm:px-4">{tabs}</div>
+      {supported.length === 0 ? (
+        <SettingsSection title="Built-in tools">
+          <SettingsRow
+            title={
+              targets.length === 0
+                ? "No connected environments"
+                : "Built-in tool settings need a Fide server"
+            }
+            description={
+              targets.length === 0
+                ? undefined
+                : "Environments running T3 Code have no settings for the tools Fide adds."
+            }
+          />
+        </SettingsSection>
+      ) : (
+        supported.map(({ target, environment }) =>
+          grouped ? (
+            <div key={target.key} className="space-y-3">
+              <EnvironmentHeading target={target} showCwd={duplicateEnvironment} />
+              <BuiltInToolsSection environment={environment} projectId={target.projectId} />
+            </div>
+          ) : (
+            <BuiltInToolsSection
+              key={target.key}
+              environment={environment}
+              projectId={target.projectId}
+            />
+          ),
+        )
+      )}
+    </>
   );
 }
 

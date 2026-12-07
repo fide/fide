@@ -41,6 +41,8 @@ import { SandboxActivity } from "./fide/SandboxActivity.ts";
 import * as A2AServer from "./fide/a2a/A2AServer.ts";
 import * as ClientApiServer from "./fide/client/ClientApiServer.ts";
 import { ClientAccessStore } from "./fide/client/ClientAccessStore.ts";
+import { BuiltinToolPolicyStore } from "./fide/mcp/BuiltinToolPolicyStore.ts";
+import { ExternalThreadScopeStore } from "./fide/mcp/ExternalThreadScopeStore.ts";
 import { ClientTokenService } from "./fide/client/ClientTokenService.ts";
 import { HeadlessTurnRunner } from "./fide/client/HeadlessTurnRunner.ts";
 import * as PluginHooks from "./fide/plugins/PluginHooks.ts";
@@ -973,6 +975,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PluginOAuth.PluginOAuth.layer),
       Layer.provide(SandboxActivity.layer),
       Layer.provide(ClientAccessStore.layer),
+      Layer.provide(BuiltinToolPolicyStore.layer),
       Layer.provide(FideProviderCredentials.layer),
     ),
     speechStreamRouteLayer,
@@ -982,13 +985,25 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(SandboxActivity.layer),
     ),
     ClientApiServer.routeLayer.pipe(
-      Layer.provide(HeadlessTurnRunner.layer.pipe(Layer.provide(FideRemoteMcpTurnGate.layer))),
+      Layer.provide(
+        HeadlessTurnRunner.layer.pipe(
+          Layer.provide(FideRemoteMcpTurnGate.layer),
+          // The same record `/mcp` reads; layers memoize by reference.
+          Layer.provide(ExternalThreadScopeStore.layer),
+        ),
+      ),
       Layer.provide(ClientTokenService.layer),
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(SandboxActivity.layer),
     ),
     A2AServer.routeLayer.pipe(
-      Layer.provide(HeadlessTurnRunner.layer.pipe(Layer.provide(FideRemoteMcpTurnGate.layer))),
+      Layer.provide(
+        HeadlessTurnRunner.layer.pipe(
+          Layer.provide(FideRemoteMcpTurnGate.layer),
+          // The same record `/mcp` reads; layers memoize by reference.
+          Layer.provide(ExternalThreadScopeStore.layer),
+        ),
+      ),
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(SandboxActivity.layer),
     ),
@@ -1017,6 +1032,9 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(PluginRecord.PluginRecord.layer),
     Layer.provide(PluginOAuth.PluginOAuth.layer),
     Layer.provide(PluginSkills.layer),
+    // Fide: the project boundary each request is checked against.
+    Layer.provide(BuiltinToolPolicyStore.layer),
+    Layer.provide(ExternalThreadScopeStore.layer),
   ),
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(

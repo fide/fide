@@ -1,6 +1,7 @@
 import * as Layer from "effect/Layer";
 
 import { ClientAccessStore } from "./client/ClientAccessStore.ts";
+import { BuiltinToolPolicyStore } from "./mcp/BuiltinToolPolicyStore.ts";
 import * as PluginRecord from "./plugins/PluginRecord.ts";
 import * as PluginSource from "./plugins/PluginSource.ts";
 import { PluginToolCatalog } from "./plugins/PluginToolCatalog.ts";
@@ -12,6 +13,7 @@ import { FideProviderCredentials } from "./providerTurnGuard.ts";
  */
 export const layerFideWsTest = Layer.mergeAll(
   Layer.mock(ClientAccessStore)({ onAccessRevoked: () => () => undefined }),
+  Layer.mock(BuiltinToolPolicyStore)({}),
   FideProviderCredentials.layer,
   Layer.mock(PluginRecord.PluginRecord)({}),
   Layer.mock(PluginSource.PluginSource)({}),

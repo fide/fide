@@ -109,6 +109,7 @@ import {
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import { FIDE_AUTH_WS_METHODS, FideAuthRpcs } from "./fideAuth.ts";
+import { FIDE_BUILTIN_TOOLS_WS_METHODS, FideBuiltinToolsRpcs } from "./fideBuiltinTools.ts";
 import { FIDE_CLIENT_WS_METHODS, FideClientRpcs } from "./fideClient.ts";
 import {
   FIDE_PROVIDER_ELIGIBILITY_WS_METHODS,
@@ -555,6 +556,7 @@ export const WS_METHODS = {
 
   ...FIDE_PLUGINS_WS_METHODS,
   ...FIDE_CLIENT_WS_METHODS,
+  ...FIDE_BUILTIN_TOOLS_WS_METHODS,
   ...FIDE_AUTH_WS_METHODS,
   ...FIDE_PROVIDER_ELIGIBILITY_WS_METHODS,
 
@@ -2887,6 +2889,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAttachmentsDeleteRpc,
   ...FidePluginsRpcs,
   ...FideClientRpcs,
+  ...FideBuiltinToolsRpcs,
   ...FideAuthRpcs,
   ...FideProviderEligibilityRpcs,
   WsMcpAppsCallToolRpc,

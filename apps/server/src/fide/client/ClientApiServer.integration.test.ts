@@ -35,6 +35,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { FideProviderTurnRejectedError, FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
+import { ExternalThreadScopeStore } from "../mcp/ExternalThreadScopeStore.ts";
 import type { FideTurnGateShape } from "../turnGate.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
 import * as ClientApiServer from "./ClientApiServer.ts";
@@ -121,6 +122,7 @@ interface FakeRuntimeState {
 const makeIntegrationHarness = (
   initialMode: FakeRuntimeState["mode"] = "complete",
   turnGate?: FideTurnGateShape,
+  options: { readonly externalThreads?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -274,7 +276,11 @@ const makeIntegrationHarness = (
         : HeadlessTurnRunner.layer.pipe(
             Layer.provide(Layer.succeed(FideRemoteMcpTurnGate, turnGate)),
           );
-    const runnerLayer = baseRunnerLayer.pipe(Layer.provideMerge(tokenLayer));
+    const runnerLayer = (
+      options.externalThreads === true
+        ? baseRunnerLayer.pipe(Layer.provideMerge(ExternalThreadScopeStore.layer))
+        : baseRunnerLayer
+    ).pipe(Layer.provideMerge(tokenLayer));
 
     const ctx = yield* Layer.build(runnerLayer);
     const store = Context.get(ctx, ClientAccessStore);
@@ -282,7 +288,13 @@ const makeIntegrationHarness = (
       ClientApiServer.routeLayer.pipe(Layer.provide(Layer.succeedContext(ctx))),
     );
     yield* Effect.addFinalizer(() => Effect.promise(() => dispose()));
-    return { store, handler, state };
+    return {
+      store,
+      handler,
+      state,
+      runner: Context.get(ctx, HeadlessTurnRunner),
+      externalThreads: Context.getOption(ctx, ExternalThreadScopeStore),
+    };
   });
 
 const run = <A, E>(
@@ -519,6 +531,63 @@ it.effect("enforces FideRemoteMcpTurnGate on shared environments", () =>
       };
       assert.strictEqual(body.error.code, "MODEL_NOT_CONFIGURED");
       assert.strictEqual(body.error.message, rejectError.message);
+    }),
+  ),
+);
+
+it.effect("marks threads it starts as external and refuses to continue interactive threads", () =>
+  run(
+    Effect.gen(function* () {
+      const { store, handler, runner, externalThreads } = yield* makeIntegrationHarness(
+        "complete",
+        undefined,
+        { externalThreads: true },
+      );
+      assert.isTrue(Option.isSome(externalThreads));
+      if (Option.isNone(externalThreads)) return;
+      yield* store.configure({ ...enabledSettings, projectId });
+      const { secret } = yield* store.createKey({ projectId, name: "Catalina" });
+
+      const mintRes = yield* Effect.promise(() =>
+        handler(
+          new Request(`http://localhost/api/client/${projectId}/tokens`, {
+            method: "POST",
+            headers: { "x-api-key": secret },
+          }),
+        ),
+      );
+      assert.strictEqual(mintRes.status, 200);
+      assert.isTrue(yield* externalThreads.value.isExternal(threadId));
+      const { token } = (yield* Effect.promise(() => mintRes.json())) as { token: string };
+      const sendRes = yield* Effect.promise(() =>
+        handler(
+          new Request(`http://localhost/api/client/${projectId}/threads/${threadId}/messages`, {
+            method: "POST",
+            headers: {
+              origin: "https://catalina.example.com",
+              authorization: `Bearer ${token}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ text: "Plan Sydney" }),
+          }),
+        ),
+      );
+      assert.strictEqual(sendRes.status, 200);
+
+      const interactive = ThreadId.make("thread-interactive");
+      for (const refused of [
+        yield* runner.ensureThread({ projectId, threadId: interactive }).pipe(Effect.flip),
+        yield* runner
+          .dispatchTurn({ projectId, threadId: interactive, text: "Take over" })
+          .pipe(Effect.flip),
+      ]) {
+        assert.strictEqual(refused.code, "THREAD_NOT_FOUND");
+        assert.strictEqual(
+          refused.message,
+          "External clients can only continue threads created via A2A or the Client API.",
+        );
+      }
+      assert.isFalse(yield* externalThreads.value.isExternal(interactive));
     }),
   ),
 );

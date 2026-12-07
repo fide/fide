@@ -6,6 +6,9 @@ import { FIDE_MCP_SERVER_NAME } from "@t3tools/shared/fide/agentNames";
  */
 export const pluginToolName = (plugin: string, tool: string) => `${plugin}__${tool}`;
 
+/** Whether `name` is a plugin's tool, which its plugin's settings govern, not a built-in one. */
+export const isPluginToolName = (name: string) => name.indexOf("__") > 0;
+
 /**
  * A plugin's MCP App view calls tools by the names its own server gives them. When the view was
  * opened by a plugin tool on Fide's server, those calls go to that plugin's prefixed tools.

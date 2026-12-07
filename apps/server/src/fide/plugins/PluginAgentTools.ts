@@ -16,6 +16,7 @@ import type * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectBoundaryGuard from "../mcp/ProjectBoundaryGuard.ts";
 import type { PluginError } from "./PluginRecord.ts";
 import { PluginRecord } from "./PluginRecord.ts";
 import { toFidePluginEntry, toPrepareResponse } from "./PluginRpc.ts";
@@ -120,7 +121,18 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
       const record = yield* PluginRecord;
       const catalog = yield* PluginToolCatalog;
       const plugins = yield* record.list().pipe(Effect.mapError(failure));
-      return { plugins: plugins.map((plugin) => toFidePluginEntry(plugin, catalog)) };
+      const { projectScope } = yield* ProjectBoundaryGuard.currentBoundary;
+      const entries = plugins.map((plugin) => toFidePluginEntry(plugin, catalog));
+      // A project-limited caller sees only whether each plugin is on for its own project.
+      return {
+        plugins:
+          projectScope === null
+            ? entries
+            : entries.map((entry) => ({
+                ...entry,
+                enabledProjectIds: entry.enabledProjectIds.filter((id) => id === projectScope),
+              })),
+      };
     }),
   ),
   fide_plugin_prepare: McpToolAccess.writesEnvironment(({ source }) =>
@@ -132,6 +144,7 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
   ),
   fide_plugin_install: McpToolAccess.writesEnvironment(({ install, inputs, enabledProjectIds }) =>
     Effect.gen(function* () {
+      yield* ProjectBoundaryGuard.requirePluginTargetsAllowed(enabledProjectIds ?? []);
       const record = yield* PluginRecord;
       const sources = yield* PluginSource;
       const catalog = yield* PluginToolCatalog;
@@ -152,6 +165,7 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
   ),
   fide_plugin_set_enabled: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
+      yield* ProjectBoundaryGuard.requirePluginTargetsAllowed([input.projectId]);
       const record = yield* PluginRecord;
       const catalog = yield* PluginToolCatalog;
       const updated = yield* record.setProjectEnabled(input).pipe(Effect.mapError(failure));

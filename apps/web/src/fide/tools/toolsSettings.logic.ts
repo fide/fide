@@ -13,7 +13,7 @@ import {
 import { resolveProviderSkillSourceKind } from "@t3tools/client-runtime/providerSkills";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
 
-export type ToolsTab = "plugins" | "mcp" | "skills";
+export type ToolsTab = "plugins" | "mcp" | "skills" | "builtin";
 
 export type ToolsMcpScope = "env" | "project" | "native";
 export type ToolsMcpMode = "edit" | "inspect" | "transfer";
@@ -59,7 +59,9 @@ function trimmed(value: unknown): string | undefined {
 
 export function validateToolsSearch(raw: Record<string, unknown>): ToolsSearch {
   const tab =
-    raw.tab === "plugins" || raw.tab === "mcp" || raw.tab === "skills" ? raw.tab : undefined;
+    raw.tab === "plugins" || raw.tab === "mcp" || raw.tab === "skills" || raw.tab === "builtin"
+      ? raw.tab
+      : undefined;
   const plugin = trimmed(raw.plugin);
   const installPlugin = raw.installPlugin === "1" ? "1" : undefined;
   const mcp = trimmed(raw.mcp);

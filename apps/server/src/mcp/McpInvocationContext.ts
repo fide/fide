@@ -179,6 +179,11 @@ export interface McpInvocationScope {
   readonly forge?: boolean;
   /** The calling thread's project, which Fide plugin tools are turned on for; `/mcp` reads it per request. */
   readonly projectId?: ProjectId;
+  /**
+   * Fide: the one project a grant limits this caller to, for credentials without a thread.
+   * `ProjectBoundaryGuard` resolves thread callers' projects fresh instead.
+   */
+  readonly projectScope?: ProjectId;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }

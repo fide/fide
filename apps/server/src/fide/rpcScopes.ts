@@ -52,6 +52,9 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fideClientConfigure]: AuthAccessWriteScope,
   [WS_METHODS.fideClientCreateKey]: AuthAccessWriteScope,
   [WS_METHODS.fideClientRevokeKey]: AuthAccessWriteScope,
+  // Which built-in tools agents get, like other Settings → Tools changes; no read scope exists.
+  [WS_METHODS.fideToolsGetBuiltinPolicy]: AuthSettingsWriteScope,
+  [WS_METHODS.fideToolsSetBuiltinPolicy]: AuthSettingsWriteScope,
   // The handler also limits the new scopes to the caller's own.
   [WS_METHODS.fideAuthUpdateClientSessionScopes]: AuthAccessWriteScope,
   // The caller's own provider eligibility, which the model picker and provider setup show.
