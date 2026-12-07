@@ -8,18 +8,20 @@ import {
   appendBrowsePathSegment,
   hasTrailingPathSeparator,
 } from "@t3tools/client-runtime/state/projects";
-import type {
-  EnvironmentId,
-  EnvironmentMachineKind,
-  FidePluginEntry,
-  FidePluginSkippedItem,
-  FidePluginSource,
-  FidePluginsExportBundleResult,
-  FidePluginsPrepareResult,
-  ProjectId,
+import {
+  isFidePluginMarketplace,
+  type EnvironmentId,
+  type EnvironmentMachineKind,
+  type FidePluginEntry,
+  type FidePluginMarketplace,
+  type FidePluginSkippedItem,
+  type FidePluginSource,
+  type FidePluginsExportBundleResult,
+  type FidePluginsPrepareResult,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { isAbsolutePath } from "@t3tools/shared/path";
-import { CopyIcon, FolderIcon, GitBranchIcon, PuzzleIcon } from "lucide-react";
+import { CopyIcon, FolderIcon, GitBranchIcon, PuzzleIcon, SearchIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { getEnvironmentBrowsePlatform } from "~/components/CommandPalette.logic";
@@ -30,6 +32,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Label } from "~/components/ui/label";
 import { RadioGroup } from "~/components/ui/radio-group";
 import { ScrollArea } from "~/components/ui/scroll-area";
@@ -225,6 +228,9 @@ export function PluginInstallPage(props: {
   const [remoteFolderQuery, setRemoteFolderQuery] = useState("");
 
   const [prepared, setPrepared] = useState<FidePluginsPrepareResult | null>(null);
+  const [marketplace, setMarketplace] = useState<FidePluginMarketplace | null>(null);
+  const [marketplaceQuery, setMarketplaceQuery] = useState("");
+  const [selectedMarketplaceSource, setSelectedMarketplaceSource] = useState<string | null>(null);
   const [cloneBundle, setCloneBundle] = useState<FidePluginsExportBundleResult | null>(null);
   const [clonedOrigin, setClonedOrigin] = useState<ClonedOriginSummary | null>(null);
   const [enabledProjectIds, setEnabledProjectIds] = useState<ReadonlyArray<ProjectId>>([]);
@@ -257,7 +263,11 @@ export function PluginInstallPage(props: {
                 },
                 { signal },
               );
-        if (outcome._tag === "Success") return { kind: "prepared", prepared: outcome.value };
+        if (outcome._tag === "Success") {
+          return isFidePluginMarketplace(outcome.value)
+            ? { kind: "marketplace", marketplace: outcome.value }
+            : { kind: "prepared", prepared: outcome.value };
+        }
         if (isUnsupportedPluginRpc(outcome.cause)) return { kind: "unsupported" };
         return { kind: "failed", message: failureMessage(outcome) };
       },
@@ -321,8 +331,15 @@ export function PluginInstallPage(props: {
       prepared === null,
   );
 
+  const clearMarketplace = () => {
+    setMarketplace(null);
+    setMarketplaceQuery("");
+    setSelectedMarketplaceSource(null);
+  };
+
   const selectTarget = (environmentId: EnvironmentId) => {
     setSelectedTargetId(environmentId);
+    clearMarketplace();
     setProblems([]);
     setLocalFolderQuery(initialQueryFor(environmentId));
     if (remoteEnvId === environmentId) {
@@ -342,6 +359,7 @@ export function PluginInstallPage(props: {
 
   const selectSourceKind = (kind: SourceKind) => {
     setSourceKind(kind);
+    clearMarketplace();
     setProblems([]);
     if (kind === "local-folder" && selectedTarget !== undefined && localFolderQuery === "") {
       setLocalFolderQuery(initialQueryFor(selectedTarget.environmentId));
@@ -412,10 +430,21 @@ export function PluginInstallPage(props: {
     setBusy(null);
 
     const outcome = outcomes[0]?.outcome;
-    if (outcome === undefined || outcome.kind !== "prepared") {
-      setProblems([
-        outcome === undefined ? "Could not prepare the plugin." : problemText(outcome, target),
-      ]);
+    if (outcome === undefined) {
+      setProblems(["Could not prepare the plugin."]);
+      return;
+    }
+    if (outcome.kind === "marketplace") {
+      setMarketplace(outcome.marketplace);
+      setMarketplaceQuery("");
+      const installable = outcome.marketplace.plugins.filter(
+        (entry) => !targetInstalledNames.has(entry.name),
+      );
+      setSelectedMarketplaceSource(installable.length === 1 ? installable[0]!.source : null);
+      return;
+    }
+    if (outcome.kind !== "prepared") {
+      setProblems([problemText(outcome, target)]);
       return;
     }
 
@@ -449,19 +478,31 @@ export function PluginInstallPage(props: {
     props.onClose();
   };
 
+  const validMarketplaceSource =
+    marketplace !== null &&
+    selectedMarketplaceSource !== null &&
+    marketplace.plugins.some(
+      (entry) =>
+        entry.source === selectedMarketplaceSource && !targetInstalledNames.has(entry.name),
+    )
+      ? selectedMarketplaceSource
+      : null;
+
   const trimmedGithubUrl = githubUrl.trim();
   const canSubmitSource =
     selectedTarget !== undefined &&
     busy === null &&
-    (sourceKind === "github"
-      ? looksLikeUrl(trimmedGithubUrl)
-      : sourceKind === "local-folder"
-        ? localBrowser.folder !== null
-        : sourceKind === "other-environment" && activeRemoteEnv !== undefined
-          ? remoteMode === "plugins"
-            ? validRemotePlugin !== null
-            : remoteBrowser.folder !== null
-          : false);
+    (marketplace !== null
+      ? validMarketplaceSource !== null
+      : sourceKind === "github"
+        ? looksLikeUrl(trimmedGithubUrl)
+        : sourceKind === "local-folder"
+          ? localBrowser.folder !== null
+          : sourceKind === "other-environment" && activeRemoteEnv !== undefined
+            ? remoteMode === "plugins"
+              ? validRemotePlugin !== null
+              : remoteBrowser.folder !== null
+            : false);
 
   const handleNext = () => {
     if (busy !== null || selectedTarget === undefined) return;
@@ -480,6 +521,12 @@ export function PluginInstallPage(props: {
       return;
     }
     if (stage === "source") {
+      if (marketplace !== null) {
+        if (validMarketplaceSource !== null) {
+          void runStagePrepare(selectedTarget, { kind: "direct", source: validMarketplaceSource });
+        }
+        return;
+      }
       if (sourceKind === "github" && looksLikeUrl(trimmedGithubUrl)) {
         void runStagePrepare(selectedTarget, { kind: "direct", source: trimmedGithubUrl });
       } else if (sourceKind === "local-folder" && localBrowser.folder !== null) {
@@ -569,6 +616,7 @@ export function PluginInstallPage(props: {
   const stepSummaries = stages.map((step) => {
     if (step === "environment") return selectedTarget?.label ?? null;
     if (step === "source") {
+      if (marketplace !== null) return marketplace.name;
       if (sourceKind === "github") return "GitHub";
       if (sourceKind === "local-folder") return "Folder";
       if (sourceKind === "other-environment") return activeRemoteEnv?.label ?? "Clone";
@@ -634,9 +682,15 @@ export function PluginInstallPage(props: {
                 sourceKind={sourceKind}
                 onSelectSourceKind={selectSourceKind}
                 githubUrl={githubUrl}
-                onGithubUrlChange={setGithubUrl}
+                onGithubUrlChange={(value) => {
+                  setGithubUrl(value);
+                  clearMarketplace();
+                }}
                 localFolderQuery={localFolderQuery}
-                onLocalFolderQueryChange={setLocalFolderQuery}
+                onLocalFolderQueryChange={(value) => {
+                  setLocalFolderQuery(value);
+                  clearMarketplace();
+                }}
                 localBrowser={localBrowser}
                 otherEnvironments={otherEnvironments}
                 activeRemoteEnv={activeRemoteEnv}
@@ -655,6 +709,18 @@ export function PluginInstallPage(props: {
                 remoteFolderQuery={remoteFolderQuery}
                 onRemoteFolderQueryChange={setRemoteFolderQuery}
                 remoteBrowser={remoteBrowser}
+                marketplace={marketplace}
+                marketplaceQuery={marketplaceQuery}
+                onMarketplaceQueryChange={setMarketplaceQuery}
+                selectedMarketplaceSource={validMarketplaceSource}
+                onSelectMarketplaceSource={(source) => {
+                  setSelectedMarketplaceSource(source);
+                  setProblems([]);
+                }}
+                onClearMarketplace={() => {
+                  clearMarketplace();
+                  setProblems([]);
+                }}
                 disabled={busy !== null}
                 onSubmit={handleNext}
               />
@@ -708,6 +774,11 @@ export function PluginInstallPage(props: {
             variant="outline"
             disabled={busy !== null}
             onClick={() => {
+              if (stage === "source" && marketplace !== null) {
+                clearMarketplace();
+                setProblems([]);
+                return;
+              }
               const previousStage = stages[currentStepIndex - 1];
               if (previousStage === undefined) return;
               if (
@@ -885,6 +956,12 @@ function SourceStep({
   remoteFolderQuery,
   onRemoteFolderQueryChange,
   remoteBrowser,
+  marketplace,
+  marketplaceQuery,
+  onMarketplaceQueryChange,
+  selectedMarketplaceSource,
+  onSelectMarketplaceSource,
+  onClearMarketplace,
   disabled,
   onSubmit,
 }: {
@@ -907,12 +984,148 @@ function SourceStep({
   readonly remoteFolderQuery: string;
   readonly onRemoteFolderQueryChange: (value: string) => void;
   readonly remoteBrowser: ReturnType<typeof useEnvironmentFolderBrowser>;
+  readonly marketplace: FidePluginMarketplace | null;
+  readonly marketplaceQuery: string;
+  readonly onMarketplaceQueryChange: (value: string) => void;
+  readonly selectedMarketplaceSource: string | null;
+  readonly onSelectMarketplaceSource: (source: string) => void;
+  readonly onClearMarketplace: () => void;
   readonly disabled: boolean;
   readonly onSubmit: () => void;
 }) {
   const githubInputId = useId();
   const hasOtherEnvs = otherEnvironments.length > 0;
   const remotePlugins = activeRemoteEnv?.installedPlugins ?? [];
+
+  if (marketplace !== null) {
+    const needle = marketplaceQuery.trim().toLowerCase();
+    const visiblePlugins =
+      needle.length === 0
+        ? marketplace.plugins
+        : marketplace.plugins.filter(
+            (entry) =>
+              entry.name.toLowerCase().includes(needle) ||
+              (entry.description?.toLowerCase().includes(needle) ?? false) ||
+              (entry.category?.toLowerCase().includes(needle) ?? false) ||
+              (entry.tags?.some((tag) => tag.toLowerCase().includes(needle)) ?? false),
+          );
+    const repoLabel =
+      marketplace.source !== undefined
+        ? `${marketplace.source.repository} · ${marketplace.manifestPath}`
+        : marketplace.manifestPath;
+
+    return (
+      <section className="space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <h3 className="truncate text-sm font-medium text-foreground">
+              Choose a plugin from {marketplace.name}
+            </h3>
+            {marketplace.description ? (
+              <p className="text-xs text-muted-foreground">{marketplace.description}</p>
+            ) : null}
+            <p className="font-mono text-2xs text-muted-foreground">
+              {repoLabel} · {marketplace.plugins.length}{" "}
+              {marketplace.plugins.length === 1 ? "plugin" : "plugins"}
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={disabled}
+            onClick={onClearMarketplace}
+          >
+            Change source
+          </Button>
+        </div>
+
+        {marketplace.plugins.length > 5 ? (
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon aria-hidden />
+            </InputGroupAddon>
+            <InputGroupInput
+              size="sm"
+              placeholder="Filter plugins…"
+              aria-label="Filter marketplace plugins"
+              value={marketplaceQuery}
+              disabled={disabled}
+              onChange={(event) => onMarketplaceQueryChange(event.currentTarget.value)}
+            />
+          </InputGroup>
+        ) : null}
+
+        {visiblePlugins.length === 0 ? (
+          <div className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-5 text-center text-xs text-muted-foreground">
+            No plugins match “{marketplaceQuery.trim()}”.
+          </div>
+        ) : (
+          <div className="max-h-72 overflow-y-auto pr-0.5">
+            <RadioGroup
+              aria-label={`Plugins in ${marketplace.name}`}
+              value={selectedMarketplaceSource}
+              disabled={disabled}
+              onValueChange={(value) => onSelectMarketplaceSource(value as string)}
+            >
+              {visiblePlugins.map((entry) => {
+                const alreadyInstalled = targetInstalledNames.has(entry.name);
+                const selected = !alreadyInstalled && selectedMarketplaceSource === entry.source;
+                return (
+                  <RadioPrimitive.Root
+                    key={`${entry.name}:${entry.source}`}
+                    value={entry.source}
+                    disabled={disabled || alreadyInstalled}
+                    className={optionCardClassName(selected)}
+                  >
+                    <PuzzleIcon
+                      aria-hidden
+                      className={cn(
+                        "mt-0.5 size-4 shrink-0",
+                        selected ? "text-primary" : "text-muted-foreground",
+                      )}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-medium text-foreground">
+                          {entry.name}
+                        </span>
+                        {entry.version ? (
+                          <span className="text-xs text-muted-foreground">{entry.version}</span>
+                        ) : null}
+                        {entry.category ? (
+                          <Badge size="sm" variant="outline">
+                            {entry.category}
+                          </Badge>
+                        ) : null}
+                        {alreadyInstalled ? (
+                          <Badge size="sm" variant="outline">
+                            Already on {target.label}
+                          </Badge>
+                        ) : null}
+                      </span>
+                      {entry.description ? (
+                        <span className="line-clamp-2 block text-xs text-muted-foreground">
+                          {entry.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </RadioPrimitive.Root>
+                );
+              })}
+            </RadioGroup>
+          </div>
+        )}
+
+        {marketplace.skippedCount > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Skipped {marketplace.skippedCount}{" "}
+            {marketplace.skippedCount === 1 ? "entry" : "entries"} using unsupported source types.
+          </p>
+        ) : null}
+      </section>
+    );
+  }
 
   return (
     <section className="space-y-5">
@@ -1156,8 +1369,10 @@ function SourceStep({
             autoFocus
           />
           <p className="text-xs text-muted-foreground">
-            {target.label} fetches only that folder, using its own GitHub sign-in when configured,
-            and shows you what the plugin does before anything is installed.
+            Paste a plugin folder URL or a repository with a{" "}
+            <code className="font-mono">marketplace.json</code>. {target.label} fetches only the
+            chosen plugin folder using its own GitHub sign-in when configured, and shows what it
+            does before installing.
           </p>
         </form>
       ) : null}
@@ -1402,7 +1617,7 @@ function ReviewStep({
 }
 
 const problemText = (
-  outcome: Exclude<PrepareOutcome, { kind: "prepared" }>,
+  outcome: Exclude<PrepareOutcome, { kind: "prepared" | "marketplace" }>,
   target: PluginInstallTarget,
 ) => (outcome.kind === "failed" ? outcome.message : unsupportedPluginsText(target));
 

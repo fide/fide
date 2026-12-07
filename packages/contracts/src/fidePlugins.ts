@@ -482,6 +482,46 @@ export const FidePluginsPrepareResult = Schema.Struct({
 });
 export type FidePluginsPrepareResult = typeof FidePluginsPrepareResult.Type;
 
+/** One installable entry parsed from a `marketplace.json` catalog. */
+export const FidePluginMarketplaceEntry = Schema.Struct({
+  name: Schema.String,
+  /** GitHub URL or local folder path ready to pass to `fide.plugins.prepare`. */
+  source: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+  category: Schema.optionalKey(Schema.String),
+  tags: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type FidePluginMarketplaceEntry = typeof FidePluginMarketplaceEntry.Type;
+
+/**
+ * Returned by `fide.plugins.prepare` when a GitHub repository or folder has no root plugin
+ * manifest but contains a `marketplace.json` catalog; the client lets the user pick a plugin and
+ * prepares its resolved `source`.
+ */
+export const FidePluginMarketplace = Schema.Struct({
+  kind: Schema.Literal("marketplace"),
+  name: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  /** Relative path to the marketplace manifest that was read. */
+  manifestPath: Schema.String,
+  source: Schema.optionalKey(FidePluginSource),
+  plugins: Schema.Array(FidePluginMarketplaceEntry),
+  /** Entries skipped because their source type is unsupported or invalid. */
+  skippedCount: Schema.Number,
+});
+export type FidePluginMarketplace = typeof FidePluginMarketplace.Type;
+
+export const FidePluginsPrepareResponse = Schema.Union([
+  FidePluginsPrepareResult,
+  FidePluginMarketplace,
+]);
+export type FidePluginsPrepareResponse = typeof FidePluginsPrepareResponse.Type;
+
+export const isFidePluginMarketplace = (
+  value: FidePluginsPrepareResponse,
+): value is FidePluginMarketplace => "kind" in value && value.kind === "marketplace";
+
 export const FidePluginsDiscardInput = Schema.Struct({ staged: TrimmedNonEmptyString });
 export type FidePluginsDiscardInput = typeof FidePluginsDiscardInput.Type;
 
@@ -912,7 +952,7 @@ export const FidePluginsRpcs = [
   }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsPrepare, {
     payload: FidePluginsPrepareInput,
-    success: FidePluginsPrepareResult,
+    success: FidePluginsPrepareResponse,
     error: rpcError,
   }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsExportBundle, {

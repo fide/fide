@@ -1,6 +1,7 @@
 import type {
   EnvironmentId,
   FidePluginInputValues,
+  FidePluginMarketplace,
   FidePluginsInstallInput,
   FidePluginsPrepareResult,
   ProjectId,
@@ -15,6 +16,7 @@ import { describeFailure } from "./pluginScope";
 
 export type PrepareOutcome =
   | { readonly kind: "prepared"; readonly prepared: FidePluginsPrepareResult }
+  | { readonly kind: "marketplace"; readonly marketplace: FidePluginMarketplace }
   | { readonly kind: "failed"; readonly message: string }
   /** The environment's server predates `fide.plugins.prepare`. */
   | { readonly kind: "unsupported" };

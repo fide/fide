@@ -2,7 +2,12 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 // @effect-diagnostics nodeBuiltinImport:off - Fixture repositories are built with plain synchronous git calls.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { FidePluginsPrepareResult, ProjectId, WS_METHODS } from "@t3tools/contracts";
+import {
+  FidePluginsPrepareResult,
+  isFidePluginMarketplace,
+  ProjectId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import { definition as githubDefinition } from "@t3tools/source-control-github/shared/definition";
 import {
   SourceControlGitCredentialError,
@@ -688,6 +693,8 @@ it.effect("reviews, installs, and uninstalls through the RPC handlers", () =>
       const review = yield* rpc[WS_METHODS.fidePluginsPrepare]({
         source: "  https://github.com/octo/solo  ",
       });
+      assert.isFalse(isFidePluginMarketplace(review));
+      if (isFidePluginMarketplace(review)) return;
       assert.doesNotThrow(() => encodePrepareResult(review));
       assert.strictEqual(review.name, "solo");
       assert.strictEqual(review.source?.commit, soloCommit);
@@ -710,6 +717,8 @@ it.effect("reviews, installs, and uninstalls through the RPC handlers", () =>
       const again = yield* rpc[WS_METHODS.fidePluginsPrepare]({
         source: "https://github.com/octo/solo",
       });
+      assert.isFalse(isFidePluginMarketplace(again));
+      if (isFidePluginMarketplace(again)) return;
       const entry = yield* rpc[WS_METHODS.fidePluginsInstall]({
         ...again.install,
         enabledProjectIds: [projectA],
@@ -905,6 +914,8 @@ it.effect(
         );
 
         const prepared = yield* handlers[WS_METHODS.fidePluginsPrepare]({ source: localRoot });
+        assert.isFalse(isFidePluginMarketplace(prepared));
+        if (isFidePluginMarketplace(prepared)) return;
         assert.isTrue(prepared.digest?.startsWith("sha256:"));
 
         // Mutate a file after preview; install with expectedDigest must reject.
@@ -920,6 +931,8 @@ it.effect(
 
         // Re-preview and install with the matching digest succeeds and persists digest.
         const fresh = yield* handlers[WS_METHODS.fidePluginsPrepare]({ source: localRoot });
+        assert.isFalse(isFidePluginMarketplace(fresh));
+        if (isFidePluginMarketplace(fresh)) return;
         const installed = yield* handlers[WS_METHODS.fidePluginsInstall]({
           ...fresh.install,
           ...(fresh.digest === undefined ? {} : { expectedDigest: fresh.digest }),
@@ -1040,6 +1053,118 @@ it.effect("exports an installed plugin bundle and stages it cleanly on a target"
         root: "relative/plugin",
       }).pipe(Effect.flip);
       assert.include(relativeErr.message, "not an absolute folder path");
+    }),
+  ),
+);
+
+it.effect("lists plugins from a GitHub or local marketplace.json without staging a checkout", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { source, record, sourcesDir, entries } = yield* setup();
+      const rpc = makePluginRpcHandlers(record, source, unusedProjectContext);
+
+      // Local folder marketplace: root has .claude-plugin/marketplace.json and no plugin.json.
+      const localCatalog = yield* fs.makeTempDirectoryScoped({ prefix: "fide-marketplace-" });
+      yield* fs.makeDirectory(path.join(localCatalog, ".claude-plugin"), { recursive: true });
+      yield* fs.makeDirectory(path.join(localCatalog, "plugins", "echo"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(localCatalog, "plugins", "echo", "plugin.json"),
+        manifest("echo"),
+      );
+      yield* fs.writeFileString(
+        path.join(localCatalog, ".claude-plugin", "marketplace.json"),
+        JSON.stringify({
+          name: "local-catalog",
+          description: "Test catalog",
+          plugins: [
+            { name: "echo", source: "./plugins/echo", description: "Echoes messages" },
+            { name: "solo", source: "https://github.com/octo/solo", description: "Remote plugin" },
+            { name: "ignored", source: { source: "npm", package: "nope" } },
+          ],
+        }),
+      );
+
+      const listed = yield* rpc[WS_METHODS.fidePluginsPrepare]({ source: localCatalog });
+      assert.isTrue(isFidePluginMarketplace(listed));
+      if (!isFidePluginMarketplace(listed)) return;
+      assert.strictEqual(listed.name, "local-catalog");
+      assert.strictEqual(listed.manifestPath, ".claude-plugin/marketplace.json");
+      assert.strictEqual(listed.skippedCount, 1);
+      assert.deepStrictEqual(
+        listed.plugins.map((entry) => entry.name),
+        ["echo", "solo"],
+      );
+      assert.deepStrictEqual(yield* entries(sourcesDir), []);
+
+      // Preparing a picked entry installs through the normal path.
+      const picked = yield* rpc[WS_METHODS.fidePluginsPrepare]({
+        source: listed.plugins[0]!.source,
+      });
+      assert.isFalse(isFidePluginMarketplace(picked));
+      if (isFidePluginMarketplace(picked)) return;
+      assert.strictEqual(picked.name, "echo");
+
+      // GitHub marketplace repo: create a bare remote with marketplace.json + plugin subfolder.
+      const remotesDir = yield* fs.makeTempDirectoryScoped({ prefix: "fide-market-remote-" });
+      const workDir = path.join(remotesDir, "work");
+      const bareRepo = path.join(remotesDir, "octo", "catalog.git");
+      yield* fs.makeDirectory(path.join(workDir, ".claude-plugin"), { recursive: true });
+      yield* fs.makeDirectory(path.join(workDir, "plugins", "hello"), { recursive: true });
+      yield* fs.makeDirectory(path.join(remotesDir, "octo"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(workDir, "plugins", "hello", "plugin.json"),
+        manifest("hello"),
+      );
+      yield* fs.writeFileString(
+        path.join(workDir, ".claude-plugin", "marketplace.json"),
+        JSON.stringify({
+          name: "octo-catalog",
+          plugins: [{ name: "hello", source: "./plugins/hello", description: "Says hello" }],
+        }),
+      );
+      git(workDir, "init", "-b", "main");
+      git(workDir, "add", ".");
+      git(workDir, "commit", "-m", "init");
+      git(remotesDir, "init", "--bare", "-b", "main", bareRepo);
+      git(bareRepo, "config", "uploadpack.allowFilter", "true");
+      git(bareRepo, "config", "uploadpack.allowAnySHA1InWant", "true");
+      git(workDir, "remote", "add", "origin", bareRepo);
+      git(workDir, "push", "--quiet", "origin", "--all");
+
+      const base = yield* fs.makeTempDirectoryScoped({ prefix: "fide-market-state-" });
+      const {
+        source: ghSource,
+        record: ghRecord,
+        sourcesDir: ghSourcesDir,
+      } = yield* makeSource({
+        base,
+        remotes: remotesDir,
+        credential: signedIn,
+        calls: [],
+      });
+      const ghRpc = makePluginRpcHandlers(ghRecord, ghSource, unusedProjectContext);
+      const ghListed = yield* ghRpc[WS_METHODS.fidePluginsPrepare]({
+        source: "https://github.com/octo/catalog",
+      });
+      assert.isTrue(isFidePluginMarketplace(ghListed));
+      if (!isFidePluginMarketplace(ghListed)) return;
+      assert.strictEqual(ghListed.name, "octo-catalog");
+      assert.strictEqual(
+        ghListed.plugins[0]?.source,
+        "https://github.com/octo/catalog/tree/main/plugins/hello",
+      );
+      assert.deepStrictEqual(yield* entries(ghSourcesDir), []);
+
+      // Picking that entry prepares and stages the plugin normally.
+      const ghPrepared = yield* ghRpc[WS_METHODS.fidePluginsPrepare]({
+        source: ghListed.plugins[0]!.source,
+      });
+      assert.isFalse(isFidePluginMarketplace(ghPrepared));
+      if (isFidePluginMarketplace(ghPrepared)) return;
+      assert.strictEqual(ghPrepared.name, "hello");
+      assert.strictEqual(ghPrepared.source?.path, "plugins/hello");
     }),
   ),
 );

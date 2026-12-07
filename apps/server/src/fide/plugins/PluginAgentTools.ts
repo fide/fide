@@ -2,7 +2,7 @@ import {
   FidePluginEntry,
   FidePluginInputValues,
   FidePluginsListResult,
-  FidePluginsPrepareResult,
+  FidePluginsPrepareResponse,
   OrchestratorMcpFailure,
   ProjectId,
   TrimmedNonEmptyString,
@@ -18,7 +18,7 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import type { PluginError } from "./PluginRecord.ts";
 import { PluginRecord } from "./PluginRecord.ts";
-import { toFidePluginEntry, toPrepareResult } from "./PluginRpc.ts";
+import { toFidePluginEntry, toPrepareResponse } from "./PluginRpc.ts";
 import { PluginSource } from "./PluginSource.ts";
 import { PluginToolCatalog } from "./PluginTools.ts";
 
@@ -52,14 +52,14 @@ const PluginListTool = Tool.make("fide_plugin_list", {
 const PluginPrepareTool = Tool.make("fide_plugin_prepare", {
   ...shared,
   description:
-    "Read a plugin before installing it, from a GitHub folder URL or a folder on this environment. Show the user what it adds, then install with the returned `install` value. A GitHub checkout expires after 15 minutes.",
+    "Read a plugin before installing it, from a GitHub folder URL or a folder on this environment. If the URL is a marketplace repository (marketplace.json), returns { kind: 'marketplace', plugins } so you can pick a plugin's source URL and call fide_plugin_prepare again. Show the user what a plugin adds, then install with the returned `install` value. A GitHub checkout expires after 15 minutes.",
   parameters: Schema.Struct({
     source: TrimmedNonEmptyString.annotate({
       description:
-        "A GitHub folder URL, such as https://github.com/owner/repo/tree/main/plugins/name, or an absolute folder path.",
+        "A GitHub repo or folder URL, such as https://github.com/owner/repo/tree/main/plugins/name, or an absolute folder path.",
     }),
   }),
-  success: FidePluginsPrepareResult,
+  success: FidePluginsPrepareResponse,
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false);
@@ -126,8 +126,8 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
   fide_plugin_prepare: McpToolAccess.writesEnvironment(({ source }) =>
     Effect.gen(function* () {
       const sources = yield* PluginSource;
-      const prepared = yield* sources.prepare(source).pipe(Effect.mapError(failure));
-      return toPrepareResult(prepared);
+      const result = yield* sources.prepareOrBrowse(source).pipe(Effect.mapError(failure));
+      return toPrepareResponse(result);
     }),
   ),
   fide_plugin_install: McpToolAccess.writesEnvironment(({ install, inputs, enabledProjectIds }) =>

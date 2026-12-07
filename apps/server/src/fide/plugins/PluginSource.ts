@@ -1,7 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect's realPath is not the kernel's; see `resolveLink`.
 import * as NodeFSP from "node:fs/promises";
 
-import type { FidePluginBundleFile, FidePluginSource } from "@t3tools/contracts";
+import type {
+  FidePluginBundleFile,
+  FidePluginMarketplace,
+  FidePluginSource,
+} from "@t3tools/contracts";
 import { GitCommandError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { definition as githubDefinition } from "@t3tools/source-control-github/shared/definition";
@@ -33,6 +37,11 @@ import {
   type GitHubPluginLocation,
 } from "./GitHubPluginUrl.ts";
 import { PluginManifestError, readPluginFolder, type PluginDefinition } from "./PluginManifest.ts";
+import {
+  MARKETPLACE_MANIFEST_PATHS,
+  MAX_MARKETPLACE_BYTES,
+  parseMarketplaceJson,
+} from "./PluginMarketplace.ts";
 import {
   PluginRecord,
   PluginRecordError,
@@ -94,6 +103,33 @@ export interface PreparedPlugin {
   readonly digest: string;
 }
 
+export type PrepareSourceResult =
+  | { readonly kind: "plugin"; readonly prepared: PreparedPlugin }
+  | { readonly kind: "marketplace"; readonly marketplace: FidePluginMarketplace };
+
+const findTreeMarketplaceManifest = (
+  treeStdout: string,
+  folderPath: string,
+): (typeof MARKETPLACE_MANIFEST_PATHS)[number] | null => {
+  const prefix = folderPath === "" ? "" : `${folderPath}/`;
+  const relativeFiles = new Set<string>();
+  for (const line of treeStdout.split("\n")) {
+    if (!line.startsWith("100644 ") && !line.startsWith("100755 ")) continue;
+    const tab = line.indexOf("\t");
+    if (tab === -1) continue;
+    const fullPath = line.slice(tab + 1).trim();
+    if (!fullPath.startsWith(prefix)) continue;
+    relativeFiles.add(fullPath.slice(prefix.length));
+  }
+  if (relativeFiles.has("plugin.json") || relativeFiles.has(".claude-plugin/plugin.json")) {
+    return null;
+  }
+  for (const candidate of MARKETPLACE_MANIFEST_PATHS) {
+    if (relativeFiles.has(candidate)) return candidate;
+  }
+  return null;
+};
+
 export interface StagedPlugin {
   readonly root: string;
   readonly source?: FidePluginSource | undefined;
@@ -128,6 +164,12 @@ export class PluginSource extends Context.Service<
      * checkout that stays until `withStaged` consumes it, `discard` removes it, or it expires.
      */
     readonly prepare: (source: string) => Effect.Effect<PreparedPlugin, PluginError>;
+    /**
+     * Like `prepare`, but when a GitHub repository or folder has no root plugin manifest and
+     * contains a `marketplace.json` catalog, returns the catalog entries without staging a
+     * checkout.
+     */
+    readonly prepareOrBrowse: (source: string) => Effect.Effect<PrepareSourceResult, PluginError>;
     /** Packages an installed plugin folder into a portable file bundle for cloning. */
     readonly exportBundle: (
       root: string,
@@ -317,6 +359,58 @@ export class PluginSource extends Context.Service<
         const definition = yield* readFolder(root);
         const digest = yield* hashPluginFolder(root).pipe(Effect.provide(io));
         return { definition, install: { root }, digest } satisfies PreparedPlugin;
+      });
+
+      const prepareFolderOrBrowse = Effect.fn("PluginSource.prepareFolderOrBrowse")(function* (
+        folder: string,
+      ): Effect.fn.Return<PrepareSourceResult, PluginError> {
+        const root = path.resolve(folder);
+        const managed = managedFolderProblem(sourcesDir, root, path);
+        if (managed !== undefined) return yield* problem(managed);
+        const hasPluginManifest =
+          (yield* fs
+            .exists(path.join(root, "plugin.json"))
+            .pipe(Effect.orElseSucceed(() => false))) ||
+          (yield* fs
+            .exists(path.join(root, ".claude-plugin", "plugin.json"))
+            .pipe(Effect.orElseSucceed(() => false)));
+        if (!hasPluginManifest) {
+          for (const manifestPath of MARKETPLACE_MANIFEST_PATHS) {
+            const candidate = path.join(root, ...manifestPath.split("/"));
+            const present = yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false));
+            if (!present) continue;
+            const info = yield* fs
+              .stat(candidate)
+              .pipe(
+                Effect.mapError((cause) =>
+                  problem(`Could not read ${candidate} (${cause.message}).`),
+                ),
+              );
+            if (info.type !== "File") continue;
+            if (Number(info.size) > MAX_MARKETPLACE_BYTES) {
+              return yield* problem(
+                `${manifestPath} is larger than ${formatBytes(MAX_MARKETPLACE_BYTES)}, which exceeds Fide's marketplace catalog limit.`,
+              );
+            }
+            const raw = yield* fs
+              .readFileString(candidate)
+              .pipe(
+                Effect.mapError((cause) =>
+                  problem(`Could not read ${candidate} (${cause.message}).`),
+                ),
+              );
+            const parsed = parseMarketplaceJson(raw, {
+              kind: "local",
+              root,
+              manifestPath,
+              joinPath: (...segments) => path.join(...segments),
+            });
+            if (Result.isFailure(parsed)) return yield* problem(parsed.failure);
+            return { kind: "marketplace", marketplace: parsed.success };
+          }
+        }
+        const prepared = yield* prepareFolder(folder);
+        return { kind: "plugin", prepared };
       });
 
       const within = (root: string, target: string) =>
@@ -535,6 +629,33 @@ export class PluginSource extends Context.Service<
             : ["ls-tree", "-r", commit, "--", folderPath],
           { maxOutputBytes: LS_REMOTE_MAX_OUTPUT_BYTES },
         ).pipe(Effect.mapError(readFailure(repository, `inspect ${name}`, anonymous)));
+
+        const marketplaceManifest = findTreeMarketplaceManifest(treeEntries.stdout, folderPath);
+        if (marketplaceManifest !== null) {
+          const fullManifestPath =
+            folderPath === "" ? marketplaceManifest : `${folderPath}/${marketplaceManifest}`;
+          const shown = yield* run(["show", `${commit}:${fullManifestPath}`], {
+            timeoutMs: FETCH_TIMEOUT_MS,
+            maxOutputBytes: MAX_MARKETPLACE_BYTES,
+          }).pipe(
+            Effect.mapError(readFailure(repository, `read ${marketplaceManifest}`, anonymous)),
+          );
+          const source: FidePluginSource = {
+            kind: "github",
+            repository,
+            ref: name,
+            commit,
+            path: folderPath,
+          };
+          const parsed = parseMarketplaceJson(shown.stdout, {
+            kind: "github",
+            source,
+            manifestPath: marketplaceManifest,
+          });
+          if (Result.isFailure(parsed)) return yield* problem(`${label}: ${parsed.failure}`);
+          return { kind: "marketplace" as const, marketplace: parsed.success };
+        }
+
         for (const line of treeEntries.stdout.split("\n")) {
           if (!line.startsWith("160000 ")) continue;
           const tab = line.indexOf("\t");
@@ -567,12 +688,12 @@ export class PluginSource extends Context.Service<
           commit,
           path: folderPath,
         };
-        return { definition, root: folder, source, digest };
+        return { kind: "plugin" as const, definition, root: folder, source, digest };
       });
 
       const prepareGitHub = Effect.fn("PluginSource.prepareGitHub")(function* (
         location: GitHubPluginLocation,
-      ) {
+      ): Effect.fn.Return<PrepareSourceResult, PluginError> {
         const id = yield* random.uuidV4();
         const dir = path.join(sourcesDir, id);
         let counted = false;
@@ -603,6 +724,20 @@ export class PluginSource extends Context.Service<
               ),
             );
           const fetched = yield* fetchPlugin(location, dir);
+          if (fetched.kind === "marketplace") {
+            yield* lock.withPermits(1)(
+              Effect.sync(() => {
+                fetching--;
+                counted = false;
+              }),
+            );
+            yield* removeDir(dir).pipe(
+              Effect.catch((error) =>
+                Effect.logWarning(`Could not remove marketplace fetch folder: ${error.message}`),
+              ),
+            );
+            return { kind: "marketplace" as const, marketplace: fetched.marketplace };
+          }
           const expiresAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(STAGED_PLUGIN_TTL);
           yield* lock.withPermits(1)(
             Effect.sync(() => {
@@ -616,11 +751,14 @@ export class PluginSource extends Context.Service<
             }),
           );
           return {
-            definition: fetched.definition,
-            install: { staged: id },
-            source: fetched.source,
-            digest: fetched.digest,
-          } satisfies PreparedPlugin;
+            kind: "plugin" as const,
+            prepared: {
+              definition: fetched.definition,
+              install: { staged: id },
+              source: fetched.source,
+              digest: fetched.digest,
+            },
+          };
         }).pipe(
           Effect.onError(() =>
             Effect.sync(() => {
@@ -871,20 +1009,39 @@ export class PluginSource extends Context.Service<
         );
       });
 
+      const prepareOrBrowse = Effect.fn("PluginSource.prepareOrBrowse")(function* (
+        input: string,
+      ): Effect.fn.Return<PrepareSourceResult, PluginError> {
+        yield* sweep;
+        const text = input.trim();
+        if (path.isAbsolute(text)) return yield* prepareFolderOrBrowse(text);
+        if (looksLikeUrl(text)) {
+          const location = parseGitHubPluginUrl(text);
+          if (Result.isFailure(location)) return yield* problem(location.failure);
+          return yield* prepareGitHub(location.success);
+        }
+        return yield* problem(
+          `"${text}" is neither an absolute folder path nor a GitHub URL. Enter a path like /home/you/plugins/name, or a URL like ${GITHUB_URL_EXAMPLE}.`,
+        );
+      });
+
       return PluginSource.of({
         prepare: Effect.fn("PluginSource.prepare")(function* (input) {
-          yield* sweep;
-          const text = input.trim();
-          if (path.isAbsolute(text)) return yield* prepareFolder(text);
-          if (looksLikeUrl(text)) {
-            const location = parseGitHubPluginUrl(text);
-            if (Result.isFailure(location)) return yield* problem(location.failure);
-            return yield* prepareGitHub(location.success);
+          const resolved = yield* prepareOrBrowse(input);
+          if (resolved.kind === "marketplace") {
+            const sample = resolved.marketplace.plugins
+              .slice(0, 5)
+              .map((entry) => entry.name)
+              .join(", ");
+            const suffix = resolved.marketplace.plugins.length > 5 ? ", …" : "";
+            return yield* problem(
+              `"${resolved.marketplace.name}" is a plugin marketplace (${resolved.marketplace.manifestPath}) with ${resolved.marketplace.plugins.length} plugin${resolved.marketplace.plugins.length === 1 ? "" : "s"} (${sample}${suffix}). Pick a plugin from the catalog or pass a plugin subfolder URL.`,
+            );
           }
-          return yield* problem(
-            `"${text}" is neither an absolute folder path nor a GitHub URL. Enter a path like /home/you/plugins/name, or a URL like ${GITHUB_URL_EXAMPLE}.`,
-          );
+          return resolved.prepared;
         }),
+
+        prepareOrBrowse,
 
         exportBundle: Effect.fn("PluginSource.exportBundle")(function* (root) {
           return yield* exportBundle(root);

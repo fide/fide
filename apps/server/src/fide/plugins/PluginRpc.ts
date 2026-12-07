@@ -28,6 +28,7 @@ import {
   type FidePluginsOverlapsInput,
   type FidePluginsPrepareBundleInput,
   type FidePluginsPrepareInput,
+  type FidePluginsPrepareResponse,
   type FidePluginsPrepareResult,
   type FidePluginsReadFileInput,
   type FidePluginsRetryInput,
@@ -67,7 +68,7 @@ import { summarizeHook } from "./PluginHookEvents.ts";
 import type { PluginDefinition } from "./PluginManifest.ts";
 import type { PluginOAuth, PluginOAuthError } from "./PluginOAuth.ts";
 import type { InstalledPlugin, PluginError, PluginRecord } from "./PluginRecord.ts";
-import type { PluginSource, PreparedPlugin } from "./PluginSource.ts";
+import type { PluginSource, PrepareSourceResult, PreparedPlugin } from "./PluginSource.ts";
 import type { PluginToolCatalog } from "./PluginToolCatalog.ts";
 
 const toSummary = (definition: PluginDefinition) => ({
@@ -127,6 +128,9 @@ export const toPrepareResult = (prepared: PreparedPlugin): FidePluginsPrepareRes
   digest: prepared.digest,
   definition: toSummary(prepared.definition),
 });
+
+export const toPrepareResponse = (result: PrepareSourceResult): FidePluginsPrepareResponse =>
+  result.kind === "marketplace" ? result.marketplace : toPrepareResult(result.prepared);
 
 const toRpcError = (error: PluginError | PluginOAuthError) =>
   new FidePluginError({ message: error.message });
@@ -221,7 +225,9 @@ export const makePluginRpcHandlers = (
       return { overlaps };
     }),
     [WS_METHODS.fidePluginsPrepare]: (input: FidePluginsPrepareInput) =>
-      withSource((service) => service.prepare(input.source).pipe(Effect.map(toPrepareResult))),
+      withSource((service) =>
+        service.prepareOrBrowse(input.source).pipe(Effect.map(toPrepareResponse)),
+      ),
     [WS_METHODS.fidePluginsExportBundle]: Effect.fn("PluginRpc.exportBundle")(function* (
       input: FidePluginsExportBundleInput,
     ) {
