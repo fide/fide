@@ -282,7 +282,7 @@ export class PluginSource extends Context.Service<
       const authorizationHeader = Effect.fn("PluginSource.authorizationHeader")(function* (
         repository: string,
       ) {
-        const forge = drivers.find(({ driver }) => driver.kind === githubDefinition.kind)?.instance;
+        const forge = yield* drivers.get(githubDefinition.kind);
         if (forge?.gitAuthorizationHeader === undefined) {
           return yield* problem(
             `This server cannot read ${repository}: its GitHub support provides no git credential.`,

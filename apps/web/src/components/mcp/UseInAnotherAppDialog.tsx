@@ -19,7 +19,6 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
 import * as Result from "effect/Result";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -40,7 +39,6 @@ import {
 } from "~/hooks/useCopyToClipboard";
 import { useNowSecond } from "~/hooks/useNowSecond";
 import { readLocalApi } from "~/localApi";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   type EnvironmentPresentation,
   useEnvironmentIdentities,
@@ -64,47 +62,22 @@ import { toastManager } from "../ui/toast";
 import { WizardFooter, WizardHeader, WizardPanel, WizardSteps } from "../ui/wizard";
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
+import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 
-const requestAtom = Atom.make<{
-  readonly environmentId: EnvironmentId | null;
-  readonly projectId: ProjectId | null;
-} | null>(null).pipe(Atom.keepAlive, Atom.withLabel("mcp:use-in-another-app"));
-
-/** Opens the wizard for `environmentId`, or for the one Sharing & access picks when null. */
-export function openUseInAnotherApp(
-  environmentId: EnvironmentId | null,
-  projectId: ProjectId | null = null,
-): void {
-  appAtomRegistry.set(requestAtom, { environmentId, projectId });
-}
-
-const close = () => appAtomRegistry.set(requestAtom, null);
-
-/** Hosted once at the root, so Cmd-K and Settings can open it from anywhere. */
-export function UseInAnotherAppDialogHost() {
-  const request = useAtomValue(requestAtom);
-  return request === null ? null : (
-    <UseInAnotherAppDialog
-      requested={request.environmentId}
-      requestedProjectId={request.projectId}
-    />
-  );
-}
-
-function UseInAnotherAppDialog({
+export function UseInAnotherAppDialog({
   requested,
-  requestedProjectId,
+  requestedProjectId = null,
 }: {
   readonly requested: EnvironmentId | null;
-  readonly requestedProjectId: ProjectId | null;
+  readonly requestedProjectId?: ProjectId | null;
 }) {
   const gt = useGT();
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
+    <Dialog open onOpenChange={(open) => (open ? undefined : closeUseInAnotherApp())}>
       <FideUseInAnotherApp
         requestedEnvironmentId={requested}
         requestedProjectId={requestedProjectId}
-        onClose={close}
+        onClose={closeUseInAnotherApp}
         renderMcp={({ environment, label, onBackToTarget }) => {
           const title = `${gt`Use T3 Code in another app`} · ${label || "T3 Code"}`;
           return hasCloudPublicConfig() ? (
@@ -135,7 +108,7 @@ function UseInAnotherAppDialog({
                 <Button variant="outline" onClick={onBackToTarget}>
                   <T>Back</T>
                 </Button>
-                <Button variant="outline" onClick={close}>
+                <Button variant="outline" onClick={closeUseInAnotherApp}>
                   <T>Cancel</T>
                 </Button>
               </WizardFooter>
@@ -256,12 +229,12 @@ function Wizard({
           <T>Back</T>
         </Button>
         {!open || step !== 2 ? (
-          <Button variant="outline" onClick={close}>
+          <Button variant="outline" onClick={closeUseInAnotherApp}>
             <T>Cancel</T>
           </Button>
         ) : null}
         {open && step === 2 ? (
-          <Button onClick={close}>
+          <Button onClick={closeUseInAnotherApp}>
             <T>Done</T>
           </Button>
         ) : (
@@ -475,7 +448,7 @@ function GateScreen({
           {/* Clerk's sign-in is its own modal, so this dialog closes first. */}
           <Button
             onClick={() => {
-              close();
+              closeUseInAnotherApp();
               openAuthPrompt();
             }}
           >
@@ -967,7 +940,7 @@ function ManageAccessButton({
     <Button
       variant="ghost"
       onClick={() => {
-        close();
+        closeUseInAnotherApp();
         void navigate({ to: "/settings/access", search: { machine: environment.environmentId } });
       }}
     >

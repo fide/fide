@@ -201,9 +201,13 @@ const makeSource = (input: {
         Layer.provideMerge(PluginRecord.layer),
         Layer.provideMerge(recordedGit),
         Layer.provideMerge(
-          Layer.succeed(SourceControlBuiltInDrivers.SourceControlDrivers, [
-            { driver: { kind: githubDefinition.kind, definition: githubDefinition }, instance },
-          ]),
+          Layer.succeed(SourceControlBuiltInDrivers.SourceControlDrivers, {
+            kinds: [githubDefinition.kind],
+            get: (kind) => Effect.succeed(kind === githubDefinition.kind ? instance : null),
+            loaded: () => [
+              { driver: { kind: githubDefinition.kind, definition: githubDefinition }, instance },
+            ],
+          }),
         ),
         Layer.provideMerge(
           Layer.succeed(
