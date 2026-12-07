@@ -19,6 +19,24 @@ type CallTool = (
   args: Readonly<Record<string, unknown>>,
 ) => Effect.Effect<FidePluginsCallToolResult, FidePluginError>;
 
+/** A hook's tool call on its plugin's server; the tool need not be among the server's picked tools. */
+export interface PluginHookToolCall {
+  readonly plugin: string;
+  readonly server: string;
+  readonly tool: string;
+  readonly input: Readonly<Record<string, unknown>>;
+}
+
+export interface PluginHookToolResult {
+  readonly isError: boolean;
+  /** The result's text, with the plugin's secrets redacted from an error. */
+  readonly text: string;
+}
+
+type CallHookTool = (
+  call: PluginHookToolCall,
+) => Effect.Effect<PluginHookToolResult, FidePluginError>;
+
 export interface PluginToolSummary {
   readonly plugin: string;
   readonly description?: string;
@@ -68,6 +86,13 @@ export class PluginToolCatalog extends Context.Service<
     readonly retry: (pluginName?: string) => Effect.Effect<void>;
     readonly setCallToolHandler: (handler: CallTool | undefined) => void;
     readonly callTool: CallTool;
+    readonly setCallHookToolHandler: (handler: CallHookTool | undefined) => void;
+    readonly callHookTool: CallHookTool;
+    /** The live status of one declared MCP server; undefined while none is recorded for it. */
+    readonly serverStatus: (
+      plugin: string,
+      server: string,
+    ) => FidePluginMcpServerStatus | undefined;
     readonly setSyncHandler: (handler: () => Effect.Effect<void>) => void;
     readonly sync: () => Effect.Effect<void>;
     readonly setDisconnectHandler: (
@@ -81,6 +106,7 @@ export class PluginToolCatalog extends Context.Service<
     let runtime: PluginRuntimeSnapshot = emptyRuntimeSnapshot;
     let retryHandler: (pluginName?: string) => Effect.Effect<void> = () => Effect.void;
     let callToolHandler: CallTool | undefined;
+    let callHookToolHandler: CallHookTool | undefined;
     let syncHandler: () => Effect.Effect<void> = () => Effect.void;
     let disconnectHandler: (pluginName: string, serverName: string) => Effect.Effect<void> = () =>
       Effect.void;
@@ -142,6 +168,16 @@ export class PluginToolCatalog extends Context.Service<
         }
         return yield* callToolHandler(plugin, toolName, args);
       }),
+      setCallHookToolHandler: (handler) => {
+        callHookToolHandler = handler;
+      },
+      callHookTool: Effect.fn("PluginToolCatalog.callHookTool")(function* (call) {
+        if (callHookToolHandler === undefined) {
+          return yield* new FidePluginError({ message: "Plugin MCP connections are unavailable." });
+        }
+        return yield* callHookToolHandler(call);
+      }),
+      serverStatus: (plugin, server) => runtime.servers.get(`${plugin}/${server}`),
       setSyncHandler: (handler) => {
         syncHandler = handler;
       },

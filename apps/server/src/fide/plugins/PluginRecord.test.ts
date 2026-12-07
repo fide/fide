@@ -10,7 +10,7 @@ import * as Result from "effect/Result";
 
 import * as ServerConfig from "../../config.ts";
 import { PluginManifestError } from "./PluginManifest.ts";
-import { PluginRecord, PluginRecordError } from "./PluginRecord.ts";
+import { hooksFingerprint, PluginRecord, PluginRecordError } from "./PluginRecord.ts";
 
 const pluginSchema = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const projectA = ProjectId.make("project-a");
@@ -557,4 +557,175 @@ it.effect(
         assert.deepStrictEqual(yield* record.resolveInputs("threebot"), { mode: "managed" });
       }),
     ),
+);
+
+const mcpSchema = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
+
+const writeHookPlugin = (hooks: ReadonlyArray<Record<string, unknown>>, existingRoot?: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = existingRoot ?? (yield* fs.makeTempDirectoryScoped());
+    yield* fs.writeFileString(
+      path.join(root, "plugin.json"),
+      JSON.stringify({
+        $schema: pluginSchema,
+        name: "linear",
+        extensions: { "work.fide": { mcpServers: { linear: { tools: ["get_issue"] } }, hooks } },
+      }),
+    );
+    yield* fs.writeFileString(
+      path.join(root, "mcp.json"),
+      JSON.stringify({
+        $schema: mcpSchema,
+        mcpServers: { linear: { type: "streamable-http", url: "https://mcp.linear.app/mcp" } },
+      }),
+    );
+    return root;
+  });
+
+const commentHook = {
+  event: "thread.settled",
+  server: "linear",
+  tool: "save_comment",
+  input: { issue: "${issues.linear.0.key}", body: "Done: ${reply.text}" },
+};
+
+it("fingerprints a hook by what it sends and where, not by its order or literal input", () => {
+  const fingerprint = (hooks: ReadonlyArray<unknown>) =>
+    hooksFingerprint(hooks as Parameters<typeof hooksFingerprint>[0]);
+  const created = {
+    event: "thread.created",
+    server: "linear",
+    tool: "log",
+    input: { id: "${thread.id}" },
+  };
+  const base = fingerprint([commentHook, created]);
+  assert.isUndefined(fingerprint([]));
+  assert.match(base!, /^sha256:[0-9a-f]{64}$/);
+  assert.strictEqual(fingerprint([created, commentHook]), base);
+  // A literal in the input, and a written-out default, leave what is sent unchanged.
+  assert.strictEqual(
+    fingerprint([{ ...commentHook, input: { ...commentHook.input, label: "x" } }, created]),
+    base,
+  );
+  assert.strictEqual(
+    fingerprint([commentHook, created]),
+    fingerprint([{ ...commentHook }, created]),
+  );
+  const turn = {
+    event: "turn.completed",
+    server: "linear",
+    tool: "log",
+    input: { r: "${reply.text}" },
+  };
+  assert.strictEqual(
+    fingerprint([{ ...turn, statuses: ["completed"], includeSubagents: false }]),
+    fingerprint([turn]),
+  );
+  const prompt = {
+    event: "prompt.submit",
+    server: "linear",
+    tool: "check",
+    input: { p: "${prompt.text}" },
+  };
+  // Blocking on failure changes what a hook can do to every prompt, so it needs review again.
+  assert.strictEqual(fingerprint([{ ...prompt, onFailure: "continue" }]), fingerprint([prompt]));
+  assert.notStrictEqual(fingerprint([{ ...prompt, onFailure: "block" }]), fingerprint([prompt]));
+  // What is sent, where it goes, and when it fires each change it.
+  const changes = [
+    { ...commentHook, input: { ...commentHook.input, extra: "${thread.title}" } },
+    { ...commentHook, tool: "other" },
+    { ...commentHook, server: "elsewhere" },
+    { ...commentHook, event: "thread.created" },
+  ];
+  for (const changed of changes) assert.notStrictEqual(fingerprint([changed, created]), base);
+  assert.notStrictEqual(fingerprint([{ ...turn, statuses: ["failed"] }]), fingerprint([turn]));
+  assert.notStrictEqual(fingerprint([{ ...turn, includeSubagents: true }]), fingerprint([turn]));
+});
+
+it.effect("runs a plugin's hooks only once the user approved the fingerprint they reviewed", () =>
+  run(
+    Effect.gen(function* () {
+      const { record } = yield* setup;
+      const root = yield* writeHookPlugin([commentHook]);
+      const reviewed = yield* record.install({ root, enabledProjectIds: [projectA] });
+      assert.isTrue(reviewed.hooksPendingReview);
+      assert.isUndefined(reviewed.approvedHooksFingerprint);
+      // An agent's install leaves hooks for the user: they are listed but not approved.
+      const [pending] = yield* record.hooksForProject(projectA);
+      assert.isTrue(pending?.pendingReview);
+
+      const stale = yield* failureOf(
+        record.approveHooks({ name: "linear", fingerprint: "sha256:old" }),
+      );
+      assert.include(stale.message, "changed since you reviewed");
+
+      const approved = yield* record.approveHooks({
+        name: "linear",
+        fingerprint: reviewed.hooksFingerprint!,
+      });
+      assert.isFalse(approved.hooksPendingReview);
+      assert.strictEqual(approved.approvedHooksFingerprint, reviewed.hooksFingerprint);
+      const [running] = yield* record.hooksForProject(projectA);
+      assert.isFalse(running?.pendingReview);
+      assert.deepStrictEqual(yield* record.hooksForProject(projectB), []);
+    }),
+  ),
+);
+
+it.effect("approves hooks at install when the user reviewed them", () =>
+  run(
+    Effect.gen(function* () {
+      const { record } = yield* setup;
+      const root = yield* writeHookPlugin([commentHook]);
+      const installed = yield* record.install({
+        root,
+        approveHooks: true,
+        enabledProjectIds: [projectA],
+      });
+      assert.isFalse(installed.hooksPendingReview);
+      assert.strictEqual(installed.approvedHooksFingerprint, installed.hooksFingerprint);
+      const [entry] = yield* record.hooksForProject(projectA);
+      assert.isFalse(entry?.pendingReview);
+    }),
+  ),
+);
+
+it.effect("holds an edited folder manifest's new hook until the user approves it again", () =>
+  run(
+    Effect.gen(function* () {
+      const { record, base } = yield* setup;
+      const root = yield* writeHookPlugin([commentHook]);
+      yield* record.install({ root, approveHooks: true, enabledProjectIds: [projectA] });
+      const [before] = yield* record.hooksForProject(projectA);
+      assert.isFalse(before?.pendingReview);
+
+      // The folder is read from disk each time, so an edit takes effect without a new install.
+      yield* writeHookPlugin(
+        [
+          commentHook,
+          { event: "thread.created", server: "linear", tool: "log", input: { all: "${event}" } },
+        ],
+        root,
+      );
+      const [edited] = yield* record.hooksForProject(projectA);
+      assert.lengthOf(edited!.hooks, 2);
+      assert.isTrue(edited?.pendingReview);
+      const [listed] = yield* record.list();
+      assert.isTrue(listed?.hooksPendingReview);
+      assert.notStrictEqual(listed?.hooksFingerprint, listed?.approvedHooksFingerprint);
+
+      // Approval survives a restart, and reverting the edit restores the approved state.
+      const restarted = yield* makeRecord(base);
+      const [afterRestart] = yield* restarted.record.hooksForProject(projectA);
+      assert.isTrue(afterRestart?.pendingReview);
+      yield* restarted.record.approveHooks({
+        name: "linear",
+        fingerprint: afterRestart!.fingerprint,
+      });
+      const [approvedAgain] = yield* record.hooksForProject(projectA);
+      assert.isFalse(approvedAgain?.pendingReview);
+    }),
+  ),
 );

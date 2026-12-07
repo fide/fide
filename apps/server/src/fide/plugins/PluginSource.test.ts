@@ -887,44 +887,46 @@ it.effect("limits how many fetched plugins wait at once, and frees a slot on dis
   ),
 );
 
-it.effect("pins a folder digest across prepare and install and rejects local edits after preview", () =>
-  run(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { source, record } = yield* setup();
-      const handlers = makePluginRpcHandlers(record, source, unusedProjectContext);
-      const localRoot = yield* fs.makeTempDirectoryScoped({ prefix: "fide-plugin-digest-" });
-      yield* fs.writeFileString(path.join(localRoot, "plugin.json"), manifest("local-digest"));
-      yield* fs.makeDirectory(path.join(localRoot, "skills", "hi"), { recursive: true });
-      yield* fs.writeFileString(
-        path.join(localRoot, "skills", "hi", "SKILL.md"),
-        "---\nname: hi\ndescription: Say hi.\n---\nHi.\n",
-      );
+it.effect(
+  "pins a folder digest across prepare and install and rejects local edits after preview",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { source, record } = yield* setup();
+        const handlers = makePluginRpcHandlers(record, source, unusedProjectContext);
+        const localRoot = yield* fs.makeTempDirectoryScoped({ prefix: "fide-plugin-digest-" });
+        yield* fs.writeFileString(path.join(localRoot, "plugin.json"), manifest("local-digest"));
+        yield* fs.makeDirectory(path.join(localRoot, "skills", "hi"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(localRoot, "skills", "hi", "SKILL.md"),
+          "---\nname: hi\ndescription: Say hi.\n---\nHi.\n",
+        );
 
-      const prepared = yield* handlers[WS_METHODS.fidePluginsPrepare]({ source: localRoot });
-      assert.isTrue(prepared.digest?.startsWith("sha256:"));
+        const prepared = yield* handlers[WS_METHODS.fidePluginsPrepare]({ source: localRoot });
+        assert.isTrue(prepared.digest?.startsWith("sha256:"));
 
-      // Mutate a file after preview; install with expectedDigest must reject.
-      yield* fs.writeFileString(
-        path.join(localRoot, "skills", "hi", "SKILL.md"),
-        "---\nname: hi\ndescription: Changed after preview.\n---\nHi.\n",
-      );
-      const mismatch = yield* handlers[WS_METHODS.fidePluginsInstall]({
-        ...prepared.install,
-        ...(prepared.digest === undefined ? {} : { expectedDigest: prepared.digest }),
-      }).pipe(Effect.flip);
-      assert.include(mismatch.message, "changed since it was previewed");
+        // Mutate a file after preview; install with expectedDigest must reject.
+        yield* fs.writeFileString(
+          path.join(localRoot, "skills", "hi", "SKILL.md"),
+          "---\nname: hi\ndescription: Changed after preview.\n---\nHi.\n",
+        );
+        const mismatch = yield* handlers[WS_METHODS.fidePluginsInstall]({
+          ...prepared.install,
+          ...(prepared.digest === undefined ? {} : { expectedDigest: prepared.digest }),
+        }).pipe(Effect.flip);
+        assert.include(mismatch.message, "changed since it was previewed");
 
-      // Re-preview and install with the matching digest succeeds and persists digest.
-      const fresh = yield* handlers[WS_METHODS.fidePluginsPrepare]({ source: localRoot });
-      const installed = yield* handlers[WS_METHODS.fidePluginsInstall]({
-        ...fresh.install,
-        ...(fresh.digest === undefined ? {} : { expectedDigest: fresh.digest }),
-      });
-      assert.strictEqual(installed.digest, fresh.digest);
-    }),
-  ),
+        // Re-preview and install with the matching digest succeeds and persists digest.
+        const fresh = yield* handlers[WS_METHODS.fidePluginsPrepare]({ source: localRoot });
+        const installed = yield* handlers[WS_METHODS.fidePluginsInstall]({
+          ...fresh.install,
+          ...(fresh.digest === undefined ? {} : { expectedDigest: fresh.digest }),
+        });
+        assert.strictEqual(installed.digest, fresh.digest);
+      }),
+    ),
 );
 
 it.effect("enforces GitHub fetch file-count, file-size, total-size, and submodule limits", () =>
@@ -932,44 +934,112 @@ it.effect("enforces GitHub fetch file-count, file-size, total-size, and submodul
     Effect.gen(function* () {
       const { source, sourcesDir, entries } = yield* setup();
 
-      const tooManyFiles = yield* source
-        .prepare(treeUrl("main/plugins/joke"))
-        .pipe(
-          Effect.provideService(PluginFetchLimits, {
-            maxFiles: 1,
-            maxFileBytes: 5 * 1024 * 1024,
-            maxTotalBytes: 25 * 1024 * 1024,
-          }),
-          Effect.flip,
-        );
+      const tooManyFiles = yield* source.prepare(treeUrl("main/plugins/joke")).pipe(
+        Effect.provideService(PluginFetchLimits, {
+          maxFiles: 1,
+          maxFileBytes: 5 * 1024 * 1024,
+          maxTotalBytes: 25 * 1024 * 1024,
+        }),
+        Effect.flip,
+      );
       assert.include(tooManyFiles.message, "more than 1 files");
       assert.deepStrictEqual(yield* entries(sourcesDir), []);
 
-      const fileTooBig = yield* source
-        .prepare(treeUrl("main/plugins/joke"))
-        .pipe(
-          Effect.provideService(PluginFetchLimits, {
-            maxFiles: 500,
-            maxFileBytes: 10,
-            maxTotalBytes: 25 * 1024 * 1024,
-          }),
-          Effect.flip,
-        );
+      const fileTooBig = yield* source.prepare(treeUrl("main/plugins/joke")).pipe(
+        Effect.provideService(PluginFetchLimits, {
+          maxFiles: 500,
+          maxFileBytes: 10,
+          maxTotalBytes: 25 * 1024 * 1024,
+        }),
+        Effect.flip,
+      );
       assert.include(fileTooBig.message, "larger than 10 bytes");
       assert.deepStrictEqual(yield* entries(sourcesDir), []);
 
-      const totalTooBig = yield* source
-        .prepare(treeUrl("main/plugins/joke"))
-        .pipe(
-          Effect.provideService(PluginFetchLimits, {
-            maxFiles: 500,
-            maxFileBytes: 5 * 1024 * 1024,
-            maxTotalBytes: 50,
-          }),
-          Effect.flip,
-        );
+      const totalTooBig = yield* source.prepare(treeUrl("main/plugins/joke")).pipe(
+        Effect.provideService(PluginFetchLimits, {
+          maxFiles: 500,
+          maxFileBytes: 5 * 1024 * 1024,
+          maxTotalBytes: 50,
+        }),
+        Effect.flip,
+      );
       assert.include(totalTooBig.message, "larger than 50 bytes");
       assert.deepStrictEqual(yield* entries(sourcesDir), []);
+    }),
+  ),
+);
+
+it.effect("exports an installed plugin bundle and stages it cleanly on a target", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { source: srcPluginSource, record: srcRecord } = yield* setup();
+      const { source: dstPluginSource, record: dstRecord } = yield* setup();
+      const srcHandlers = makePluginRpcHandlers(srcRecord, srcPluginSource, unusedProjectContext);
+      const dstHandlers = makePluginRpcHandlers(dstRecord, dstPluginSource, unusedProjectContext);
+
+      const localRoot = yield* fs.makeTempDirectoryScoped({ prefix: "fide-plugin-clone-src-" });
+      yield* fs.writeFileString(path.join(localRoot, "plugin.json"), manifest("clone-demo"));
+      yield* fs.makeDirectory(path.join(localRoot, "skills", "greet"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(localRoot, "skills", "greet", "SKILL.md"),
+        "---\nname: greet\ndescription: Say hello.\n---\nHello.\n",
+      );
+
+      yield* srcHandlers[WS_METHODS.fidePluginsInstall]({ root: localRoot });
+      const bundle = yield* srcHandlers[WS_METHODS.fidePluginsExportBundle]({
+        name: "clone-demo",
+      });
+      assert.strictEqual(bundle.name, "clone-demo");
+      assert.deepStrictEqual(
+        bundle.files.map((file) => file.path),
+        ["plugin.json", "skills/greet/SKILL.md"],
+      );
+
+      // Path traversal must be rejected before writing anything.
+      const traversal = yield* dstHandlers[WS_METHODS.fidePluginsPrepareBundle]({
+        files: [{ path: "../escape.txt", contentBase64: Buffer.from("nope").toString("base64") }],
+      }).pipe(Effect.flip);
+      assert.include(traversal.message, "Invalid file path");
+
+      const prepared = yield* dstHandlers[WS_METHODS.fidePluginsPrepareBundle]({
+        files: bundle.files,
+      });
+      assert.strictEqual(prepared.name, "clone-demo");
+      assert.isTrue("staged" in prepared.install);
+
+      const installed = yield* dstHandlers[WS_METHODS.fidePluginsInstall]({
+        ...prepared.install,
+        ...(prepared.digest === undefined ? {} : { expectedDigest: prepared.digest }),
+      });
+      assert.strictEqual(installed.name, "clone-demo");
+      assert.strictEqual(installed.digest, prepared.digest);
+      assert.strictEqual(installed.definition.status, "ok");
+
+      // Exporting an uninstalled plugin folder directly by absolute path also succeeds.
+      const uninstalledRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "fide-plugin-clone-folder-",
+      });
+      yield* fs.writeFileString(
+        path.join(uninstalledRoot, "plugin.json"),
+        manifest("folder-clone"),
+      );
+      const folderBundle = yield* srcHandlers[WS_METHODS.fidePluginsExportBundle]({
+        root: uninstalledRoot,
+      });
+      assert.strictEqual(folderBundle.name, "folder-clone");
+      assert.deepStrictEqual(
+        folderBundle.files.map((file) => file.path),
+        ["plugin.json"],
+      );
+
+      // Relative paths must be rejected.
+      const relativeErr = yield* srcHandlers[WS_METHODS.fidePluginsExportBundle]({
+        root: "relative/plugin",
+      }).pipe(Effect.flip);
+      assert.include(relativeErr.message, "not an absolute folder path");
     }),
   ),
 );

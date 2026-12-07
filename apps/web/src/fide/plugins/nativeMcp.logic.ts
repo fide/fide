@@ -65,7 +65,7 @@ export const nativeMcpActions = (permissions: NativeMcpPermissions) => {
   };
 };
 
-/** What a Move or Copy into Fide will do, as plain sentences for the confirmation dialog. */
+/** What a Move or Copy into Fide will do, as plain sentences for the transfer page. */
 export const nativeMcpTransferNotes = (
   server: Pick<FideNativeMcpServer, "hasSecrets" | "filePath" | "droppedKeys">,
   removeFromProvider: boolean,

@@ -1,43 +1,84 @@
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useMatches } from "@tanstack/react-router";
+import { ArrowLeftIcon } from "lucide-react";
 
 import {
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbSeparator,
 } from "~/components/WorkspaceBreadcrumb";
+import {
+  clearFideSettingsDetailParams,
+  resolveFideSettingsDetailBackNav,
+  type FideSettingsDetailBackNav,
+} from "../settingsDetailNav";
 
-export function useFideSelectedPluginBreadcrumb(pathname: string): string | undefined {
-  return useLocation({
-    select: (location) => {
-      if (pathname !== "/settings/tools") return undefined;
-      const candidate = (location.search as Record<string, unknown> | undefined)?.plugin;
-      return typeof candidate === "string" && candidate.trim().length > 0
-        ? candidate.trim()
-        : undefined;
-    },
+/** The open settings detail view's back target; follows the committed match like the page chrome. */
+export function useFideSettingsDetailBackNav(pathname: string): FideSettingsDetailBackNav | null {
+  const search = useMatches({
+    select: (matches) => matches.at(-1)?.search as Record<string, unknown> | undefined,
   });
+  return resolveFideSettingsDetailBackNav(pathname, search ?? {});
 }
 
-export function FidePluginBreadcrumbTrail({
+function DetailListLink({
+  target,
+  className,
+  children,
+}: {
+  readonly target: FideSettingsDetailBackNav;
+  readonly className: string;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <Link
+      to={target.to}
+      search={(prev: Record<string, unknown>) =>
+        clearFideSettingsDetailParams(prev, target.clearParams)
+      }
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Replaces the settings scope sentence while a detail view is open. */
+export function FideSettingsDetailBackLink({
+  target,
+}: {
+  readonly target: FideSettingsDetailBackNav;
+}) {
+  return (
+    <p className="px-3 text-sm sm:px-4">
+      <DetailListLink
+        target={target}
+        className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeftIcon aria-hidden className="size-3.5 shrink-0" />
+        {target.label}
+      </DetailListLink>
+    </p>
+  );
+}
+
+export function FideSettingsDetailBreadcrumbTrail({
   sectionLabel,
-  pluginName,
+  target,
+  detailTitle,
 }: {
   readonly sectionLabel: string;
-  readonly pluginName: string;
+  readonly target: FideSettingsDetailBackNav;
+  readonly detailTitle: string;
 }) {
   return (
     <>
       <WorkspaceBreadcrumbItem>
-        <Link
-          to="/settings/tools"
-          search={(prev) => ({ ...prev, tab: undefined, plugin: undefined })}
-          className="hover:text-foreground"
-        >
+        <DetailListLink target={target} className="hover:text-foreground">
           {sectionLabel}
-        </Link>
+        </DetailListLink>
       </WorkspaceBreadcrumbItem>
       <WorkspaceBreadcrumbSeparator />
       <WorkspaceBreadcrumbItem current className="truncate">
-        {pluginName}
+        {detailTitle}
       </WorkspaceBreadcrumbItem>
     </>
   );

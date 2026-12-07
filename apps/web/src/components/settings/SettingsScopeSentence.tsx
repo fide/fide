@@ -73,7 +73,7 @@ interface SettingsScopeMenuProps {
   readonly onChange: (next: SettingsScopeSearch) => void;
 }
 
-export function SettingsScopeSentence() {
+export function SettingsScopeSentence({ prefix }: { readonly prefix?: string | undefined } = {}) {
   const scope = useOptionalSettingsScope();
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
@@ -91,6 +91,26 @@ export function SettingsScopeSentence() {
   const environment = <EnvironmentScopeMenu {...props} />;
   const checkout = <CheckoutScopeMenu {...props} />;
   const onEnvironment = scope.search.machine || scope.scope.kind === "checkout";
+  if (prefix !== undefined) {
+    return (
+      <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="shrink-0">{prefix}</span>
+          {project}
+        </span>
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="shrink-0">{onEnvironment ? "on" : "across"}</span>
+          {environment}
+        </span>
+        {hasCheckouts ? (
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="shrink-0">in</span>
+            {checkout}
+          </span>
+        ) : null}
+      </p>
+    );
+  }
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
       {onEnvironment && hasCheckouts ? (

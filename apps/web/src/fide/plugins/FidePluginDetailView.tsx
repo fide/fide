@@ -1,10 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, FidePluginEntry, ProjectId } from "@t3tools/contracts";
-import { ChevronRightIcon, PuzzleIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { AsyncResult } from "effect/reactivity";
+import {
+  BookOpenIcon,
+  ChevronRightIcon,
+  FileCode2Icon,
+  PuzzleIcon,
+  RefreshCwIcon,
+  ServerIcon,
+  Trash2Icon,
+  WebhookIcon,
+} from "lucide-react";
+import { useState, type ComponentType } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
-import { ITEM_ROW_CLASSNAME } from "~/components/settings/itemRows";
-import { SettingsGroup } from "~/components/settings/SettingsGroup";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -17,10 +26,18 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Switch } from "~/components/ui/switch";
+import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { failureMessage, pluginCommandOptions, updateInputsCommand } from "./pluginCommands";
+import { FideCopyablePath } from "../FideCopyablePath";
+import {
+  failureMessage,
+  pluginCommandOptions,
+  pluginFilesList,
+  updateInputsCommand,
+} from "./pluginCommands";
 import {
   buildUpdateInputs,
   hiddenSavedInputs,
@@ -32,9 +49,14 @@ import {
   type InputSpecs,
 } from "./pluginInputs";
 import { PluginInputsFields } from "./PluginInputsFields";
-import { PluginContentSections, PluginMcpServersSection } from "./PluginInspectSections";
+import { PluginHooksSection } from "./PluginHooksSection";
 import {
-  formatMcpServerSummary,
+  mcpServerViews,
+  PluginFilesTab,
+  PluginMcpServersSection,
+  PluginSkillsTab,
+} from "./PluginInspectSections";
+import {
   isUnsupportedPluginRpc,
   pluginConnectingServers,
   pluginHasRuntimeIssues,
@@ -51,36 +73,29 @@ import {
   type ScopeEnvironment,
 } from "./pluginScope";
 import { PluginSourceLink } from "./PluginSourceLink";
+import { useReadPluginFile } from "./useReadPluginFile";
 
 type InstalledRow = Extract<ProjectPluginRow, { readonly kind: "installed" }>;
+type PluginDetailTab = "overview" | "mcp" | "skills" | "hooks" | "files";
 
 const countLabel = (count: number, singular: string) =>
   `${count} ${count === 1 ? singular : `${singular}s`}`;
 
-const pluginCapabilities = (plugin: FidePluginEntry) => {
+const pluginNotes = (plugin: FidePluginEntry): readonly string[] => {
   const { definition } = plugin;
-  if (definition.status !== "ok") return { parts: [] as string[], notes: [] as string[] };
-  const parts = [
-    definition.skills.length > 0
-      ? `Skills: ${definition.skills.map((skill) => skill.name).join(", ")}`
-      : null,
-    formatMcpServerSummary(plugin),
-  ].filter((part): part is string => part !== null);
+  if (definition.status !== "ok") return [];
   const skipped = definition.skipped ?? [];
   const skippedReasons = new Set(skipped.map((item) => item.reason));
   const advisoryWarnings = definition.warnings.filter(
     (warning) => ![...skippedReasons].some((reason) => warning.includes(reason)),
   );
-  const notes = [
-    ...advisoryWarnings,
-    ...skipped.map((item) => `Skipped ${item.name}: ${item.reason}`),
-  ];
-  return { parts, notes };
+  return [...advisoryWarnings, ...skipped.map((item) => `Skipped ${item.name}: ${item.reason}`)];
 };
 
 export function FidePluginDetailView({
   detail,
-  multiEnvironmentScope,
+  selectedEnvironmentId,
+  otherInstallableEnvironments,
   projectTitle,
   allProjects,
   busy,
@@ -88,7 +103,6 @@ export function FidePluginDetailView({
   loading,
   connectedCount,
   onBack,
-  onSelectEnvironment,
   onRefresh,
   onRetryPlugin,
   onOAuthChanged,
@@ -97,9 +111,11 @@ export function FidePluginDetailView({
   onSetProjectEnabled,
   onSetScopedProjectEnabled,
   onInstallMissing,
+  onInstallOnAnotherEnvironment,
 }: {
   readonly detail: PluginDetailView;
-  readonly multiEnvironmentScope: boolean;
+  readonly selectedEnvironmentId?: string | undefined;
+  readonly otherInstallableEnvironments: number;
   readonly projectTitle: string;
   readonly allProjects: ReadonlyArray<{
     readonly id: ProjectId;
@@ -112,7 +128,6 @@ export function FidePluginDetailView({
   readonly loading: boolean;
   readonly connectedCount: number;
   readonly onBack: () => void;
-  readonly onSelectEnvironment: (environmentId: EnvironmentId) => void;
   readonly onRefresh: () => void;
   readonly onRetryPlugin: (environment: ScopeEnvironment, name: string) => void;
   readonly onOAuthChanged: (environmentId: EnvironmentId) => void;
@@ -126,8 +141,12 @@ export function FidePluginDetailView({
   ) => void;
   readonly onSetScopedProjectEnabled: (row: InstalledRow, enabled: boolean) => void;
   readonly onInstallMissing: (rows: readonly PluginDetailMissingEnvironment[]) => void;
+  readonly onInstallOnAnotherEnvironment: (item: PluginDetailInstalledEnvironment) => void;
 }) {
-  const activeItem = multiEnvironmentScope ? undefined : detail.installed[0];
+  const activeItem =
+    (selectedEnvironmentId !== undefined
+      ? detail.installed.find((item) => item.environment.environmentId === selectedEnvironmentId)
+      : undefined) ?? detail.installed[0];
   const headerEntry = activeItem?.entry ?? detail.entry;
   const version = headerEntry?.version;
   const description =
@@ -146,23 +165,32 @@ export function FidePluginDetailView({
       : `${activeItem.environment.environmentId}\n${activeItem.entry.name}`;
   const activeBusy = activeKey !== null && busy.has(activeKey);
   const activeError = activeKey === null ? undefined : errors[activeKey];
-  const activeCapabilities = activeItem === undefined ? null : pluginCapabilities(activeItem.entry);
   const activeHasIssues = activeItem !== undefined && pluginHasRuntimeIssues(activeItem.entry);
-  const activeStatusBadge =
-    activeItem === undefined ? null : statusBadgeFor(activeItem, activeProjects);
+  const activeStatusBadge = activeItem === undefined ? null : statusBadgeFor(activeItem);
   const activeExecutionTier =
     activeItem !== undefined && activeItem.entry.definition.status === "ok"
       ? activeItem.entry.definition.executionTier
       : undefined;
-  const githubMissing = detail.missing.filter((row) => row.install.kind === "github");
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3 px-3 sm:px-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 ps-3 pe-10 sm:ps-4">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <PuzzleIcon className="size-4.5 shrink-0 text-foreground" />
             <h2 className="truncate text-lg font-semibold text-foreground">{detail.name}</h2>
+            {activeItem !== undefined ? (
+              <Badge size="sm" variant="outline">
+                {activeItem.environment.machineKind ? (
+                  <EnvironmentMachineIcon
+                    aria-hidden
+                    kind={activeItem.environment.machineKind}
+                    className="size-3 shrink-0 text-muted-foreground"
+                  />
+                ) : null}
+                <span>{activeItem.environment.label}</span>
+              </Badge>
+            ) : null}
             {version ? (
               <Badge size="sm" variant="outline">
                 {version}
@@ -179,11 +207,8 @@ export function FidePluginDetailView({
             {activeStatusBadge}
           </div>
           {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
-          {activeCapabilities !== null && activeCapabilities.parts.length > 0 ? (
-            <p className="text-xs text-muted-foreground">{activeCapabilities.parts.join(" · ")}</p>
-          ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {activeItem !== undefined && activeHasIssues ? (
             <Button
               size="xs"
@@ -195,122 +220,30 @@ export function FidePluginDetailView({
               Retry
             </Button>
           ) : null}
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={connectedCount === 0 || loading}
-            onClick={onRefresh}
-          >
-            <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
-            Refresh
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label="Refresh plugin"
+                  disabled={connectedCount === 0 || loading}
+                  onClick={onRefresh}
+                />
+              }
+            >
+              <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">Refresh</TooltipPopup>
+          </Tooltip>
         </div>
       </div>
 
-      {multiEnvironmentScope ? (
-        <div className="space-y-4">
-          <p role="status" className="px-3 text-sm text-muted-foreground sm:px-4">
-            Choose an environment to manage {detail.name}.
-          </p>
-          {detail.installed.length > 0 ? (
-            <SettingsGroup>
-              {detail.installed.map((item) => {
-                const envProjects = allProjects.filter(
-                  (project) =>
-                    project.environmentId === item.environment.environmentId &&
-                    project.isScratch !== true,
-                );
-                return (
-                  <button
-                    key={item.environment.environmentId}
-                    type="button"
-                    className={cn(
-                      ITEM_ROW_CLASSNAME,
-                      "flex w-full min-w-0 cursor-pointer items-center gap-3 text-left outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    )}
-                    onClick={() => onSelectEnvironment(item.environment.environmentId)}
-                  >
-                    {item.environment.machineKind ? (
-                      <EnvironmentMachineIcon
-                        aria-hidden
-                        kind={item.environment.machineKind}
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                    ) : null}
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {item.environment.label}
-                        </span>
-                        {item.entry.version ? (
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {item.entry.version}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {pluginCapabilities(item.entry).parts.join(" · ") || "Installed"}
-                      </span>
-                    </span>
-                    {statusBadgeFor(item, envProjects)}
-                    <ChevronRightIcon
-                      aria-hidden
-                      className="size-4 shrink-0 text-muted-foreground"
-                    />
-                  </button>
-                );
-              })}
-            </SettingsGroup>
-          ) : null}
-
-          {detail.missing.length > 0 ? (
-            <SettingsSection
-              title="Not installed on"
-              headerAction={
-                githubMissing.length > 1 ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => onInstallMissing(githubMissing)}
-                  >
-                    Install on {githubMissing.length} environments
-                  </Button>
-                ) : null
-              }
-            >
-              {detail.missing.map((row) => (
-                <SettingsRow
-                  key={row.environment.environmentId}
-                  title={
-                    <span className="flex items-center gap-2">
-                      {row.environment.machineKind ? (
-                        <EnvironmentMachineIcon
-                          aria-hidden
-                          kind={row.environment.machineKind}
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      ) : null}
-                      <span className="truncate">{row.environment.label}</span>
-                    </span>
-                  }
-                  description={
-                    row.install.kind === "folder"
-                      ? `Installed from a folder on ${row.install.fromLabel}, which can't be copied. Install it from a folder on ${row.environment.label}.`
-                      : `Install ${detail.name} from GitHub on ${row.environment.label}.`
-                  }
-                  control={
-                    <Button size="xs" variant="outline" onClick={() => onInstallMissing([row])}>
-                      {row.install.kind === "github" ? "Install" : "Install from a folder"}
-                    </Button>
-                  }
-                />
-              ))}
-            </SettingsSection>
-          ) : null}
-
-          {detail.pending.length > 0 ? (
-            <SettingsSection title="Unavailable environments">
-              {detail.pending.map((group) => (
+      {activeItem === undefined ? (
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 sm:px-4">
+          <SettingsSection title={detail.name} hideTitle>
+            {detail.pending.length > 0 ? (
+              detail.pending.map((group) => (
                 <SettingsRow
                   key={group.environment.environmentId}
                   title={
@@ -327,67 +260,47 @@ export function FidePluginDetailView({
                   }
                   description={pendingEnvironmentText(group)}
                 />
-              ))}
-            </SettingsSection>
-          ) : null}
-        </div>
-      ) : activeItem === undefined ? (
-        <SettingsSection title={detail.name} hideTitle>
-          {detail.pending.length > 0 ? (
-            detail.pending.map((group) => (
+              ))
+            ) : detail.missing.length > 0 ? (
+              detail.missing.map((row) => (
+                <SettingsRow
+                  key={row.environment.environmentId}
+                  title={`Not installed on ${row.environment.label}`}
+                  description={
+                    row.install.kind === "folder"
+                      ? `Installed from a folder on ${row.install.fromLabel}, which can't be copied. Install it from a folder on ${row.environment.label}.`
+                      : `Install ${detail.name} from GitHub on ${row.environment.label}.`
+                  }
+                  control={
+                    <Button size="sm" variant="outline" onClick={() => onInstallMissing([row])}>
+                      {row.install.kind === "github" ? "Install" : "Install from a folder"}
+                    </Button>
+                  }
+                />
+              ))
+            ) : (
               <SettingsRow
-                key={group.environment.environmentId}
-                title={
-                  <span className="flex items-center gap-2">
-                    {group.environment.machineKind ? (
-                      <EnvironmentMachineIcon
-                        aria-hidden
-                        kind={group.environment.machineKind}
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                    ) : null}
-                    <span className="truncate">{group.environment.label}</span>
-                  </span>
-                }
-                description={pendingEnvironmentText(group)}
-              />
-            ))
-          ) : detail.missing.length > 0 ? (
-            detail.missing.map((row) => (
-              <SettingsRow
-                key={row.environment.environmentId}
-                title={`Not installed on ${row.environment.label}`}
-                description={
-                  row.install.kind === "folder"
-                    ? `Installed from a folder on ${row.install.fromLabel}, which can't be copied. Install it from a folder on ${row.environment.label}.`
-                    : `Install ${detail.name} from GitHub on ${row.environment.label}.`
-                }
+                title="Not installed on this environment"
+                description={`${detail.name} is not installed here.`}
                 control={
-                  <Button size="sm" variant="outline" onClick={() => onInstallMissing([row])}>
-                    {row.install.kind === "github" ? "Install" : "Install from a folder"}
+                  <Button size="sm" variant="outline" onClick={onBack}>
+                    All plugins
                   </Button>
                 }
               />
-            ))
-          ) : (
-            <SettingsRow
-              title="Not installed on this environment"
-              description={`${detail.name} is not installed here.`}
-              control={
-                <Button size="sm" variant="outline" onClick={onBack}>
-                  All plugins
-                </Button>
-              }
-            />
-          )}
-        </SettingsSection>
+            )}
+          </SettingsSection>
+        </div>
       ) : (
         <PluginEnvironmentDetail
+          key={`${activeItem.environment.environmentId}:${activeItem.entry.name}`}
           item={activeItem}
+          otherInstallableEnvironments={otherInstallableEnvironments}
           projectTitle={projectTitle}
           projects={activeProjects}
           busy={activeBusy}
           error={activeError}
+          onBack={onBack}
           onRetry={() => onRetryPlugin(activeItem.environment, activeItem.entry.name)}
           onOAuthChanged={() => onOAuthChanged(activeItem.environment.environmentId)}
           onInputsSaved={() => onInputsSaved(activeItem.environment.environmentId)}
@@ -401,23 +314,19 @@ export function FidePluginDetailView({
             )
           }
           onSetScopedProjectEnabled={onSetScopedProjectEnabled}
+          onInstallOnAnotherEnvironment={() => onInstallOnAnotherEnvironment(activeItem)}
         />
       )}
     </div>
   );
 }
 
-function statusBadgeFor(
-  item: PluginDetailInstalledEnvironment,
-  projects: ReadonlyArray<{ readonly id: ProjectId }>,
-) {
-  const { entry, projectRow } = item;
+function statusBadgeFor(item: PluginDetailInstalledEnvironment) {
+  const { entry } = item;
   const unavailable = entry.definition.status === "unavailable";
   const serverFailures = pluginServerFailures(entry);
   const needsAuthServers = pluginNeedsAuthServers(entry);
   const connectingServers = pluginConnectingServers(entry);
-  const enabled = new Set(entry.enabledProjectIds);
-  const enabledCount = projects.filter((project) => enabled.has(project.id)).length;
 
   if (unavailable) {
     return (
@@ -430,6 +339,13 @@ function statusBadgeFor(
     return (
       <Badge size="sm" variant="error">
         {serverFailures.length === 1 ? "Server failed" : `${serverFailures.length} servers failed`}
+      </Badge>
+    );
+  }
+  if (entry.hooksPendingReview === true) {
+    return (
+      <Badge size="sm" variant="warning">
+        Review hooks
       </Badge>
     );
   }
@@ -449,192 +365,465 @@ function statusBadgeFor(
       </Badge>
     );
   }
-  if (projectRow !== undefined) {
-    if (projectRow.state === "on") {
-      return (
-        <Badge size="sm" variant="success">
-          On
-        </Badge>
-      );
-    }
-    if (projectRow.state === "partial") {
-      return (
-        <Badge size="sm" variant="warning">
-          Partial
-        </Badge>
-      );
-    }
-    return (
-      <Badge size="sm" variant="outline">
-        Off
-      </Badge>
-    );
-  }
-  return enabledCount > 0 ? (
-    <Badge size="sm" variant="success">
-      On in {countLabel(enabledCount, "project")}
-    </Badge>
-  ) : (
-    <Badge size="sm" variant="outline">
-      Off
-    </Badge>
+  return null;
+}
+
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+  detail,
+  tone = "default",
+  onClick,
+}: {
+  readonly icon: ComponentType<{ readonly className?: string }>;
+  readonly label: string;
+  readonly value: string;
+  readonly detail: string;
+  readonly tone?: "default" | "warning" | "destructive";
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border border-border/70 bg-card/50 p-3 text-left transition-colors outline-none hover:border-border hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      onClick={onClick}
+    >
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <Icon aria-hidden className="size-3.5 shrink-0" />
+          <span className="truncate">{label}</span>
+        </span>
+        <ChevronRightIcon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5"
+        />
+      </div>
+      <span className="text-lg font-semibold tabular-nums text-foreground">{value}</span>
+      <span
+        className={cn(
+          "truncate text-xs",
+          tone === "destructive"
+            ? "text-destructive"
+            : tone === "warning"
+              ? "text-warning"
+              : "text-muted-foreground",
+        )}
+      >
+        {detail}
+      </span>
+    </button>
   );
 }
 
 function PluginEnvironmentDetail({
   item,
+  otherInstallableEnvironments,
   projectTitle,
   projects,
   busy,
   error,
+  onBack,
   onRetry,
   onOAuthChanged,
   onInputsSaved,
   onRemove,
   onSetProjectEnabled,
   onSetScopedProjectEnabled,
+  onInstallOnAnotherEnvironment,
 }: {
   readonly item: PluginDetailInstalledEnvironment;
+  readonly otherInstallableEnvironments: number;
   readonly projectTitle: string;
   readonly projects: ReadonlyArray<{ readonly id: ProjectId; readonly title: string }>;
   readonly busy: boolean;
   readonly error: string | undefined;
+  readonly onBack: () => void;
   readonly onRetry: () => void;
   readonly onOAuthChanged: () => void;
   readonly onInputsSaved: () => void;
   readonly onRemove: () => void;
   readonly onSetProjectEnabled: (projectId: ProjectId, enabled: boolean) => void;
   readonly onSetScopedProjectEnabled: (row: InstalledRow, enabled: boolean) => void;
+  readonly onInstallOnAnotherEnvironment: () => void;
 }) {
   const { environment, entry, projectRow } = item;
+  const [tab, setTab] = useState<PluginDetailTab>("overview");
+  const [selectedFilePath, setSelectedFilePath] = useState<string | undefined>(undefined);
+  const { state: codeState, read: readPluginFile } = useReadPluginFile();
+  const filesResult = useAtomValue(
+    pluginFilesList({ environmentId: environment.environmentId, input: { name: entry.name } }),
+  );
+  const filesUnsupported =
+    AsyncResult.isFailure(filesResult) && isUnsupportedPluginRpc(filesResult.cause);
+  const files = AsyncResult.isSuccess(filesResult) ? filesResult.value.files : [];
+
   const unavailable = entry.definition.status === "unavailable";
   const runtimeProblems = pluginRuntimeProblems(entry);
-  const { notes } = pluginCapabilities(entry);
+  const notes = pluginNotes(entry);
   const enabled = new Set(entry.enabledProjectIds);
   const hasInputs = pluginHasInputs(entry);
   const specs: InputSpecs = entry.definition.status === "ok" ? entry.definition.inputs : {};
+  const mcpServers = mcpServerViews(entry);
+  const skills = entry.definition.status === "ok" ? entry.definition.skills : [];
+  const hooks = entry.definition.status === "ok" ? (entry.definition.hooks ?? []) : [];
+  const showFilesTab = entry.definition.status === "ok" && !filesUnsupported;
   const formResetKey = `${environment.environmentId}:${entry.name}:${JSON.stringify(entry.inputs)}:${(entry.redactedInputs ?? []).join(",")}`;
-  // Server failures show on their server under MCP servers.
+  const serverFailures = pluginServerFailures(entry);
+  const needsAuthServers = pluginNeedsAuthServers(entry);
+  const connectingServers = pluginConnectingServers(entry);
+  const totalTools = mcpServers.reduce(
+    (sum, server) => sum + (server.live?.status === "connected" ? server.live.toolCount : 0),
+    0,
+  );
+
+  const tabs: ReadonlyArray<{
+    readonly id: PluginDetailTab;
+    readonly label: string;
+    readonly count?: number | undefined;
+    readonly attention?: boolean | undefined;
+  }> = [
+    { id: "overview", label: "Overview" },
+    ...(mcpServers.length > 0
+      ? [
+          {
+            id: "mcp" as const,
+            label: "MCP servers",
+            count: mcpServers.length,
+            attention: serverFailures.length > 0 || needsAuthServers.length > 0,
+          },
+        ]
+      : []),
+    ...(skills.length > 0
+      ? [{ id: "skills" as const, label: "Skills", count: skills.length }]
+      : []),
+    ...(hooks.length > 0
+      ? [
+          {
+            id: "hooks" as const,
+            label: "Hooks",
+            count: hooks.length,
+            attention: entry.hooksPendingReview === true,
+          },
+        ]
+      : []),
+    ...(showFilesTab
+      ? [
+          {
+            id: "files" as const,
+            label: "Files",
+            count: AsyncResult.isSuccess(filesResult) ? files.length : undefined,
+          },
+        ]
+      : []),
+  ];
+
+  const resolvedTab: PluginDetailTab = tabs.some((candidate) => candidate.id === tab)
+    ? tab
+    : "overview";
+
+  const openFile = (relativePath: string) => {
+    setSelectedFilePath(relativePath);
+    readPluginFile(environment.environmentId, {
+      kind: "plugin",
+      name: entry.name,
+      relativePath,
+    });
+    setTab("files");
+  };
+
   const hasAlerts =
-    unavailable || runtimeProblems.length > 0 || notes.length > 0 || error !== undefined;
+    unavailable ||
+    runtimeProblems.length > 0 ||
+    notes.length > 0 ||
+    error !== undefined ||
+    entry.hooksPendingReview === true;
+
+  const mcpStatDetail =
+    serverFailures.length > 0
+      ? `${serverFailures.length} failed`
+      : needsAuthServers.length > 0
+        ? needsAuthServers.some((server) => server.hasGrant)
+          ? "Reconnect required"
+          : "Sign in required"
+        : connectingServers.length > 0
+          ? "Connecting…"
+          : totalTools > 0
+            ? countLabel(totalTools, "enabled tool")
+            : "Off";
+  const mcpStatTone =
+    serverFailures.length > 0 ? "destructive" : needsAuthServers.length > 0 ? "warning" : "default";
+
+  const hasStatCards =
+    mcpServers.length > 0 || skills.length > 0 || hooks.length > 0 || showFilesTab;
 
   return (
-    <div className="space-y-6">
-      {hasAlerts ? (
-        <div className="space-y-1.5 rounded-xl border border-border/70 bg-muted/25 px-3.5 py-3 text-xs sm:px-4">
-          {unavailable && entry.definition.status === "unavailable" ? (
-            <p role="alert" className="text-destructive">
-              {entry.definition.problem}
-            </p>
-          ) : null}
-          {runtimeProblems.map((problem) => (
-            <p key={problem} className="text-warning">
-              {problem}
-            </p>
+    <>
+      <div className="shrink-0 overflow-x-auto px-3 sm:px-4">
+        <ToggleGroup
+          aria-label="Plugin sections"
+          variant="segmented"
+          value={[resolvedTab]}
+          onValueChange={(next) => {
+            const value = next[0] as PluginDetailTab | undefined;
+            if (value !== undefined) setTab(value);
+          }}
+        >
+          {tabs.map((itemTab) => (
+            <Toggle key={itemTab.id} value={itemTab.id}>
+              <span>{itemTab.label}</span>
+              {itemTab.count !== undefined ? (
+                <span className="ms-1 text-xs tabular-nums text-muted-foreground">
+                  {itemTab.count}
+                </span>
+              ) : null}
+              {itemTab.attention ? (
+                <span aria-hidden className="ms-1 inline-block size-1.5 rounded-full bg-warning" />
+              ) : null}
+            </Toggle>
           ))}
-          {notes.map((note) => (
-            <p key={note} className="text-warning">
-              {note}
-            </p>
-          ))}
-          {error ? (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+        </ToggleGroup>
+      </div>
 
-      {hasInputs ? (
-        <SettingsSection title="Settings">
-          <div className="px-3 py-3 sm:px-4">
-            <PluginInlineInputsForm
-              key={formResetKey}
+      {resolvedTab === "files" ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 sm:px-4">
+          <PluginFilesTab
+            environmentId={environment.environmentId}
+            entry={entry}
+            selectedPath={selectedFilePath}
+            codeState={codeState}
+            onSelectPath={openFile}
+            onEditedWithAgent={onBack}
+          />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 sm:px-4">
+          {resolvedTab === "overview" ? (
+            <>
+              {hasAlerts ? (
+                <div className="space-y-2 rounded-xl border border-border/70 bg-muted/25 px-3.5 py-3 text-xs sm:px-4">
+                  {unavailable && entry.definition.status === "unavailable" ? (
+                    <p role="alert" className="text-destructive">
+                      {entry.definition.problem}
+                    </p>
+                  ) : null}
+                  {runtimeProblems.map((problem) => (
+                    <p key={problem} className="text-warning">
+                      {problem}
+                    </p>
+                  ))}
+                  {notes.map((note) => (
+                    <p key={note} className="text-warning">
+                      {note}
+                    </p>
+                  ))}
+                  {entry.hooksPendingReview === true ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-warning">
+                        This plugin has hooks waiting for your review before they can run.
+                      </p>
+                      <Button size="xs" variant="outline" onClick={() => setTab("hooks")}>
+                        Review hooks
+                      </Button>
+                    </div>
+                  ) : null}
+                  {error ? (
+                    <p role="alert" className="text-destructive">
+                      {error}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {hasStatCards ? (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                  {mcpServers.length > 0 ? (
+                    <StatCard
+                      icon={ServerIcon}
+                      label="MCP servers"
+                      value={String(mcpServers.length)}
+                      detail={mcpStatDetail}
+                      tone={mcpStatTone}
+                      onClick={() => setTab("mcp")}
+                    />
+                  ) : null}
+                  {skills.length > 0 ? (
+                    <StatCard
+                      icon={BookOpenIcon}
+                      label="Skills"
+                      value={String(skills.length)}
+                      detail={skills.map((skill) => skill.name).join(", ")}
+                      onClick={() => setTab("skills")}
+                    />
+                  ) : null}
+                  {hooks.length > 0 ? (
+                    <StatCard
+                      icon={WebhookIcon}
+                      label="Hooks"
+                      value={String(hooks.length)}
+                      detail={entry.hooksPendingReview === true ? "Needs review" : "Approved"}
+                      tone={entry.hooksPendingReview === true ? "warning" : "default"}
+                      onClick={() => setTab("hooks")}
+                    />
+                  ) : null}
+                  {showFilesTab ? (
+                    <StatCard
+                      icon={FileCode2Icon}
+                      label="Files"
+                      value={AsyncResult.isSuccess(filesResult) ? String(files.length) : "…"}
+                      detail="Browse plugin source"
+                      onClick={() => setTab("files")}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+
+              <SettingsSection
+                title={
+                  projectRow !== undefined
+                    ? `Project access on ${environment.label}`
+                    : `Projects on ${environment.label}`
+                }
+                icon={
+                  environment.machineKind ? (
+                    <EnvironmentMachineIcon
+                      aria-hidden
+                      kind={environment.machineKind}
+                      className="size-4 shrink-0 text-muted-foreground"
+                    />
+                  ) : undefined
+                }
+              >
+                {projectRow !== undefined ? (
+                  <SettingsRow
+                    title={projectTitle}
+                    description={
+                      projectRow.state === "partial"
+                        ? `On for ${projectRow.members.filter((member) => entry.enabledProjectIds.includes(member.id)).length} of ${projectRow.members.length} checkouts.`
+                        : undefined
+                    }
+                    control={
+                      <Switch
+                        checked={projectRow.state === "on"}
+                        disabled={busy || (unavailable && projectRow.state === "off")}
+                        aria-label={`Turn ${entry.name} on for ${projectTitle}`}
+                        onCheckedChange={(checked) => {
+                          if (switchChanges(projectRow, checked).length > 0) {
+                            onSetScopedProjectEnabled(projectRow, checked);
+                          }
+                        }}
+                      />
+                    }
+                  />
+                ) : projects.length === 0 ? (
+                  <SettingsRow
+                    title="No projects yet"
+                    description={`Add a project on ${environment.label} to turn ${entry.name} on.`}
+                  />
+                ) : (
+                  projects.map((project) => (
+                    <SettingsRow
+                      key={project.id}
+                      title={project.title}
+                      control={
+                        <Switch
+                          checked={enabled.has(project.id)}
+                          disabled={busy || (unavailable && !enabled.has(project.id))}
+                          aria-label={`Turn ${entry.name} on for ${project.title}`}
+                          onCheckedChange={(checked) => onSetProjectEnabled(project.id, checked)}
+                        />
+                      }
+                    />
+                  ))
+                )}
+              </SettingsSection>
+
+              {hasInputs ? (
+                <SettingsSection title="Settings">
+                  <div className="px-3 py-3 sm:px-4">
+                    <PluginInlineInputsForm
+                      key={formResetKey}
+                      environment={environment}
+                      entry={entry}
+                      specs={specs}
+                      onSaved={onInputsSaved}
+                    />
+                  </div>
+                </SettingsSection>
+              ) : null}
+
+              <SettingsSection title="Source">
+                <SettingsRow
+                  title={entry.source !== undefined ? "GitHub source" : "Local folder"}
+                  description={
+                    entry.source !== undefined ? (
+                      <PluginSourceLink source={entry.source} />
+                    ) : (
+                      <FideCopyablePath path={entry.root} className="text-2xs" />
+                    )
+                  }
+                  control={
+                    <Button
+                      size="xs"
+                      variant="destructive-outline"
+                      disabled={busy}
+                      onClick={onRemove}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                      Remove
+                    </Button>
+                  }
+                />
+                <SettingsRow
+                  title="Environment"
+                  description={
+                    <span className="inline-flex items-center gap-1.5">
+                      {environment.machineKind ? (
+                        <EnvironmentMachineIcon
+                          aria-hidden
+                          kind={environment.machineKind}
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                      ) : null}
+                      <span>Installed on {environment.label}</span>
+                    </span>
+                  }
+                  control={
+                    otherInstallableEnvironments > 0 ? (
+                      <Button size="xs" variant="outline" onClick={onInstallOnAnotherEnvironment}>
+                        Clone to another environment…
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </SettingsSection>
+            </>
+          ) : null}
+
+          {resolvedTab === "mcp" ? (
+            <PluginMcpServersSection
+              environmentId={environment.environmentId}
+              entry={entry}
+              busy={busy}
+              onRetry={onRetry}
+              onOAuthChanged={onOAuthChanged}
+            />
+          ) : null}
+
+          {resolvedTab === "skills" ? (
+            <PluginSkillsTab entry={entry} files={files} onOpenFile={openFile} />
+          ) : null}
+
+          {resolvedTab === "hooks" ? (
+            <PluginHooksSection
               environment={environment}
               entry={entry}
-              specs={specs}
-              onSaved={onInputsSaved}
+              onApproved={onInputsSaved}
             />
-          </div>
-        </SettingsSection>
-      ) : null}
-
-      <SettingsSection title={projectRow !== undefined ? "Project access" : "Enabled projects"}>
-        {projectRow !== undefined ? (
-          <SettingsRow
-            title={projectTitle}
-            description={
-              projectRow.state === "partial"
-                ? `On for ${projectRow.members.filter((member) => entry.enabledProjectIds.includes(member.id)).length} of ${projectRow.members.length} checkouts.`
-                : undefined
-            }
-            control={
-              <Switch
-                checked={projectRow.state === "on"}
-                disabled={busy || (unavailable && projectRow.state === "off")}
-                aria-label={`Turn ${entry.name} on for ${projectTitle}`}
-                onCheckedChange={(checked) => {
-                  if (switchChanges(projectRow, checked).length > 0) {
-                    onSetScopedProjectEnabled(projectRow, checked);
-                  }
-                }}
-              />
-            }
-          />
-        ) : projects.length === 0 ? (
-          <SettingsRow
-            title="No projects yet"
-            description={`Add a project on ${environment.label} to turn ${entry.name} on.`}
-          />
-        ) : (
-          projects.map((project) => (
-            <SettingsRow
-              key={project.id}
-              title={project.title}
-              control={
-                <Switch
-                  checked={enabled.has(project.id)}
-                  disabled={busy || (unavailable && !enabled.has(project.id))}
-                  aria-label={`Turn ${entry.name} on for ${project.title}`}
-                  onCheckedChange={(checked) => onSetProjectEnabled(project.id, checked)}
-                />
-              }
-            />
-          ))
-        )}
-      </SettingsSection>
-
-      <PluginMcpServersSection
-        environmentId={environment.environmentId}
-        entry={entry}
-        busy={busy}
-        onRetry={onRetry}
-        onOAuthChanged={onOAuthChanged}
-      />
-
-      {entry.definition.status === "ok" ? (
-        <PluginContentSections environmentId={environment.environmentId} entry={entry} />
-      ) : null}
-
-      <SettingsSection title="Source">
-        <SettingsRow
-          title={entry.source !== undefined ? "GitHub source" : "Local folder"}
-          description={
-            entry.source !== undefined ? (
-              <PluginSourceLink source={entry.source} />
-            ) : (
-              <span className="break-all font-mono text-2xs">{entry.root}</span>
-            )
-          }
-          control={
-            <Button size="xs" variant="destructive-outline" disabled={busy} onClick={onRemove}>
-              <Trash2Icon className="size-3.5" />
-              Remove
-            </Button>
-          }
-        />
-      </SettingsSection>
-    </div>
+          ) : null}
+        </div>
+      )}
+    </>
   );
 }
 

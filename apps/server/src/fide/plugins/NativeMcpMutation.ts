@@ -5,13 +5,16 @@ import * as NodeUtil from "node:util";
 import {
   FidePluginError,
   McpServerName,
+  type FideNativeMcpProvider,
   type FidePluginsMoveNativeMcpToFideInput,
   type FidePluginsRemoveNativeMcpInput,
+  type FidePluginsSetNativeMcpEnabledInput,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { createScanner, parseTree } from "jsonc-parser";
+import { applyEdits, createScanner, modify, parseTree } from "jsonc-parser";
 import { lock } from "proper-lockfile";
 import { parse as parseToml } from "smol-toml";
 
@@ -151,15 +154,23 @@ const withoutEntry = (parsed: unknown, keys: readonly string[], prune: boolean):
   return Object.setPrototypeOf(Object.fromEntries(entries), Object.getPrototypeOf(parsed));
 };
 
+const backupTimestampUtc = (epochMs: number): string => {
+  const date = new Date(epochMs);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}-${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}-UTC`;
+};
+
 const replaceFile = async (
   file: Awaited<ReturnType<typeof readNativeMcpFile>>,
   filePath: string,
   next: string,
+  backupTimestamp: string,
 ) => {
   const { realPath, bytes } = file;
   const suffix = NodeCrypto.randomUUID();
   const temporary = `${realPath}.${suffix}.tmp`;
   const backup = `${filePath}.${suffix}.bak.tmp`;
+  const backupTarget = `${filePath}.${backupTimestamp}.bak`;
   const unchanged = async () =>
     (await NodeFSP.realpath(filePath)) === realPath &&
     (await NodeFSP.readFile(realPath)).equals(bytes);
@@ -178,7 +189,7 @@ const replaceFile = async (
     await prepare(temporary, next, mode & 0o7777);
     await prepare(backup, bytes, 0o600);
     if (!(await unchanged())) return false;
-    await NodeFSP.rename(backup, `${filePath}.bak`);
+    await NodeFSP.rename(backup, backupTarget);
     if (!(await unchanged())) return false;
     await NodeFSP.rename(temporary, realPath);
     return true;
@@ -188,11 +199,102 @@ const replaceFile = async (
   }
 };
 
+const JSON_MODIFY_OPTIONS = { formattingOptions: { tabSize: 2, insertSpaces: true } } as const;
+
+const applyJsonModify = (text: string, path: readonly string[], value: unknown): string =>
+  applyEdits(text, modify(text, [...path], value, JSON_MODIFY_OPTIONS));
+
+const toggleJsonEnabled = (
+  text: string,
+  parsed: unknown,
+  provider: FideNativeMcpProvider,
+  keys: readonly string[],
+  enabled: boolean,
+): string => {
+  const entry = nativeMcpValue(parsed, keys);
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw notEditable();
+  const record = entry as Record<string, unknown>;
+  let next = text;
+  if (provider === "claude") {
+    const serverName = keys[keys.length - 1];
+    if (serverName === undefined) throw notEditable();
+    const disabledPath = [...keys.slice(0, -2), "disabledMcpServers"];
+    const existing = nativeMcpValue(parsed, disabledPath);
+    const list = Array.isArray(existing)
+      ? existing.filter((item): item is string => typeof item === "string" && item !== serverName)
+      : [];
+    const nextList = enabled ? list : [...list, serverName];
+    next = applyJsonModify(
+      next,
+      disabledPath,
+      nextList.length === 0 && existing === undefined ? undefined : nextList,
+    );
+    if (enabled && record.disabled === true) {
+      next = applyJsonModify(next, [...keys, "disabled"], undefined);
+    }
+    if (enabled && record.enabled === false) {
+      next = applyJsonModify(next, [...keys, "enabled"], undefined);
+    }
+    return next;
+  }
+  if (provider === "opencode" || typeof record.enabled === "boolean") {
+    next = applyJsonModify(next, [...keys, "enabled"], enabled);
+    if (enabled && record.disabled === true) {
+      next = applyJsonModify(next, [...keys, "disabled"], undefined);
+    }
+    return next;
+  }
+  next = applyJsonModify(next, [...keys, "disabled"], enabled ? undefined : true);
+  if (enabled && record.enabled === false) {
+    next = applyJsonModify(next, [...keys, "enabled"], undefined);
+  }
+  return next;
+};
+
+const toggleTomlEnabled = (text: string, keys: readonly string[], enabled: boolean): string => {
+  const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const target = [...keys, "enabled"];
+  const exactTable = (path: readonly string[]) =>
+    path.length === keys.length && keys.every((key, index) => key === path[index]);
+  const exactTarget = (path: readonly string[]) =>
+    path.length === target.length && target.every((key, index) => key === path[index]);
+  let table: string[] = [];
+  let headerLineIndex = -1;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    const header = tomlHeader.exec(line.trimEnd())?.[1];
+    if (header !== undefined) {
+      table = tomlPath(header);
+      if (exactTable(table) && headerLineIndex < 0) headerLineIndex = index;
+      continue;
+    }
+    const assignment = tomlAssignment.exec(line)?.[1];
+    if (assignment === undefined) continue;
+    const path = [...table, ...tomlPath(assignment)];
+    if (exactTarget(path)) {
+      const eol = line.endsWith("\r\n") ? "\r\n" : line.endsWith("\n") ? "\n" : "";
+      const indent = /^(\s*)/.exec(line)?.[1] ?? "";
+      lines[index] = `${indent}${assignment} = ${enabled ? "true" : "false"}${eol}`;
+      return lines.join("");
+    }
+  }
+  if (headerLineIndex < 0) throw notEditable();
+  const headerLine = lines[headerLineIndex]!;
+  const eol = headerLine.endsWith("\r\n") ? "\r\n" : "\n";
+  if (!headerLine.endsWith("\n")) lines[headerLineIndex] = `${headerLine}${eol}`;
+  lines.splice(headerLineIndex + 1, 0, `enabled = ${enabled ? "true" : "false"}${eol}`);
+  return lines.join("");
+};
+
 const removals = Semaphore.makeUnsafe(1);
 
-export const removeNativeMcp = Effect.fn("NativeMcpMutation.remove")(function* (
+const mutateNativeMcpFile = Effect.fn("NativeMcpMutation.mutateFile")(function* <Result>(
   options: NativeMcpOptions,
   input: FidePluginsRemoveNativeMcpInput,
+  transform: (current: Effect.Effect.Success<ReturnType<typeof resolveNativeMcp>>) => {
+    readonly next: string;
+    readonly result: Result;
+  },
 ) {
   const initial = yield* resolveNativeMcp(options, input);
   return yield* removals.withPermits(1)(
@@ -217,28 +319,16 @@ export const removeNativeMcp = Effect.fn("NativeMcpMutation.remove")(function* (
         }
         for (let attempt = 0; attempt < 3; attempt++) {
           const current = yield* resolveNativeMcp(options, input);
-          const changed = yield* Effect.tryPromise({
+          const backupTimestamp = backupTimestampUtc(yield* Clock.currentTimeMillis);
+          const outcome = yield* Effect.tryPromise({
             try: async () => {
-              const isToml = input.format === "toml";
-              const next = isToml
-                ? spliceToml(current.text, input.keyPath)
-                : spliceJson(current.text, input.keyPath);
-              const parsed = parseNativeMcp(next, input.format);
-              if (
-                ![false, ...(isToml ? [true] : [])].some((prune) =>
-                  NodeUtil.isDeepStrictEqual(
-                    parsed,
-                    withoutEntry(current.parsed, input.keyPath, prune),
-                  ),
-                )
-              ) {
-                throw notEditable();
-              }
-              return replaceFile(current, input.filePath, next);
+              const { next, result } = transform(current);
+              const changed = await replaceFile(current, input.filePath, next, backupTimestamp);
+              return changed ? { changed: true as const, result } : { changed: false as const };
             },
             catch: mutationError,
           }).pipe(Effect.uninterruptible);
-          if (changed) return { removedFrom: input.filePath };
+          if (outcome.changed) return outcome.result;
         }
         return yield* nativeMcpError(
           "The provider file changed while saving. Refresh the list and try again.",
@@ -246,6 +336,47 @@ export const removeNativeMcp = Effect.fn("NativeMcpMutation.remove")(function* (
       }),
     ),
   );
+});
+
+export const removeNativeMcp = Effect.fn("NativeMcpMutation.remove")(function* (
+  options: NativeMcpOptions,
+  input: FidePluginsRemoveNativeMcpInput,
+) {
+  return yield* mutateNativeMcpFile(options, input, (current) => {
+    const isToml = input.format === "toml";
+    const next = isToml
+      ? spliceToml(current.text, input.keyPath)
+      : spliceJson(current.text, input.keyPath);
+    const parsed = parseNativeMcp(next, input.format);
+    if (
+      ![false, ...(isToml ? [true] : [])].some((prune) =>
+        NodeUtil.isDeepStrictEqual(parsed, withoutEntry(current.parsed, input.keyPath, prune)),
+      )
+    ) {
+      throw notEditable();
+    }
+    return { next, result: { removedFrom: input.filePath } };
+  });
+});
+
+export const setNativeMcpEnabled = Effect.fn("NativeMcpMutation.setEnabled")(function* (
+  options: NativeMcpOptions,
+  input: FidePluginsSetNativeMcpEnabledInput,
+) {
+  return yield* mutateNativeMcpFile(options, input, (current) => {
+    const next =
+      input.format === "toml"
+        ? toggleTomlEnabled(current.text, input.keyPath, input.enabled)
+        : toggleJsonEnabled(
+            current.text,
+            current.parsed,
+            input.provider,
+            input.keyPath,
+            input.enabled,
+          );
+    parseNativeMcp(next, input.format);
+    return { next, result: { updatedIn: input.filePath, enabled: input.enabled } };
+  });
 });
 
 const saves = Semaphore.makeUnsafe(1);

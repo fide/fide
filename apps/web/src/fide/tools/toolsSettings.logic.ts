@@ -15,17 +15,75 @@ import { isSkillDisabled } from "@t3tools/shared/agentTools";
 
 export type ToolsTab = "plugins" | "mcp" | "skills";
 
-export function validateToolsSearch(raw: Record<string, unknown>): {
+export type ToolsMcpScope = "env" | "project" | "native";
+export type ToolsMcpMode = "edit" | "inspect" | "transfer";
+
+/** An MCP server detail: `server` is a server name, or `"new"` to add one. */
+export interface ToolsMcpSelection {
+  readonly server: string;
+  readonly scope?: ToolsMcpScope | undefined;
+  readonly mode?: ToolsMcpMode | undefined;
+}
+
+/** A skill detail: `name` is a skill name, or `"new"` to create one. */
+export interface ToolsSkillSelection {
+  readonly name: string;
+  readonly path?: string | undefined;
+}
+
+export interface ToolsSearch {
   tab?: ToolsTab | undefined;
   plugin?: string | undefined;
-} {
+  installPlugin?: "1" | undefined;
+  mcp?: string | undefined;
+  mcpScope?: ToolsMcpScope | undefined;
+  mcpMode?: ToolsMcpMode | undefined;
+  skill?: string | undefined;
+  skillPath?: string | undefined;
+}
+
+/** Search params that open a Tools detail view, cleared; switching tabs clears them all. */
+export const CLEARED_TOOLS_DETAIL_SEARCH = {
+  plugin: undefined,
+  installPlugin: undefined,
+  mcp: undefined,
+  mcpScope: undefined,
+  mcpMode: undefined,
+  skill: undefined,
+  skillPath: undefined,
+} as const satisfies Required<Record<Exclude<keyof ToolsSearch, "tab">, undefined>>;
+
+function trimmed(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+export function validateToolsSearch(raw: Record<string, unknown>): ToolsSearch {
   const tab =
     raw.tab === "plugins" || raw.tab === "mcp" || raw.tab === "skills" ? raw.tab : undefined;
-  const plugin =
-    typeof raw.plugin === "string" && raw.plugin.trim().length > 0 ? raw.plugin.trim() : undefined;
+  const plugin = trimmed(raw.plugin);
+  const installPlugin = raw.installPlugin === "1" ? "1" : undefined;
+  const mcp = trimmed(raw.mcp);
+  const mcpScope =
+    raw.mcpScope === "env" || raw.mcpScope === "project" || raw.mcpScope === "native"
+      ? raw.mcpScope
+      : undefined;
+  const mcpMode =
+    raw.mcpMode === "edit" || raw.mcpMode === "inspect" || raw.mcpMode === "transfer"
+      ? raw.mcpMode
+      : undefined;
+  const skill = trimmed(raw.skill);
+  // A path is kept as given: whitespace can be part of a file name.
+  const skillPath =
+    typeof raw.skillPath === "string" && raw.skillPath.length > 0 ? raw.skillPath : undefined;
   return {
     ...(tab === undefined ? {} : { tab }),
     ...(plugin === undefined ? {} : { plugin }),
+    ...(installPlugin === undefined ? {} : { installPlugin }),
+    ...(mcp === undefined ? {} : { mcp }),
+    ...(mcp === undefined || mcpScope === undefined ? {} : { mcpScope }),
+    ...(mcp === undefined || mcpMode === undefined ? {} : { mcpMode }),
+    ...(skill === undefined ? {} : { skill }),
+    ...(skill === undefined || skillPath === undefined ? {} : { skillPath }),
   };
 }
 
@@ -144,22 +202,24 @@ export function mcpServerEnabledPatch(
 
 // ── Skills ─────────────────────────────────────────────────────────
 
-/** Where a skill lives, the groups the Skills tab shows in order. */
-export type SkillGroupKind = "project" | "personal" | "plugin" | "system";
+/** Skills the user owns or shares across agents, shown before agent-owned sections. */
+export type UserSkillGroupKind = "project" | "personal";
 
-export const SKILL_GROUP_LABELS: Readonly<Record<SkillGroupKind, string>> = {
-  project: "This project",
-  personal: "Personal",
-  plugin: "Plugins",
-  system: "Built in",
+/** Skills shipped by an agent or its own plugin system. */
+export type AgentSkillGroupKind = "plugin" | "system";
+
+/** Where a skill lives. */
+export type SkillGroupKind = UserSkillGroupKind | AgentSkillGroupKind;
+
+export const SKILL_GROUP_LABELS: Readonly<Record<UserSkillGroupKind, string>> = {
+  project: "Project skills",
+  personal: "Personal skills",
 };
 
-/** What each section means, beside its name. */
-export const SKILL_GROUP_HINTS: Readonly<Record<SkillGroupKind, string>> = {
+/** What each user skill section means, beside its name. */
+export const SKILL_GROUP_HINTS: Readonly<Record<UserSkillGroupKind, string>> = {
   project: "Lives in this repo",
   personal: "Across all projects",
-  plugin: "From the providers' plugins",
-  system: "Ships with the provider",
 };
 
 /** Providers that honor Fide's `disabledSkills` setting (see `docs/user/tools.md`). */
@@ -173,9 +233,14 @@ export interface SkillProviderRef {
   readonly iconUrl?: string | undefined;
 }
 
-/** True when at least one provider loading this skill honors `disabledSkills`. */
+/** True when this agent driver honors Fide's `disabledSkills` setting. */
+export function providerSupportsSkillDisabling(driver: ProviderDriverKind): boolean {
+  return SKILL_SWITCH_SUPPORTED_DRIVERS.has(driver);
+}
+
+/** True when at least one agent loading this skill honors `disabledSkills`. */
 export function skillSupportsDisabling(row: Pick<SkillRow, "providers">): boolean {
-  return row.providers.some((provider) => SKILL_SWITCH_SUPPORTED_DRIVERS.has(provider.driver));
+  return row.providers.some((provider) => providerSupportsSkillDisabling(provider.driver));
 }
 
 export function filterSkillRowsByProvider(
@@ -334,13 +399,79 @@ export function collectSkillRows(
     );
 }
 
-export function groupSkillRows(
+const USER_GROUP_ORDER: ReadonlyArray<UserSkillGroupKind> = ["project", "personal"];
+
+export interface AgentSkillSection {
+  readonly provider: SkillProviderRef;
+  readonly rows: ReadonlyArray<SkillRow>;
+  readonly hasBuiltIn: boolean;
+  readonly hasPlugin: boolean;
+  readonly supportsDisabling: boolean;
+}
+
+export function groupUserSkillRows(
   rows: ReadonlyArray<SkillRow>,
-): ReadonlyArray<{ readonly group: SkillGroupKind; readonly rows: ReadonlyArray<SkillRow> }> {
-  return GROUP_ORDER.flatMap((group) => {
+): ReadonlyArray<{ readonly group: UserSkillGroupKind; readonly rows: ReadonlyArray<SkillRow> }> {
+  return USER_GROUP_ORDER.flatMap((group) => {
     const groupRows = rows.filter((row) => row.group === group);
     return groupRows.length === 0 ? [] : [{ group, rows: groupRows }];
   });
+}
+
+/**
+ * Group agent-owned skills (`plugin` and `system`) by the agent that ships them.
+ * Keeps shared project/personal skills out so they are not duplicated across agents.
+ */
+export function groupAgentSkillRows(
+  rows: ReadonlyArray<SkillRow>,
+  providerFilter: ProviderInstanceId | null = null,
+): ReadonlyArray<AgentSkillSection> {
+  const sections = new Map<
+    ProviderInstanceId,
+    {
+      provider: SkillProviderRef;
+      rows: Array<SkillRow>;
+      hasBuiltIn: boolean;
+      hasPlugin: boolean;
+    }
+  >();
+  for (const row of rows) {
+    if (row.group !== "plugin" && row.group !== "system") continue;
+    for (const provider of row.providers) {
+      if (providerFilter !== null && provider.instanceId !== providerFilter) continue;
+      let entry = sections.get(provider.instanceId);
+      if (entry === undefined) {
+        entry = { provider, rows: [], hasBuiltIn: false, hasPlugin: false };
+        sections.set(provider.instanceId, entry);
+      }
+      entry.rows.push(row);
+      if (row.group === "plugin") entry.hasPlugin = true;
+      if (row.group === "system") entry.hasBuiltIn = true;
+    }
+  }
+  return [...sections.values()]
+    .map((entry) => ({
+      provider: entry.provider,
+      rows: entry.rows.toSorted((left, right) => left.name.localeCompare(right.name)),
+      hasBuiltIn: entry.hasBuiltIn,
+      hasPlugin: entry.hasPlugin,
+      supportsDisabling: providerSupportsSkillDisabling(entry.provider.driver),
+    }))
+    .toSorted((left, right) => left.provider.displayName.localeCompare(right.provider.displayName));
+}
+
+export function agentSkillSectionHint(
+  section: Pick<AgentSkillSection, "provider" | "hasBuiltIn" | "hasPlugin" | "supportsDisabling">,
+): string {
+  const origin =
+    section.hasBuiltIn && section.hasPlugin
+      ? "Built in & plugins"
+      : section.hasPlugin
+        ? "From agent plugins"
+        : "Built in";
+  return section.supportsDisabling
+    ? origin
+    : `${origin} · Managed in ${section.provider.displayName}`;
 }
 
 export function filterSkillRows(rows: ReadonlyArray<SkillRow>, query: string) {

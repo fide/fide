@@ -7,14 +7,17 @@ import {
   type FidePluginsInspectNativeMcpInput,
   type FidePluginsCallNativeMcpToolInput,
   type FidePluginsRemoveNativeMcpInput,
+  type FidePluginsSetNativeMcpEnabledInput,
   type FidePluginsMoveNativeMcpToFideInput,
   type FidePluginsSetToolOverrideInput,
   type FidePluginsCallToolInput,
   type FidePluginsCreateSkillInput,
   type FidePluginsDeleteSkillInput,
+  type FidePluginsApproveHooksInput,
   type FidePluginsSetToolEnabledInput,
   type FidePluginsWriteSkillFileInput,
   type FidePluginsDiscardInput,
+  type FidePluginsExportBundleInput,
   type FidePluginsInspectMcpServerInput,
   type FidePluginsInstallInput,
   type FidePluginsListFilesInput,
@@ -23,6 +26,7 @@ import {
   type FidePluginsOAuthStartInput,
   type FidePluginsOAuthWaitInput,
   type FidePluginsOverlapsInput,
+  type FidePluginsPrepareBundleInput,
   type FidePluginsPrepareInput,
   type FidePluginsPrepareResult,
   type FidePluginsReadFileInput,
@@ -52,13 +56,14 @@ import {
   writeSkillFile,
 } from "./PluginInspect.ts";
 import { scanNativeMcp } from "./NativeMcpConfigs.ts";
-import { moveNativeMcpToFide, removeNativeMcp } from "./NativeMcpMutation.ts";
+import { moveNativeMcpToFide, removeNativeMcp, setNativeMcpEnabled } from "./NativeMcpMutation.ts";
 import {
   httpEndpoint,
   stdioEndpoint,
   pluginMcpEndpoints,
   overlapsForProject,
 } from "./PluginOverlap.ts";
+import { summarizeHook } from "./PluginHookEvents.ts";
 import type { PluginDefinition } from "./PluginManifest.ts";
 import type { PluginOAuth, PluginOAuthError } from "./PluginOAuth.ts";
 import type { InstalledPlugin, PluginError, PluginRecord } from "./PluginRecord.ts";
@@ -83,6 +88,7 @@ const toSummary = (definition: PluginDefinition) => ({
   })),
   inputs: definition.inputs,
   skipped: [...definition.skipped],
+  ...(definition.hooks.length === 0 ? {} : { hooks: definition.hooks.map(summarizeHook) }),
   warnings: definition.warnings,
 });
 
@@ -95,6 +101,12 @@ export const toFidePluginEntry = (
   ...(plugin.version === undefined ? {} : { version: plugin.version }),
   ...(plugin.source === undefined ? {} : { source: plugin.source }),
   ...(plugin.digest === undefined ? {} : { digest: plugin.digest }),
+  ...(plugin.hooksFingerprint === undefined
+    ? {}
+    : { hooksFingerprint: plugin.hooksFingerprint, hooksPendingReview: plugin.hooksPendingReview }),
+  ...(plugin.approvedHooksFingerprint === undefined
+    ? {}
+    : { approvedHooksFingerprint: plugin.approvedHooksFingerprint }),
   inputs: plugin.inputs,
   redactedInputs: [...plugin.redactedInputs],
   enabledProjectIds: plugin.enabledProjectIds,
@@ -210,11 +222,50 @@ export const makePluginRpcHandlers = (
     }),
     [WS_METHODS.fidePluginsPrepare]: (input: FidePluginsPrepareInput) =>
       withSource((service) => service.prepare(input.source).pipe(Effect.map(toPrepareResult))),
+    [WS_METHODS.fidePluginsExportBundle]: Effect.fn("PluginRpc.exportBundle")(function* (
+      input: FidePluginsExportBundleInput,
+    ) {
+      if ("root" in input) {
+        const exported = yield* withSource((service) => service.exportFolderBundle(input.root));
+        return {
+          name: exported.name,
+          files: exported.files,
+          inputs: {},
+        };
+      }
+      const plugins = yield* withRecord((service) => service.list());
+      const plugin = plugins.find((candidate) => candidate.name === input.name);
+      if (plugin === undefined) {
+        return yield* new FidePluginError({
+          message: `Plugin "${input.name}" is not installed.`,
+        });
+      }
+      const files = yield* withSource((service) => service.exportBundle(plugin.root));
+      return {
+        name: plugin.name,
+        files,
+        ...(plugin.source === undefined ? {} : { source: plugin.source }),
+        inputs: plugin.inputs,
+        ...(plugin.disabledTools?.length ? { disabledTools: plugin.disabledTools } : {}),
+        ...(plugin.toolOverrides === undefined ? {} : { toolOverrides: plugin.toolOverrides }),
+      };
+    }),
+    [WS_METHODS.fidePluginsPrepareBundle]: (input: FidePluginsPrepareBundleInput) =>
+      withSource((service) =>
+        service
+          .prepareBundle({
+            files: input.files,
+            ...(input.source === undefined ? {} : { source: input.source }),
+          })
+          .pipe(Effect.map(toPrepareResult)),
+      ),
     [WS_METHODS.fidePluginsDiscard]: (input: FidePluginsDiscardInput) =>
       withSource((service) => service.discard(input.staged)),
     [WS_METHODS.fidePluginsInstall]: (input: FidePluginsInstallInput) => {
       const { inputs, enabledProjectIds, expectedDigest } = input;
+      // Installing from the review that lists a plugin's hooks approves them.
       const options = {
+        approveHooks: true,
         ...(inputs === undefined ? {} : { inputs }),
         ...(enabledProjectIds === undefined ? {} : { enabledProjectIds }),
         ...(expectedDigest === undefined ? {} : { expectedDigest }),
@@ -226,10 +277,18 @@ export const makePluginRpcHandlers = (
       }
       return source
         .withStaged(input.staged, ({ root, source: origin, digest }) =>
-          record.install({ root, source: origin, digest, ...options }),
+          record.install({
+            root,
+            managed: true,
+            ...(origin === undefined ? {} : { source: origin }),
+            digest,
+            ...options,
+          }),
         )
         .pipe(Effect.map(toEntry), Effect.mapError(toRpcError));
     },
+    [WS_METHODS.fidePluginsApproveHooks]: (input: FidePluginsApproveHooksInput) =>
+      withRecord((service) => service.approveHooks(input).pipe(Effect.map(toEntry))),
     [WS_METHODS.fidePluginsUninstall]: (input: FidePluginsUninstallInput) =>
       withRecord((service) => service.uninstall(input.name)),
     [WS_METHODS.fidePluginsSetProjectEnabled]: (input: FidePluginsSetProjectEnabledInput) =>
@@ -288,6 +347,11 @@ export const makePluginRpcHandlers = (
     ) {
       return yield* removeNativeMcp(yield* nativeOptions(input.projectId), input);
     }),
+    [WS_METHODS.fidePluginsSetNativeMcpEnabled]: Effect.fn("PluginRpc.setNativeMcpEnabled")(
+      function* (input: FidePluginsSetNativeMcpEnabledInput) {
+        return yield* setNativeMcpEnabled(yield* nativeOptions(input.projectId), input);
+      },
+    ),
     [WS_METHODS.fidePluginsMoveNativeMcpToFide]: Effect.fn("PluginRpc.moveNativeMcpToFide")(
       function* (input: FidePluginsMoveNativeMcpToFideInput) {
         return yield* moveNativeMcpToFide(

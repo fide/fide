@@ -27,10 +27,10 @@ export type InstallOutcome =
  * `prepare` and `install` report a failure as an outcome (a thrown error becomes one). `discard`
  * never rejects: a checkout it cannot remove expires on the server.
  */
-export interface InstallPorts {
+export interface InstallPorts<TSource = string> {
   readonly prepare: (
     environmentId: EnvironmentId,
-    source: string,
+    source: TSource,
     signal: AbortSignal,
   ) => Promise<PrepareOutcome>;
   readonly install: (
@@ -55,7 +55,7 @@ export interface InstallReport {
   readonly discarded: readonly EnvironmentId[];
 }
 
-export function createInstallSession(ports: InstallPorts) {
+export function createInstallSession<TSource = string>(ports: InstallPorts<TSource>) {
   // Checkouts this session owns, by environment, until they are installed or discarded.
   const staged = new Map<EnvironmentId, string>();
   const results = new Map<EnvironmentId, PrepareOutcome>();
@@ -79,7 +79,7 @@ export function createInstallSession(ports: InstallPorts) {
 
   const prepareOne = async (
     environmentId: EnvironmentId,
-    source: string,
+    source: TSource,
     run: AbortController,
   ): Promise<PrepareOutcome> => {
     let outcome: PrepareOutcome;
@@ -107,7 +107,7 @@ export function createInstallSession(ports: InstallPorts) {
     /** Fetches `source` on every environment at once. Null when closed before it finished. */
     prepare: async (
       environmentIds: readonly EnvironmentId[],
-      source: string,
+      source: TSource,
     ): Promise<ReadonlyArray<PrepareResult> | null> => {
       controller?.abort();
       const run = new AbortController();

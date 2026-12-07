@@ -18,21 +18,24 @@ import {
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
 import { mergeProjectDisabledSkills } from "@t3tools/shared/projectSettings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
-import { FileCode2Icon, MoreHorizontalIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { EnvironmentPluginsSection } from "../plugins/EnvironmentPluginsSection";
-import { FideMcpServerDialog } from "../plugins/FideMcpServerDialog";
+import { FideCopyablePath } from "../FideCopyablePath";
+import { FideMcpServerEditor } from "../plugins/FideMcpServerEditor";
 import {
   FideMcpGatewaySignInControl,
   FideMcpGatewayStatus,
   useFideGatewayServers,
 } from "../plugins/FideMcpGatewayRowControls";
+import { FideNativeMcpPage, type NativeMcpPageMode } from "../plugins/FideNativeMcpSection";
+import { FideToolsDetailPage, FideToolsDialog } from "../plugins/FideToolsDetailPage";
 import { FideToolsOverlaps, FideToolsPluginSkills } from "../plugins/FideToolsOverlaps";
 import {
-  FideCreateSkillDialog,
-  useFideMcpServerInspector,
-  useFideSkillInspector,
+  FideCreateSkillPage,
+  FideMcpServerInspectorPage,
+  FideSkillInspectorPage,
 } from "../plugins/FideToolsInspector";
 import { useFidePluginCount } from "../plugins/useFidePluginCount";
 import { cn } from "~/lib/utils";
@@ -41,6 +44,7 @@ import { formatEnvironmentQueryError } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { ManagedControl, ManagedNotice } from "~/components/ManagedPolicy";
 import { McpServerIcon } from "~/components/McpServerIcon";
@@ -56,7 +60,6 @@ import {
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
   Select,
@@ -84,22 +87,26 @@ import {
 import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { FIDE_MCP_SERVERS_SEARCH_ID } from "../settingsNav";
 import {
+  agentSkillSectionHint,
   collectEnabledSkillProviders,
   collectSkillProviders,
   collectSkillRows,
   filterSkillRows,
   filterSkillRowsByProvider,
-  groupSkillRows,
+  groupAgentSkillRows,
+  groupUserSkillRows,
   listMcpServerRows,
   mcpServerEnabledPatch,
   type McpServerRow,
   projectOverridePatch,
   SKILL_GROUP_HINTS,
   SKILL_GROUP_LABELS,
-  type SkillGroupKind,
   type SkillRow,
   skillsDisabledPatch,
+  type ToolsMcpSelection,
+  type ToolsSkillSelection,
   type ToolsTab,
+  type UserSkillGroupKind,
 } from "./toolsSettings.logic";
 
 const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
@@ -250,7 +257,7 @@ function EnvironmentHeading({
           <span className="truncate">{target.label}</span>
         </h2>
         {showCwd && target.cwd ? (
-          <span className="truncate font-mono text-xs text-muted-foreground">{target.cwd}</span>
+          <FideCopyablePath path={target.cwd} truncate className="min-w-0" />
         ) : null}
       </div>
       {action ? <div className="flex items-center justify-end">{action}</div> : null}
@@ -262,11 +269,50 @@ function TabCount({ count }: { readonly count: number }) {
   return <span className="ms-1 text-xs tabular-nums text-muted-foreground">{count}</span>;
 }
 
+/**
+ * Opens a detail page, or returns to the list with `undefined`. The URL names the server or skill
+ * but not where it lives, so a page opened from one of several environments in scope also passes
+ * that environment, narrowing the scope to it.
+ */
+export type SelectToolsDetail<Selection> = (
+  selection: Selection | undefined,
+  environmentId?: EnvironmentId,
+) => void;
+
+/** A detail page that can't show what the URL names, saying why. */
+function ToolsDetailUnavailable({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <FideToolsDetailPage title={title}>
+      <p className="py-6 text-sm text-muted-foreground">{children}</p>
+    </FideToolsDetailPage>
+  );
+}
+
+interface ToolsDetailModal {
+  readonly node: ReactNode;
+  readonly size: "md" | "lg";
+}
+
+const AMBIGUOUS_TARGET_TEXT =
+  "Several checkouts in scope could hold this. Pick one in the scope filter above.";
+
 /** Settings → Tools: plugins, MCP servers, and skills agents get, as three tabs. */
 export function ToolsSettings({
   tab = "plugins",
   selectedPlugin,
   onSelectPlugin,
+  installingPlugin,
+  onInstallPlugin,
+  selectedMcp,
+  onSelectMcp,
+  selectedSkill,
+  onSelectSkill,
   onTabChange,
 }: {
   readonly tab?: ToolsTab;
@@ -275,6 +321,12 @@ export function ToolsSettings({
     name: string | undefined,
     environmentId?: EnvironmentId | null,
   ) => void;
+  readonly installingPlugin?: boolean;
+  readonly onInstallPlugin?: (open: boolean) => void;
+  readonly selectedMcp?: ToolsMcpSelection | undefined;
+  readonly onSelectMcp: SelectToolsDetail<ToolsMcpSelection>;
+  readonly selectedSkill?: ToolsSkillSelection | undefined;
+  readonly onSelectSkill: SelectToolsDetail<ToolsSkillSelection>;
   readonly onTabChange: (tab: ToolsTab) => void;
 }) {
   const targets = useToolsTargets();
@@ -334,22 +386,29 @@ export function ToolsSettings({
     </ToggleGroup>
   );
   return (
-    <SettingsPageContainer>
-      {selectedPlugin === undefined ? (
-        <p className="px-3 text-sm text-muted-foreground sm:px-4">
-          Manage the MCP servers, skills, and plugins available to your agents.
-        </p>
-      ) : null}
+    <SettingsPageContainer scopeSentencePrefix="Tools for">
       {tab === "plugins" ? (
         <EnvironmentPluginsSection
           tabs={tabs}
           selectedPlugin={selectedPlugin}
           {...(onSelectPlugin === undefined ? {} : { onSelectPlugin })}
+          {...(installingPlugin === undefined ? {} : { installingPlugin })}
+          {...(onInstallPlugin === undefined ? {} : { onInstallPlugin })}
         />
       ) : tab === "mcp" ? (
-        <McpServersPanel tabs={tabs} />
+        <McpServersPanel
+          tabs={tabs}
+          selected={selectedMcp}
+          onSelect={onSelectMcp}
+          onOpenPlugin={onSelectPlugin}
+        />
       ) : (
-        <SkillsPanel tabs={tabs} />
+        <SkillsPanel
+          tabs={tabs}
+          selected={selectedSkill}
+          onSelect={onSelectSkill}
+          onOpenPlugin={onSelectPlugin}
+        />
       )}
     </SettingsPageContainer>
   );
@@ -357,7 +416,17 @@ export function ToolsSettings({
 
 // ── Skills ───────────────────────────────────────────────────────────
 
-function SkillsPanel({ tabs }: { tabs: ReactNode }) {
+function SkillsPanel({
+  tabs,
+  selected,
+  onSelect,
+  onOpenPlugin,
+}: {
+  readonly tabs: ReactNode;
+  readonly selected: ToolsSkillSelection | undefined;
+  readonly onSelect: SelectToolsDetail<ToolsSkillSelection>;
+  readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
+}) {
   const searchableSetting = useSearchableSetting();
   const { scope, connectedEnvironments } = useSettingsScope();
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -379,7 +448,6 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
   const [query, setQuery] = useState("");
   const [providerFilter, setProviderFilter] = useState<ProviderInstanceId | null>(null);
   const [rescanning, setRescanning] = useState(false);
-  const [creatingSkill, setCreatingSkill] = useState<ToolsTarget | null>(null);
   const refreshing = useCheckoutScans(environments, environmentProviders) || rescanning;
 
   const targetSkills = targets.map((target) => {
@@ -398,11 +466,11 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
     availableProviders.some((provider) => provider.instanceId === providerFilter)
       ? providerFilter
       : null;
-  const activeProviderLabel =
+  const activeProvider =
     activeProviderFilter === null
-      ? "All providers"
-      : (availableProviders.find((provider) => provider.instanceId === activeProviderFilter)
-          ?.displayName ?? "All providers");
+      ? undefined
+      : availableProviders.find((provider) => provider.instanceId === activeProviderFilter);
+  const activeProviderLabel = activeProvider?.displayName ?? "All agents";
 
   const rescan = async (scanTargets: ReadonlyArray<ToolsTarget> = targets) => {
     if (scanTargets.length === 0) return;
@@ -429,12 +497,14 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
   };
   const rescanEnvironment = (environmentId: EnvironmentId) =>
     void rescan(targets.filter((target) => target.environmentId === environmentId));
-  const skillInspector = useFideSkillInspector({ onChanged: rescanEnvironment });
+  const open = (target: ToolsTarget, selection: ToolsSkillSelection) =>
+    onSelect(selection, grouped ? target.environmentId : undefined);
+  const backToList = () => onSelect(undefined);
   const newSkillButton = (target: ToolsTarget) =>
     fileWriters.has(target.environmentId) ? (
-      <Button size="sm" variant="outline" onClick={() => setCreatingSkill(target)}>
+      <Button size="sm" variant="outline" onClick={() => open(target, { name: "new" })}>
         <PlusIcon className="size-3.5" aria-hidden />
-        New skill
+        Skill
       </Button>
     ) : undefined;
   const singleTarget = !grouped ? targets[0] : undefined;
@@ -443,6 +513,103 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
     const access = accessFor(target);
     return isProjectScope && access.canWriteSettings && !access.canWriteProjectEntry;
   });
+
+  const detail = ((): ToolsDetailModal | null => {
+    if (selected === undefined) return null;
+    if (selected.name === "new") {
+      const candidates = targets.filter((target) => fileWriters.has(target.environmentId));
+      const target = candidates.length === 1 ? candidates[0] : undefined;
+      if (target === undefined) {
+        return {
+          size: "md",
+          node: (
+            <ToolsDetailUnavailable title="New skill">
+              {candidates.length > 1
+                ? AMBIGUOUS_TARGET_TEXT
+                : "Creating skills needs permission to write files on this environment."}
+            </ToolsDetailUnavailable>
+          ),
+        };
+      }
+      return {
+        size: "md",
+        node: (
+          <FideCreateSkillPage
+            key={target.key}
+            environmentId={target.environmentId}
+            environment={{ label: target.label, machineKind: target.machineKind }}
+            scope={isProjectScope && target.cwd !== null ? "project" : "personal"}
+            cwd={target.cwd}
+            scopeLabel={
+              (scope.kind === "project" || scope.kind === "checkout") && target.cwd !== null
+                ? grouped
+                  ? `${scope.group.displayName} (${target.label})`
+                  : scope.group.displayName
+                : target.label
+            }
+            onCreated={() => {
+              rescanEnvironment(target.environmentId);
+              backToList();
+            }}
+            onCancel={backToList}
+          />
+        ),
+      };
+    }
+
+    // A path names one skill folder; without one, the name is looked up in what agents load.
+    const found = targetSkills.flatMap(({ target, rows }) => {
+      const row = rows.find((candidate) =>
+        selected.path === undefined
+          ? candidate.name === selected.name
+          : candidate.paths.includes(selected.path),
+      );
+      const skillPath = selected.path ?? row?.paths[0];
+      if (skillPath !== undefined && (row !== undefined || targets.length === 1)) {
+        return [{ target, skillPath }];
+      }
+      return [];
+    });
+    const match = found.length === 1 ? found[0] : undefined;
+    if (match === undefined) {
+      return {
+        size: "lg",
+        node: (
+          <ToolsDetailUnavailable title={selected.name}>
+            {found.length > 1
+              ? AMBIGUOUS_TARGET_TEXT
+              : refreshing
+                ? "Loading skills…"
+                : `No skill named ${selected.name} in this scope.`}
+          </ToolsDetailUnavailable>
+        ),
+      };
+    }
+    return {
+      size: "lg",
+      node: (
+        <FideSkillInspectorPage
+          key={`${match.target.key}:${match.skillPath}`}
+          target={{
+            environmentId: match.target.environmentId,
+            environment: {
+              label: match.target.label,
+              machineKind: match.target.machineKind,
+            },
+            projectId: match.target.projectId,
+            name: selected.name,
+            skillPath: match.skillPath,
+            canWriteFiles: fileWriters.has(match.target.environmentId),
+          }}
+          onChanged={() => rescanEnvironment(match.target.environmentId)}
+          onDeleted={() => {
+            rescanEnvironment(match.target.environmentId);
+            backToList();
+          }}
+        />
+      ),
+    };
+  })();
 
   return (
     <>
@@ -475,18 +642,42 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
                 );
               }}
             >
-              <SelectTrigger
-                size="sm"
-                className="w-auto min-w-36"
-                aria-label="Filter by provider"
-              >
-                <SelectValue>{activeProviderLabel}</SelectValue>
+              <SelectTrigger size="sm" className="w-auto min-w-36" aria-label="Filter by agent">
+                <SelectValue>
+                  {activeProvider === undefined ? (
+                    "All agents"
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <ProviderInstanceIcon
+                        driverKind={activeProvider.driver}
+                        displayName={activeProvider.displayName}
+                        accentColor={activeProvider.accentColor}
+                        acpRegistryIconUrl={activeProvider.iconUrl}
+                        size="compact"
+                        showBadge={false}
+                        iconClassName="size-3.5 shrink-0"
+                      />
+                      <span>{activeProvider.displayName}</span>
+                    </span>
+                  )}
+                </SelectValue>
               </SelectTrigger>
               <SelectPopup align="end">
-                <SelectItem value="__all__">All providers</SelectItem>
+                <SelectItem value="__all__">All agents</SelectItem>
                 {availableProviders.map((provider) => (
                   <SelectItem key={provider.instanceId} value={provider.instanceId}>
-                    {provider.displayName}
+                    <span className="inline-flex items-center gap-1.5">
+                      <ProviderInstanceIcon
+                        driverKind={provider.driver}
+                        displayName={provider.displayName}
+                        accentColor={provider.accentColor}
+                        acpRegistryIconUrl={provider.iconUrl}
+                        size="compact"
+                        showBadge={false}
+                        iconClassName="size-3.5 shrink-0"
+                      />
+                      <span>{provider.displayName}</span>
+                    </span>
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -506,9 +697,7 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
             >
               <RefreshIcon refreshing={refreshing} />
             </TooltipTrigger>
-            <TooltipPopup side="top">
-              Rescan skill folders
-            </TooltipPopup>
+            <TooltipPopup side="top">Rescan skill folders</TooltipPopup>
           </Tooltip>
           {singleTarget ? newSkillButton(singleTarget) : null}
         </div>
@@ -531,9 +720,19 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
               ? envDisabled
               : mergeProjectDisabledSkills(envDisabled, projectDisabledOverrides);
           const providerRows = filterSkillRowsByProvider(rows, activeProviderFilter);
-          const groups = groupSkillRows(filterSkillRows(providerRows, query));
-          const totals = new Map<SkillGroupKind, number>();
-          for (const row of providerRows) totals.set(row.group, (totals.get(row.group) ?? 0) + 1);
+          const filteredRows = filterSkillRows(providerRows, query);
+          const userGroups = groupUserSkillRows(filteredRows);
+          const userTotals = new Map<UserSkillGroupKind, number>();
+          for (const row of providerRows) {
+            if (row.group === "project" || row.group === "personal") {
+              userTotals.set(row.group, (userTotals.get(row.group) ?? 0) + 1);
+            }
+          }
+          const allAgentSections = groupAgentSkillRows(providerRows, activeProviderFilter);
+          const allAgentSectionById = new Map(
+            allAgentSections.map((section) => [section.provider.instanceId, section]),
+          );
+          const agentSections = groupAgentSkillRows(filteredRows, activeProviderFilter);
 
           const setSkillsDisabled = (skillRows: ReadonlyArray<SkillRow>, disabled: boolean) =>
             persist(target, ({ settings, projectId }) =>
@@ -554,69 +753,106 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
             disabled: isSkillDisabled(effectiveDisabled, row.name),
             overridden: isOverridden(row.name),
           });
-
-          const body =
-            rows.length === 0 ? (
-              <SettingsSection title="Skills" hideTitle={grouped}>
-                <SettingsRow
-                  title={refreshing ? "Loading skills…" : "No skills yet"}
-                  description={
-                    refreshing
-                      ? undefined
-                      : "Agents load skills from folders like ~/.agents/skills and .claude/skills. Put one there and rescan."
-                  }
-                />
-              </SettingsSection>
-            ) : groups.length === 0 ? (
-              <SettingsSection title="Skills" hideTitle={grouped}>
-                <SettingsRow
-                  title={
-                    query.trim()
-                      ? `No skills match “${query.trim()}”`
-                      : `No skills for ${activeProviderLabel}`
-                  }
-                />
-              </SettingsSection>
-            ) : (
-              groups.map(({ group, rows: groupRows }) => (
-                <SkillListSection
-                  key={group}
-                  title={SKILL_GROUP_LABELS[group]}
-                  hint={SKILL_GROUP_HINTS[group]}
-                  total={totals.get(group) ?? groupRows.length}
-                  items={groupRows.map(listItem)}
-                  emptyText="No matching skills."
-                  canWrite={canWrite}
-                  enabledProviders={enabledProviders}
-                  onToggle={(skillRows, enabled) => setSkillsDisabled(skillRows, !enabled)}
-                  onInspect={(row) => {
-                    const skillPath = row.paths[0];
-                    if (skillPath === undefined) return;
-                    skillInspector.open({
-                      environmentId: target.environmentId,
-                      projectId: target.projectId,
-                      name: row.name,
-                      skillPath,
-                      canWriteFiles: fileWriters.has(target.environmentId),
-                    });
-                  }}
-                />
-              ))
-            );
+          const inspectSkill = (row: SkillRow) => {
+            const skillPath = row.paths[0];
+            if (skillPath === undefined) return;
+            open(target, { name: row.name, path: skillPath });
+          };
 
           const pluginSkills = (
             <FideToolsPluginSkills
               environmentId={target.environmentId}
+              environment={{ label: target.label, machineKind: target.machineKind }}
               projectId={target.projectId}
               query={query}
+              onOpenPlugin={onOpenPlugin}
             />
           );
+
+          const sections =
+            rows.length === 0 ? (
+              <>
+                <SettingsSection title="Skills" hideTitle={grouped}>
+                  <SettingsRow
+                    title={refreshing ? "Loading skills…" : "No skills yet"}
+                    description={
+                      refreshing
+                        ? undefined
+                        : "Agents load skills from folders like ~/.agents/skills and .claude/skills. Put one there and rescan."
+                    }
+                  />
+                </SettingsSection>
+                {pluginSkills}
+              </>
+            ) : userGroups.length === 0 && agentSections.length === 0 ? (
+              <>
+                <SettingsSection title="Skills" hideTitle={grouped}>
+                  <SettingsRow
+                    title={
+                      query.trim()
+                        ? `No skills match “${query.trim()}”`
+                        : `No skills for ${activeProviderLabel}`
+                    }
+                  />
+                </SettingsSection>
+                {pluginSkills}
+              </>
+            ) : (
+              <>
+                {userGroups.map(({ group, rows: groupRows }) => (
+                  <SkillListSection
+                    key={group}
+                    title={SKILL_GROUP_LABELS[group]}
+                    hint={SKILL_GROUP_HINTS[group]}
+                    total={userTotals.get(group) ?? groupRows.length}
+                    items={groupRows.map(listItem)}
+                    emptyText="No matching skills."
+                    canWrite={canWrite}
+                    enabledProviders={enabledProviders}
+                    showAgentExceptions
+                    onToggle={(skillRows, enabled) => setSkillsDisabled(skillRows, !enabled)}
+                    onInspect={inspectSkill}
+                  />
+                ))}
+                {pluginSkills}
+                {agentSections.map((section) => {
+                  const fullSection =
+                    allAgentSectionById.get(section.provider.instanceId) ?? section;
+                  return (
+                    <SkillListSection
+                      key={`agent:${section.provider.instanceId}`}
+                      icon={
+                        <ProviderInstanceIcon
+                          driverKind={section.provider.driver}
+                          displayName={section.provider.displayName}
+                          accentColor={section.provider.accentColor}
+                          acpRegistryIconUrl={section.provider.iconUrl}
+                          size="compact"
+                          showBadge={false}
+                          iconClassName="size-3.5 shrink-0"
+                        />
+                      }
+                      title={`${section.provider.displayName} skills`}
+                      hint={agentSkillSectionHint(fullSection)}
+                      total={fullSection.rows.length}
+                      items={section.rows.map(listItem)}
+                      emptyText="No matching skills."
+                      canWrite={canWrite}
+                      enabledProviders={enabledProviders}
+                      showKindBadge={fullSection.hasBuiltIn && fullSection.hasPlugin}
+                      showSwitches={section.supportsDisabling}
+                      onToggle={(skillRows, enabled) => setSkillsDisabled(skillRows, !enabled)}
+                      onInspect={inspectSkill}
+                    />
+                  );
+                })}
+              </>
+            );
 
           if (!grouped) {
             return (
               <div key={target.key} className="space-y-6">
-                {body}
-                {pluginSkills}
+                {sections}
               </div>
             );
           }
@@ -627,10 +863,7 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
                 showCwd={duplicateEnvironment}
                 action={newSkillButton(target)}
               />
-              <div className="space-y-4">
-                {body}
-                {pluginSkills}
-              </div>
+              <div className="space-y-4">{sections}</div>
             </div>
           );
         })
@@ -644,42 +877,31 @@ function SkillsPanel({ tabs }: { tabs: ReactNode }) {
       <p className="px-3 text-xs text-muted-foreground sm:px-4">
         Skill switches apply to new Claude, Codex, and OpenCode sessions.
       </p>
-      {skillInspector.dialog}
-      {creatingSkill !== null ? (
-        <FideCreateSkillDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setCreatingSkill(null);
-          }}
-          environmentId={creatingSkill.environmentId}
-          scope={isProjectScope && creatingSkill.cwd !== null ? "project" : "personal"}
-          cwd={creatingSkill.cwd}
-          scopeLabel={
-            (scope.kind === "project" || scope.kind === "checkout") && creatingSkill.cwd !== null
-              ? grouped
-                ? `${scope.group.displayName} (${creatingSkill.label})`
-                : scope.group.displayName
-              : creatingSkill.label
-          }
-          onCreated={() => rescanEnvironment(creatingSkill.environmentId)}
-        />
-      ) : null}
+      <FideToolsDialog open={detail !== null} onClose={backToList} size={detail?.size ?? "lg"}>
+        {detail?.node}
+      </FideToolsDialog>
     </>
   );
 }
 
 // ── MCP servers ──────────────────────────────────────────────────────
 
-type ServerEditor =
-  | { readonly mode: "add"; readonly target: ToolsTarget }
-  | { readonly mode: "edit"; readonly target: ToolsTarget; readonly row: McpServerRow };
-
 interface PendingRemoval {
   readonly target: ToolsTarget;
   readonly row: McpServerRow;
 }
 
-function McpServersPanel({ tabs }: { tabs: ReactNode }) {
+function McpServersPanel({
+  tabs,
+  selected,
+  onSelect,
+  onOpenPlugin,
+}: {
+  readonly tabs: ReactNode;
+  readonly selected: ToolsMcpSelection | undefined;
+  readonly onSelect: SelectToolsDetail<ToolsMcpSelection>;
+  readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
+}) {
   const searchableSetting = useSearchableSetting();
   const { scope } = useSettingsScope();
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -690,20 +912,22 @@ function McpServersPanel({ tabs }: { tabs: ReactNode }) {
   const persist = usePersistToolsPatch();
   const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
   const accessFor = useToolsAccessLookup();
-  const [editor, setEditor] = useState<ServerEditor | null>(null);
   const [removing, setRemoving] = useState<PendingRemoval | null>(null);
   const [removingBusy, setRemovingBusy] = useState(false);
   const [signInNext, setSignInNext] = useState<{
     readonly environmentId: EnvironmentId;
     readonly name: string;
   } | null>(null);
-  const serverInspector = useFideMcpServerInspector();
-  const inspectServer = (target: ToolsTarget, row: McpServerRow) =>
-    serverInspector.open({
-      environmentId: target.environmentId,
-      projectId: target.projectId,
-      serverName: row.name,
-      transportSummary: mcpServerTransportSummary(row.config.transport),
+  const open = (target: ToolsTarget, selection: ToolsMcpSelection) =>
+    onSelect(selection, grouped ? target.environmentId : undefined);
+  const backToList = () => onSelect(undefined);
+  const rowsFor = (target: ToolsTarget) =>
+    listMcpServerRows({
+      environment: target.settings?.mcpServers ?? {},
+      project:
+        target.projectId === null
+          ? null
+          : (target.settings?.projectSettingsOverrides[target.projectId]?.mcpServers ?? {}),
     });
 
   /** Each target's own servers at this scope. */
@@ -813,6 +1037,7 @@ function McpServersPanel({ tabs }: { tabs: ReactNode }) {
     }
     dropEntry(target, row);
     setRemoving(null);
+    if (selected?.server === row.name) backToList();
   };
 
   const singleTarget = !grouped ? targets[0] : undefined;
@@ -833,6 +1058,141 @@ function McpServersPanel({ tabs }: { tabs: ReactNode }) {
         : scope.group.displayName
       : target.label;
 
+  const detail = ((): ToolsDetailModal | null => {
+    if (selected === undefined) return null;
+    const native = selected.scope === "native";
+    const adding = !native && selected.server === "new";
+    const title = adding ? "Add an MCP server" : selected.server;
+    const candidates =
+      native || adding
+        ? targets
+        : targets.filter((target) => rowsFor(target).some((row) => row.name === selected.server));
+    const target = candidates.length === 1 ? candidates[0] : undefined;
+    if (target === undefined) {
+      return {
+        size: !adding && selected.mode !== "edit" ? "lg" : "md",
+        node: (
+          <ToolsDetailUnavailable title={title}>
+            {candidates.length > 1
+              ? AMBIGUOUS_TARGET_TEXT
+              : targets.some((entry) => entry.settings === undefined)
+                ? "Loading servers…"
+                : `No MCP server named ${selected.server} in this scope.`}
+          </ToolsDetailUnavailable>
+        ),
+      };
+    }
+    if (native) {
+      return {
+        size: "lg",
+        node: (
+          <FideNativeMcpPage
+            key={`${target.key}:${selected.server}`}
+            environmentId={target.environmentId}
+            environment={{ label: target.label, machineKind: target.machineKind }}
+            projectId={target.projectId}
+            serverName={selected.server}
+            mode={selected.mode === "transfer" ? "transfer" : "inspect"}
+            onDone={backToList}
+          />
+        ),
+      };
+    }
+    const access = accessFor(target);
+    const canEditServers = access.canWriteSettings && access.canManageServers;
+    const takenNames = (exclude: string | null) =>
+      new Set(
+        (target.settings === undefined
+          ? []
+          : Object.entries(serversAt(target.settings, target.projectId))
+              .filter(([, entry]) => entry.transport !== undefined)
+              .map(([name]) => name)
+        ).filter((name) => name !== exclude),
+      );
+    if (adding) {
+      return {
+        size: "md",
+        node: canEditServers ? (
+          <McpServerEditPage
+            key={`add:${target.key}`}
+            target={target}
+            isProjectScope={isProjectScope}
+            scopeLabel={scopeLabelFor(target)}
+            row={null}
+            takenNames={takenNames(null)}
+            onSave={({ name, config }) => {
+              addServer(target, name, config);
+              backToList();
+            }}
+            onCancel={backToList}
+          />
+        ) : (
+          <ToolsDetailUnavailable title={title}>
+            Adding servers needs permission to change settings and manage providers on this
+            environment.
+          </ToolsDetailUnavailable>
+        ),
+      };
+    }
+    const row = rowsFor(target).find((candidate) => candidate.name === selected.server);
+    if (row === undefined) return null;
+    if (selected.mode === "edit") {
+      return {
+        size: "md",
+        node:
+          canEditServers && (!isProjectScope || row.origin === "project") ? (
+            <McpServerEditPage
+              key={`edit:${target.key}:${row.name}`}
+              target={target}
+              isProjectScope={isProjectScope}
+              scopeLabel={scopeLabelFor(target)}
+              row={row}
+              takenNames={takenNames(row.name)}
+              onSave={({ name, config }) => {
+                void editServer(target, row, name, config);
+                backToList();
+              }}
+              onCancel={backToList}
+            />
+          ) : (
+            <ToolsDetailUnavailable title={title}>
+              {isProjectScope && row.origin !== "project"
+                ? "This server comes from the environment. Edit it with the scope set to that environment."
+                : "Editing servers needs permission to change settings and manage providers on this environment."}
+            </ToolsDetailUnavailable>
+          ),
+      };
+    }
+    const canEditThisRow = canEditServers && (!isProjectScope || row.origin === "project");
+    return {
+      size: "lg",
+      node: (
+        <FideMcpServerInspectorPage
+          key={`${target.key}:${row.name}`}
+          icon={<McpServerIcon icon={undefined} command={row.config.transport.type === "stdio"} />}
+          target={{
+            environmentId: target.environmentId,
+            environment: { label: target.label, machineKind: target.machineKind },
+            projectId: target.projectId,
+            serverName: row.name,
+            transportSummary: mcpServerTransportSummary(row.config.transport),
+          }}
+          {...(canEditThisRow
+            ? {
+                onEdit: () =>
+                  open(target, {
+                    server: row.name,
+                    scope: row.origin === "project" ? "project" : "env",
+                    mode: "edit",
+                  }),
+                onRemove: () => setRemoving({ target, row }),
+              }
+            : {})}
+        />
+      ),
+    };
+  })();
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4">
@@ -841,7 +1201,7 @@ function McpServersPanel({ tabs }: { tabs: ReactNode }) {
           <AddServerButton
             environmentId={singleTarget.environmentId}
             isProjectScope={isProjectScope}
-            onClick={() => setEditor({ mode: "add", target: singleTarget })}
+            onClick={() => open(singleTarget, { server: "new" })}
           />
         ) : null}
       </div>
@@ -866,64 +1226,34 @@ function McpServersPanel({ tabs }: { tabs: ReactNode }) {
             searchableSetting={searchableSetting}
             signInNext={signInNext?.environmentId === target.environmentId ? signInNext.name : null}
             onSignInNextHandled={() => setSignInNext(null)}
-            onAdd={() => setEditor({ mode: "add", target })}
-            onEdit={(row) => setEditor({ mode: "edit", target, row })}
-            onRemove={(row) => setRemoving({ target, row })}
+            onAdd={() => open(target, { server: "new" })}
             onReset={(row) => dropEntry(target, row)}
             onEnabledChange={(row, enabled) => setEnabled(target, row, enabled)}
-            onInspect={(row) => inspectServer(target, row)}
+            onInspect={(row) =>
+              open(target, {
+                server: row.name,
+                scope: row.origin === "project" ? "project" : "env",
+                mode: "inspect",
+              })
+            }
+            onOpenNativeServer={(name, mode) =>
+              open(target, { server: name, scope: "native", mode })
+            }
+            onOpenPlugin={onOpenPlugin}
           />
         ))
       )}
       {anyMissingManagePermission && targets.length > 0 ? (
         <p className="px-3 text-xs text-muted-foreground sm:px-4">
-          {anyMissingManageWithOwnedServer ? (
-            "Adding, editing or removing servers, and switching servers for a project that has its own, needs permission to manage providers on that environment."
-          ) : (
-            "Adding, editing or removing servers needs permission to manage providers on that environment."
-          )}
+          {anyMissingManageWithOwnedServer
+            ? "Adding, editing or removing servers, and switching servers for a project that has its own, needs permission to manage providers on that environment."
+            : "Adding, editing or removing servers needs permission to manage providers on that environment."}
         </p>
       ) : null}
       <p className="px-3 text-xs text-muted-foreground sm:px-4">
         Servers you add here are given to Claude, Codex, Grok Build, OpenCode and ACP agents. Muse
         Code and Pi aren&apos;t supported yet. Changes apply to new agent sessions.
       </p>
-      {editor ? (
-        <FideMcpServerDialog
-          key={
-            editor.mode === "edit"
-              ? `edit:${editor.target.key}:${editor.row.name}`
-              : `add:${editor.target.key}`
-          }
-          open
-          onOpenChange={(open) => {
-            if (!open) setEditor(null);
-          }}
-          scopeLabel={scopeLabelFor(editor.target)}
-          initial={
-            editor.mode === "edit" ? { name: editor.row.name, config: editor.row.config } : null
-          }
-          takenNames={
-            new Set(
-              (editor.target.settings === undefined
-                ? []
-                : Object.entries(serversAt(editor.target.settings, editor.target.projectId))
-                    .filter(([, entry]) => entry.transport !== undefined)
-                    .map(([name]) => name)
-              ).filter((name) => editor.mode === "add" || name !== editor.row.name),
-            )
-          }
-          onSave={({ name, config }) => {
-            if (editor.mode === "edit") {
-              void editServer(editor.target, editor.row, name, config);
-            } else {
-              addServer(editor.target, name, config);
-            }
-            setEditor(null);
-          }}
-        />
-      ) : null}
-      {serverInspector.dialog}
       <AlertDialog
         open={removing !== null}
         onOpenChange={(open) => {
@@ -932,9 +1262,7 @@ function McpServersPanel({ tabs }: { tabs: ReactNode }) {
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              Remove {removing?.row.name}?
-            </AlertDialogTitle>
+            <AlertDialogTitle>Remove {removing?.row.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               New agent sessions stop getting this server, and its stored secrets are deleted.
             </AlertDialogDescription>
@@ -956,6 +1284,9 @@ function McpServersPanel({ tabs }: { tabs: ReactNode }) {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
+      <FideToolsDialog open={detail !== null} onClose={backToList} size={detail?.size ?? "lg"}>
+        {detail?.node}
+      </FideToolsDialog>
     </>
   );
 }
@@ -978,9 +1309,52 @@ function AddServerButton({
     <ManagedControl reason={lockedReason}>
       <Button size="sm" variant="outline" onClick={onClick}>
         <PlusIcon className="size-3.5" aria-hidden />
-        Add server
+        Server
       </Button>
     </ManagedControl>
+  );
+}
+
+/** Adds a server, or edits `row`, on one target; a managed server stays locked. */
+function McpServerEditPage({
+  target,
+  isProjectScope,
+  scopeLabel,
+  row,
+  takenNames,
+  onSave,
+  onCancel,
+}: {
+  readonly target: ToolsTarget;
+  readonly isProjectScope: boolean;
+  readonly scopeLabel: string;
+  readonly row: McpServerRow | null;
+  readonly takenNames: ReadonlySet<string>;
+  readonly onSave: (server: { name: string; config: McpServerConfig }) => void;
+  readonly onCancel: () => void;
+}) {
+  const policy = useManagedPolicy(target.environmentId);
+  const locked =
+    !isProjectScope &&
+    (row === null
+      ? policy?.lockedSettings.includes("mcpServers") === true
+      : isManagedSettingPath(policy, `mcpServers.${row.name}`));
+  if (locked) {
+    return (
+      <ToolsDetailUnavailable title={row?.name ?? "Add an MCP server"}>
+        Managed by {policy?.organization}.
+      </ToolsDetailUnavailable>
+    );
+  }
+  return (
+    <FideMcpServerEditor
+      environment={{ label: target.label, machineKind: target.machineKind }}
+      scopeLabel={scopeLabel}
+      initial={row === null ? null : { name: row.name, config: row.config }}
+      takenNames={takenNames}
+      onSave={onSave}
+      onCancel={onCancel}
+    />
   );
 }
 
@@ -995,11 +1369,11 @@ function McpTargetSection({
   signInNext,
   onSignInNextHandled,
   onAdd,
-  onEdit,
-  onRemove,
   onReset,
   onEnabledChange,
   onInspect,
+  onOpenNativeServer,
+  onOpenPlugin,
 }: {
   readonly target: ToolsTarget;
   readonly index: number;
@@ -1011,11 +1385,11 @@ function McpTargetSection({
   readonly signInNext: string | null;
   readonly onSignInNextHandled: () => void;
   readonly onAdd: () => void;
-  readonly onEdit: (row: McpServerRow) => void;
-  readonly onRemove: (row: McpServerRow) => void;
   readonly onReset: (row: McpServerRow) => void;
   readonly onEnabledChange: (row: McpServerRow, enabled: boolean) => void;
   readonly onInspect: (row: McpServerRow) => void;
+  readonly onOpenNativeServer: (name: string, mode: NativeMcpPageMode) => void;
+  readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
 }) {
   const gateway = useFideGatewayServers(target.environmentId, !isProjectScope);
   const policy = useManagedPolicy(target.environmentId);
@@ -1028,8 +1402,6 @@ function McpTargetSection({
   const canEditServers = access.canWriteSettings && access.canManageServers;
   // The environment's own switch is part of the server definition.
   const canSwitchServers = isProjectScope ? access.canWriteProjectEntry : canEditServers;
-  const editable = (row: McpServerRow) =>
-    canEditServers && (!isProjectScope || row.origin === "project");
   const rows = listMcpServerRows({
     environment: target.settings?.mcpServers ?? {},
     project:
@@ -1055,7 +1427,7 @@ function McpTargetSection({
         grouped && !isProjectScope
           ? target.label
           : isProjectScope
-            ? "This project"
+            ? "Project MCP servers"
             : "MCP servers"
       }
       hideTitle={!isProjectScope && !grouped}
@@ -1097,10 +1469,7 @@ function McpTargetSection({
             onSignInNextHandled={onSignInNextHandled}
             onRecheck={gateway.refresh}
             canSwitch={canSwitchServers}
-            canEdit={editable(row)}
             onEnabledChange={(enabled) => onEnabledChange(row, enabled)}
-            onEdit={() => onEdit(row)}
-            onRemove={() => onRemove(row)}
             onInspect={() => onInspect(row)}
           />
         ))
@@ -1110,16 +1479,13 @@ function McpTargetSection({
 
   const inheritedSection =
     isProjectScope && inheritedRows.length > 0 ? (
-      <SettingsSection
-        title="Inherited"
-      >
+      <SettingsSection title="Inherited MCP servers">
         {inheritedRows.map((row) => (
           <McpServerSettingsRow
             key={row.name}
             environmentId={target.environmentId}
             row={row}
             canSwitch={canSwitchServers}
-            canEdit={false}
             onEnabledChange={(enabled) => onEnabledChange(row, enabled)}
             onInspect={() => onInspect(row)}
             {...(row.origin === "project-switch" ? { onReset: () => onReset(row) } : {})}
@@ -1129,7 +1495,13 @@ function McpTargetSection({
     ) : null;
 
   const overlaps = (
-    <FideToolsOverlaps environmentId={target.environmentId} projectId={target.projectId} />
+    <FideToolsOverlaps
+      environmentId={target.environmentId}
+      environment={{ label: target.label, machineKind: target.machineKind }}
+      projectId={target.projectId}
+      onOpenNativeServer={onOpenNativeServer}
+      onOpenPlugin={onOpenPlugin}
+    />
   );
 
   if (grouped && isProjectScope) {
@@ -1163,10 +1535,7 @@ function McpServerSettingsRow({
   onSignInNextHandled,
   onRecheck,
   canSwitch,
-  canEdit,
   onEnabledChange,
-  onEdit,
-  onRemove,
   onReset,
   onInspect,
 }: {
@@ -1178,10 +1547,7 @@ function McpServerSettingsRow({
   readonly onSignInNextHandled?: () => void;
   readonly onRecheck?: () => void;
   readonly canSwitch: boolean;
-  readonly canEdit: boolean;
   readonly onEnabledChange: (enabled: boolean) => void;
-  readonly onEdit?: () => void;
-  readonly onRemove?: () => void;
   readonly onReset?: () => void;
   readonly onInspect: () => void;
 }) {
@@ -1198,15 +1564,26 @@ function McpServerSettingsRow({
       </div>
     ) : undefined;
   return (
-    <SettingsRow
-      title={
-        <span className="flex min-w-0 items-center gap-1.5">
+    <div
+      className={cn(
+        "relative flex min-w-0 items-center justify-between gap-4 px-3 py-3 transition-colors hover:bg-accent/50 sm:px-4",
+      )}
+    >
+      <button
+        type="button"
+        className="min-w-0 flex-1 cursor-pointer space-y-0.5 rounded-sm text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={onInspect}
+      >
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-1.5 text-sm font-medium",
+            !row.config.enabled && "text-muted-foreground",
+          )}
+        >
           <McpServerIcon icon={gatewayServer?.icon} command={transport.type === "stdio"} />
           <span className="truncate">{row.name}</span>
           <Badge variant="outline" size="sm">
-            {transport.type === "stdio"
-              ? "Command"
-              : "URL"}
+            {transport.type === "stdio" ? "Command" : "URL"}
           </Badge>
           {row.replacesEnvironment ? (
             <Badge variant="info" size="sm">
@@ -1218,15 +1595,14 @@ function McpServerSettingsRow({
               {row.config.enabled ? "On for this project" : "Off for this project"}
             </Badge>
           ) : null}
-        </span>
-      }
-      description={
-        <span className="break-all font-mono">{mcpServerTransportSummary(transport)}</span>
-      }
-      status={status}
-      className={cn(!row.config.enabled && "[&_h3]:text-muted-foreground")}
-      control={
-        <span className="flex items-center gap-2">
+        </div>
+        <div className="break-all font-mono text-xs text-muted-foreground">
+          {mcpServerTransportSummary(transport)}
+        </div>
+        {status ? <div className="pt-1">{status}</div> : null}
+      </button>
+      <span className="flex shrink-0 items-center gap-2">
+        <span className="relative z-10 flex items-center gap-2">
           {gatewayServer !== undefined && onSignInNextHandled && onRecheck ? (
             <FideMcpGatewaySignInControl
               environmentId={environmentId}
@@ -1241,46 +1617,6 @@ function McpServerSettingsRow({
               Reset
             </Button>
           ) : null}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="ghost-muted"
-                  aria-label={`Inspect ${row.name} tools and code`}
-                  onClick={onInspect}
-                />
-              }
-            >
-              <FileCode2Icon className="size-4" />
-            </TooltipTrigger>
-            <TooltipPopup side="top">Inspect tools and code</TooltipPopup>
-          </Tooltip>
-          {canEdit && onEdit && onRemove ? (
-            <Menu>
-              <ManagedControl reason={lockedReason}>
-                <MenuTrigger
-                  render={
-                    <Button
-                      size="icon-sm"
-                      variant="ghost-muted"
-                      aria-label={`${row.name} options`}
-                    />
-                  }
-                >
-                  <MoreHorizontalIcon className="size-4" />
-                </MenuTrigger>
-              </ManagedControl>
-              <MenuPopup align="end">
-                <MenuItem onClick={onEdit}>
-                  Edit
-                </MenuItem>
-                <MenuItem variant="destructive" onClick={onRemove}>
-                  Remove
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-          ) : null}
           <ManagedControl reason={lockedReason}>
             <Switch
               aria-label={`${row.name} server`}
@@ -1290,7 +1626,11 @@ function McpServerSettingsRow({
             />
           </ManagedControl>
         </span>
-      }
-    />
+        <ChevronRightIcon
+          aria-hidden
+          className="pointer-events-none size-4 shrink-0 text-muted-foreground"
+        />
+      </span>
+    </div>
   );
 }

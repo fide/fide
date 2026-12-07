@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect's realPath is not the kernel's; see `resolveLink`.
 import * as NodeFSP from "node:fs/promises";
 
-import type { FidePluginSource } from "@t3tools/contracts";
+import type { FidePluginBundleFile, FidePluginSource } from "@t3tools/contracts";
 import { GitCommandError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { definition as githubDefinition } from "@t3tools/source-control-github/shared/definition";
@@ -73,7 +73,9 @@ export const PluginFetchLimits = Context.Reference<PluginFetchLimitConfig>(
 );
 
 const formatBytes = (bytes: number) =>
-  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(bytes % (1024 * 1024) === 0 ? 0 : 1)} MB` : `${bytes} bytes`;
+  bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(bytes % (1024 * 1024) === 0 ? 0 : 1)} MB`
+    : `${bytes} bytes`;
 
 /** Where a repository is fetched from. Tests point it at a local bare repository. */
 export const PluginRemoteUrl = Context.Reference<(repository: string) => string>(
@@ -94,12 +96,29 @@ export interface PreparedPlugin {
 
 export interface StagedPlugin {
   readonly root: string;
-  readonly source: FidePluginSource;
+  readonly source?: FidePluginSource | undefined;
   readonly digest: string;
 }
 
 const goneProblem =
   "That fetched plugin is no longer available because it was cancelled or timed out. Start the install again.";
+
+const validateBundlePath = (rawPath: string): string | null => {
+  if (
+    rawPath.length === 0 ||
+    rawPath.startsWith("/") ||
+    rawPath.includes("\\") ||
+    rawPath.includes("\0")
+  ) {
+    return null;
+  }
+  const segments = rawPath.split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return null;
+  }
+  if (segments[0] === ".git") return null;
+  return segments.join("/");
+};
 
 export class PluginSource extends Context.Service<
   PluginSource,
@@ -109,6 +128,22 @@ export class PluginSource extends Context.Service<
      * checkout that stays until `withStaged` consumes it, `discard` removes it, or it expires.
      */
     readonly prepare: (source: string) => Effect.Effect<PreparedPlugin, PluginError>;
+    /** Packages an installed plugin folder into a portable file bundle for cloning. */
+    readonly exportBundle: (
+      root: string,
+    ) => Effect.Effect<ReadonlyArray<FidePluginBundleFile>, PluginError>;
+    /** Validates a local plugin folder path and packages it into a portable file bundle. */
+    readonly exportFolderBundle: (
+      folder: string,
+    ) => Effect.Effect<
+      { readonly name: string; readonly files: ReadonlyArray<FidePluginBundleFile> },
+      PluginError
+    >;
+    /** Stages a cloned plugin bundle into a temporary checkout for review and install. */
+    readonly prepareBundle: (input: {
+      readonly files: ReadonlyArray<FidePluginBundleFile>;
+      readonly source?: FidePluginSource | undefined;
+    }) => Effect.Effect<PreparedPlugin, PluginError>;
     /** Removes a fetched checkout that was not installed; unknown or expired ids are fine. */
     readonly discard: (staged: string) => Effect.Effect<void, PluginRecordError>;
     /**
@@ -495,7 +530,9 @@ export class PluginSource extends Context.Service<
         }
         const label = `${repository}@${commit.slice(0, 7)}`;
         const treeEntries = yield* run(
-          folderPath === "" ? ["ls-tree", "-r", commit] : ["ls-tree", "-r", commit, "--", folderPath],
+          folderPath === ""
+            ? ["ls-tree", "-r", commit]
+            : ["ls-tree", "-r", commit, "--", folderPath],
           { maxOutputBytes: LS_REMOTE_MAX_OUTPUT_BYTES },
         ).pipe(Effect.mapError(readFailure(repository, `inspect ${name}`, anonymous)));
         for (const line of treeEntries.stdout.split("\n")) {
@@ -599,6 +636,241 @@ export class PluginSource extends Context.Service<
         );
       });
 
+      const exportBundle = Effect.fn("PluginSource.exportBundle")(function* (root: string) {
+        const resolvedRoot = yield* resolveLink(path.resolve(root)).pipe(
+          Effect.mapError((code) => problem(`Plugin folder cannot be read (${code}).`)),
+        );
+        const limits = yield* PluginFetchLimits;
+        const files: Array<FidePluginBundleFile> = [];
+        let totalBytes = 0;
+
+        const walk = Effect.fn("PluginSource.exportBundle.walk")(function* (
+          directory: string,
+        ): Effect.fn.Return<void, PluginRecordError> {
+          const names = yield* fs
+            .readDirectory(directory)
+            .pipe(
+              Effect.mapError((cause) =>
+                problem(`Could not read plugin folder (${cause.message}).`),
+              ),
+            );
+          for (const name of [...names].toSorted()) {
+            if (directory === resolvedRoot && name === ".git") continue;
+            const file = path.join(directory, name);
+            const info = yield* fs
+              .lstat(file)
+              .pipe(
+                Effect.mapError((cause) =>
+                  problem(`Could not inspect ${name} (${cause.message}).`),
+                ),
+              );
+            if (info.type === "SymbolicLink") {
+              const target = yield* resolveLink(file).pipe(
+                Effect.mapError((code) =>
+                  problem(`Symbolic link ${name} cannot be resolved (${code}).`),
+                ),
+              );
+              if (!within(resolvedRoot, target)) {
+                return yield* problem(
+                  `Plugin contains a symbolic link (${name}) pointing outside its folder, so it cannot be cloned.`,
+                );
+              }
+              const targetInfo = yield* fs
+                .stat(target)
+                .pipe(
+                  Effect.mapError((cause) =>
+                    problem(`Could not inspect ${name} (${cause.message}).`),
+                  ),
+                );
+              if (targetInfo.type === "Directory") {
+                yield* walk(file);
+                continue;
+              }
+              if (targetInfo.type !== "File") continue;
+            } else if (info.type === "Directory") {
+              yield* walk(file);
+              continue;
+            } else if (info.type !== "File") {
+              continue;
+            }
+            if (files.length + 1 > limits.maxFiles) {
+              return yield* problem(
+                `Plugin has more than ${limits.maxFiles} files, which is over the clone limit.`,
+              );
+            }
+            const bytes = yield* fs
+              .readFile(file)
+              .pipe(
+                Effect.mapError((cause) => problem(`Could not read ${name} (${cause.message}).`)),
+              );
+            if (bytes.byteLength > limits.maxFileBytes) {
+              return yield* problem(
+                `${name} is ${formatBytes(bytes.byteLength)}, over the ${formatBytes(limits.maxFileBytes)} file limit.`,
+              );
+            }
+            totalBytes += bytes.byteLength;
+            if (totalBytes > limits.maxTotalBytes) {
+              return yield* problem(
+                `Plugin is over the ${formatBytes(limits.maxTotalBytes)} total size limit.`,
+              );
+            }
+            const relPath = path.relative(resolvedRoot, file).split(path.sep).join("/");
+            const statMode = yield* Effect.promise(() =>
+              NodeFSP.stat(file).then(
+                (stat) => stat.mode,
+                () => 0,
+              ),
+            );
+            const executable = platform !== "win32" && (statMode & 0o111) !== 0;
+            files.push({
+              path: relPath,
+              contentBase64: Buffer.from(bytes).toString("base64"),
+              ...(executable ? { executable: true } : {}),
+            });
+          }
+        });
+
+        yield* walk(resolvedRoot);
+        return files;
+      });
+
+      const prepareBundle = Effect.fn("PluginSource.prepareBundle")(function* (input: {
+        readonly files: ReadonlyArray<FidePluginBundleFile>;
+        readonly source?: FidePluginSource | undefined;
+      }) {
+        const limits = yield* PluginFetchLimits;
+        if (input.files.length === 0) {
+          return yield* problem("Cloned plugin bundle contains no files.");
+        }
+        if (input.files.length > limits.maxFiles) {
+          return yield* problem(
+            `Cloned plugin has more than ${limits.maxFiles} files, which is over the limit.`,
+          );
+        }
+        const decoded: Array<{
+          readonly relPath: string;
+          readonly bytes: Uint8Array;
+          readonly executable: boolean;
+        }> = [];
+        const seen = new Set<string>();
+        let totalBytes = 0;
+        for (const file of input.files) {
+          const relPath = validateBundlePath(file.path);
+          if (relPath === null) {
+            return yield* problem(`Invalid file path in cloned plugin bundle: "${file.path}".`);
+          }
+          if (seen.has(relPath)) {
+            return yield* problem(`Duplicate file path in cloned plugin bundle: "${relPath}".`);
+          }
+          seen.add(relPath);
+          const bytes = Buffer.from(file.contentBase64, "base64");
+          if (bytes.byteLength > limits.maxFileBytes) {
+            return yield* problem(
+              `${relPath} is ${formatBytes(bytes.byteLength)}, over the ${formatBytes(limits.maxFileBytes)} file limit.`,
+            );
+          }
+          totalBytes += bytes.byteLength;
+          if (totalBytes > limits.maxTotalBytes) {
+            return yield* problem(
+              `Cloned plugin is over the ${formatBytes(limits.maxTotalBytes)} total size limit.`,
+            );
+          }
+          decoded.push({ relPath, bytes, executable: file.executable === true });
+        }
+
+        const id = yield* random.uuidV4();
+        const dir = path.join(sourcesDir, id);
+        let counted = false;
+        return yield* Effect.gen(function* () {
+          yield* lock.withPermits(1)(
+            Effect.suspend(() => {
+              if (staged.size + fetching >= MAX_STAGED_PLUGINS) {
+                return Effect.fail(
+                  problem(
+                    `${MAX_STAGED_PLUGINS} fetched plugins are already waiting to be installed or cancelled. Finish or cancel one, then try again.`,
+                  ),
+                );
+              }
+              fetching++;
+              counted = true;
+              return Effect.void;
+            }),
+          );
+          yield* fs
+            .makeDirectory(dir, { recursive: true })
+            .pipe(
+              Effect.mapError((cause) =>
+                problem(
+                  `Could not create ${dir} (${cause.message}); check that the folder is writable.`,
+                ),
+              ),
+            );
+          for (const file of decoded) {
+            const dest = path.join(dir, ...file.relPath.split("/"));
+            const parent = path.dirname(dest);
+            yield* fs
+              .makeDirectory(parent, { recursive: true })
+              .pipe(
+                Effect.mapError((cause) =>
+                  problem(`Could not create ${parent} (${cause.message}).`),
+                ),
+              );
+            yield* fs
+              .writeFile(dest, file.bytes)
+              .pipe(
+                Effect.mapError((cause) =>
+                  problem(`Could not write ${file.relPath} (${cause.message}).`),
+                ),
+              );
+            if (file.executable && platform !== "win32") {
+              yield* fs
+                .chmod(dest, 0o755)
+                .pipe(
+                  Effect.mapError((cause) =>
+                    problem(`Could not set permissions on ${file.relPath} (${cause.message}).`),
+                  ),
+                );
+            }
+          }
+          const definition = yield* readFolder(dir);
+          const digest = yield* hashPluginFolder(dir).pipe(Effect.provide(io));
+          const expiresAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(STAGED_PLUGIN_TTL);
+          yield* lock.withPermits(1)(
+            Effect.sync(() => {
+              fetching--;
+              counted = false;
+              staged.set(id, {
+                dir,
+                plugin: {
+                  root: dir,
+                  ...(input.source === undefined ? {} : { source: input.source }),
+                  digest,
+                },
+                expiresAt,
+              });
+            }),
+          );
+          return {
+            definition,
+            install: { staged: id },
+            ...(input.source === undefined ? {} : { source: input.source }),
+            digest,
+          } satisfies PreparedPlugin;
+        }).pipe(
+          Effect.onError(() =>
+            Effect.sync(() => {
+              if (!staged.delete(id) && counted) fetching--;
+              counted = false;
+            }).pipe(
+              Effect.andThen(removeDir(dir)),
+              Effect.catch((error) =>
+                Effect.logWarning(`Could not remove a failed plugin clone: ${error.message}`),
+              ),
+            ),
+          ),
+        );
+      });
+
       return PluginSource.of({
         prepare: Effect.fn("PluginSource.prepare")(function* (input) {
           yield* sweep;
@@ -612,6 +884,25 @@ export class PluginSource extends Context.Service<
           return yield* problem(
             `"${text}" is neither an absolute folder path nor a GitHub URL. Enter a path like /home/you/plugins/name, or a URL like ${GITHUB_URL_EXAMPLE}.`,
           );
+        }),
+
+        exportBundle: Effect.fn("PluginSource.exportBundle")(function* (root) {
+          return yield* exportBundle(root);
+        }),
+
+        exportFolderBundle: Effect.fn("PluginSource.exportFolderBundle")(function* (folder) {
+          const text = folder.trim();
+          if (!path.isAbsolute(text)) {
+            return yield* problem(`"${text}" is not an absolute folder path.`);
+          }
+          const prepared = yield* prepareFolder(text);
+          const files = yield* exportBundle(path.resolve(text));
+          return { name: prepared.definition.name, files };
+        }),
+
+        prepareBundle: Effect.fn("PluginSource.prepareBundle")(function* (input) {
+          yield* sweep;
+          return yield* prepareBundle(input);
         }),
 
         discard: Effect.fn("PluginSource.discard")(function* (id) {

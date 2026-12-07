@@ -4,6 +4,8 @@ import { CheckIcon, CopyIcon, FileIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -14,10 +16,11 @@ import {
 } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 
+import { FideCopyablePath, joinFullPath } from "../FideCopyablePath";
+import type { ToolsDetailEnvironment } from "./FideToolsDetailPage";
 import { formatByteSize } from "./mcpToolSchema";
 
 /** What the viewer shows: a file being read, the file it read, or why it could not. */
@@ -38,6 +41,8 @@ export interface CodePaneProps {
   readonly state: CodeViewerState;
   /** Files the user can switch between; a single-file view passes none. */
   readonly files?: readonly CodeFileEntry[] | undefined;
+  /** Folder root for resolving relative `file.path` entries into a full copyable path. */
+  readonly rootPath?: string | undefined;
   readonly selectedPath?: string | undefined;
   readonly onSelectPath?: ((path: string) => void) | undefined;
   readonly emptyText?: string | undefined;
@@ -49,6 +54,7 @@ export interface CodePaneProps {
 export function FideCodePane({
   state,
   files,
+  rootPath,
   selectedPath,
   onSelectPath,
   emptyText,
@@ -101,17 +107,24 @@ export function FideCodePane({
           </ul>
         </nav>
       ) : null}
-      <CodeBody state={state} emptyText={emptyText} headerActions={headerActions} />
+      <CodeBody
+        state={state}
+        rootPath={rootPath}
+        emptyText={emptyText}
+        headerActions={headerActions}
+      />
     </div>
   );
 }
 
 function CodeBody({
   state,
+  rootPath,
   emptyText,
   headerActions,
 }: {
   readonly state: CodeViewerState;
+  readonly rootPath: string | undefined;
   readonly emptyText: string | undefined;
   readonly headerActions: ReactNode;
 }) {
@@ -140,7 +153,7 @@ function CodeBody({
       </p>
     );
   }
-  return <LoadedCode file={state.file} headerActions={headerActions} />;
+  return <LoadedCode file={state.file} rootPath={rootPath} headerActions={headerActions} />;
 }
 
 const MARKDOWN_PATH = /\.(?:md|mdx|markdown)$/i;
@@ -180,35 +193,26 @@ function MarkdownPreview({ content }: { readonly content: string }) {
 
 function LoadedCode({
   file,
+  rootPath,
   headerActions,
 }: {
   readonly file: FidePluginsReadFileResult;
+  readonly rootPath: string | undefined;
   readonly headerActions: ReactNode;
 }) {
   const { copyToClipboard, isCopied } = useCopyToClipboard();
-  const pathCopy = useCopyToClipboard();
   const [markdownView, setMarkdownView] = useState<"preview" | "raw">("preview");
   const isMarkdown = MARKDOWN_PATH.test(file.path);
   const showPreview = isMarkdown && markdownView === "preview";
+  const fullPath = joinFullPath(rootPath ?? file.root, file.path);
   const lineCount = file.content.split("\n").length;
   const gutter = Array.from({ length: lineCount }, (_, index) => index + 1).join("\n");
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                className="min-w-0 flex-1 cursor-pointer break-all text-left font-mono text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                onClick={() => pathCopy.copyToClipboard(file.path, undefined)}
-              >
-                {file.path}
-              </button>
-            }
-          />
-          <TooltipPopup>{pathCopy.isCopied ? "Path copied" : "Copy path"}</TooltipPopup>
-        </Tooltip>
+        <div className="min-w-0 flex-1">
+          <FideCopyablePath path={fullPath} />
+        </div>
         <span className="shrink-0 text-xs text-muted-foreground">{formatByteSize(file.size)}</span>
         {isMarkdown ? (
           <ToggleGroup
@@ -263,6 +267,7 @@ export function FideCodeViewerDialog({
   open,
   onOpenChange,
   title,
+  environment,
   subtitle,
   titleActions,
   children,
@@ -271,11 +276,29 @@ export function FideCodeViewerDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly title: ReactNode;
+  readonly environment?: ToolsDetailEnvironment | undefined;
   readonly subtitle?: ReactNode;
   /** Controls for the whole dialog's subject, beside the title; per-file ones go in `headerActions`. */
   readonly titleActions?: ReactNode;
   readonly children?: ReactNode;
 }) {
+  const titleNode = (
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
+      <span className="min-w-0 truncate">{title}</span>
+      {environment !== undefined ? (
+        <Badge size="sm" variant="outline">
+          {environment.machineKind ? (
+            <EnvironmentMachineIcon
+              aria-hidden
+              kind={environment.machineKind}
+              className="size-3 shrink-0 text-muted-foreground"
+            />
+          ) : null}
+          <span>{environment.label}</span>
+        </Badge>
+      ) : null}
+    </span>
+  );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-5xl sm:h-[min(48rem,calc(100dvh-4rem))]">
@@ -283,11 +306,11 @@ export function FideCodeViewerDialog({
           {titleActions ? (
             // The end padding keeps the actions clear of the popup's close button.
             <div className="flex min-w-0 items-center gap-3 pe-8">
-              <DialogTitle className="min-w-0 flex-1">{title}</DialogTitle>
+              <DialogTitle className="min-w-0 flex-1">{titleNode}</DialogTitle>
               <div className="flex shrink-0 items-center gap-2">{titleActions}</div>
             </div>
           ) : (
-            <DialogTitle>{title}</DialogTitle>
+            <DialogTitle>{titleNode}</DialogTitle>
           )}
           {subtitle ? (
             <DialogDescription>

@@ -1,8 +1,8 @@
 import { msg, useGT, useMessages } from "gt-react";
 
 import {
-  FidePluginBreadcrumbTrail,
-  useFideSelectedPluginBreadcrumb,
+  FideSettingsDetailBreadcrumbTrail,
+  useFideSettingsDetailBackNav,
 } from "../../fide/plugins/FidePluginBreadcrumb";
 import {
   WorkspaceBreadcrumb,
@@ -28,7 +28,7 @@ export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
   const gt = useGT();
   const m = useMessages();
   const sectionLabel = settingsBreadcrumbLabel(pathname);
-  const selectedPlugin = useFideSelectedPluginBreadcrumb(pathname);
+  const detail = useFideSettingsDetailBackNav(pathname);
 
   return (
     <WorkspaceBreadcrumb ariaLabel={gt`Settings breadcrumb`}>
@@ -38,10 +38,11 @@ export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
           <WorkspaceBreadcrumbSeparator />
         </>
       ) : null}
-      {selectedPlugin ? (
-        <FidePluginBreadcrumbTrail
+      {detail?.detailTitle ? (
+        <FideSettingsDetailBreadcrumbTrail
           sectionLabel={m(sectionLabel ?? SETTINGS_LABEL)}
-          pluginName={selectedPlugin}
+          target={detail}
+          detailTitle={detail.detailTitle}
         />
       ) : (
         <WorkspaceBreadcrumbItem current className="truncate">

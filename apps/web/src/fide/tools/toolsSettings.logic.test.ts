@@ -12,11 +12,13 @@ import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  agentSkillSectionHint,
   collectSkillProviders,
   collectSkillRows,
   filterSkillRows,
   filterSkillRowsByProvider,
-  groupSkillRows,
+  groupAgentSkillRows,
+  groupUserSkillRows,
   listMcpServerRows,
   mcpServerEnabledPatch,
   projectOverridePatch,
@@ -34,6 +36,37 @@ describe("validateToolsSearch", () => {
       plugin: "linear",
     });
     expect(validateToolsSearch({ tab: "other", plugin: "  " })).toEqual({});
+  });
+
+  it("keeps detail params only with known values and their owning selection", () => {
+    expect(
+      validateToolsSearch({
+        installPlugin: "1",
+        mcp: " github ",
+        mcpScope: "project",
+        mcpMode: "inspect",
+        skill: "review",
+        skillPath: "/repo/.claude/skills/review/SKILL.md",
+      }),
+    ).toEqual({
+      installPlugin: "1",
+      mcp: "github",
+      mcpScope: "project",
+      mcpMode: "inspect",
+      skill: "review",
+      skillPath: "/repo/.claude/skills/review/SKILL.md",
+    });
+    expect(
+      validateToolsSearch({
+        installPlugin: "true",
+        mcpScope: "project",
+        mcpMode: "edit",
+        skillPath: "/x",
+      }),
+    ).toEqual({});
+    expect(validateToolsSearch({ mcp: "new", mcpScope: "global", mcpMode: "delete" })).toEqual({
+      mcp: "new",
+    });
   });
 });
 
@@ -158,16 +191,86 @@ describe("collectSkillRows", () => {
     );
   });
 
-  it("groups rows in section order and filters by name or description", () => {
+  it("groups user skills by source and agent-owned skills by agent", () => {
     const rows = collectSkillRows(providers, "/work/t3");
-    expect(groupSkillRows(rows).map(({ group, rows }) => [group, rows.length])).toEqual([
+    expect(groupUserSkillRows(rows).map(({ group, rows }) => [group, rows.length])).toEqual([
       ["project", 2],
       ["personal", 1],
-      ["plugin", 1],
+    ]);
+    expect(
+      groupAgentSkillRows(rows).map((section) => [
+        section.provider.instanceId,
+        section.rows.map((row) => row.name),
+        section.hasPlugin,
+        section.hasBuiltIn,
+        section.supportsDisabling,
+        agentSkillSectionHint(section),
+      ]),
+    ).toEqual([
+      [ProviderInstanceId.make("codex"), ["docs"], true, false, true, "From agent plugins"],
     ]);
     expect(filterSkillRows(rows, " DOCS ").map((row) => row.name)).toEqual(["docs"]);
     expect(filterSkillRows(rows, "write the").map((row) => row.name)).toEqual(["docs"]);
     expect(filterSkillRows(rows, "  ")).toBe(rows);
+  });
+
+  it("separates built-in and plugin agent sections and labels unmanaged agents", () => {
+    const codex = {
+      ...provider("codex", [
+        {
+          name: "skill-creator",
+          path: "/opt/codex/skills/skill-creator/SKILL.md",
+          scope: "system",
+          enabled: true,
+        },
+        {
+          name: "codex-plugin-skill",
+          path: "/home/me/.codex/plugins/acme/SKILL.md",
+          enabled: true,
+        },
+      ]),
+      displayName: "Codex",
+    };
+    const antigravity = {
+      ...provider("antigravity", [
+        {
+          name: "agy-guide",
+          path: "/opt/agy/builtin/skills/agy-guide/SKILL.md",
+          scope: "system",
+          enabled: true,
+        },
+      ]),
+      driver: ProviderDriverKind.make("antigravity"),
+      displayName: "Antigravity",
+    };
+    const rows = collectSkillRows([codex, antigravity], null);
+
+    expect(
+      groupAgentSkillRows(rows).map((section) => ({
+        agent: section.provider.displayName,
+        names: section.rows.map((row) => row.name),
+        supportsDisabling: section.supportsDisabling,
+        hint: agentSkillSectionHint(section),
+      })),
+    ).toEqual([
+      {
+        agent: "Antigravity",
+        names: ["agy-guide"],
+        supportsDisabling: false,
+        hint: "Built in · Managed in Antigravity",
+      },
+      {
+        agent: "Codex",
+        names: ["codex-plugin-skill", "skill-creator"],
+        supportsDisabling: true,
+        hint: "Built in & plugins",
+      },
+    ]);
+    expect(
+      groupAgentSkillRows(rows, ProviderInstanceId.make("codex")).map(
+        (section) => section.provider.displayName,
+      ),
+    ).toEqual(["Codex"]);
   });
 
   it("filters skills by provider and checks which rows support disabling", () => {

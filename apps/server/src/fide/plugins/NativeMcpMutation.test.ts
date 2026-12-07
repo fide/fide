@@ -6,7 +6,7 @@ import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@t3tools/contracts
 import { expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { scanNativeMcp, type NativeMcpOptions } from "./NativeMcpConfigs.ts";
-import { moveNativeMcpToFide, removeNativeMcp } from "./NativeMcpMutation.ts";
+import { moveNativeMcpToFide, removeNativeMcp, setNativeMcpEnabled } from "./NativeMcpMutation.ts";
 
 const fixture = Effect.fn("NativeMcpMutation.testFixture")(function* (name: string, text: string) {
   const homeDir = yield* Effect.acquireRelease(
@@ -30,6 +30,17 @@ const find = (options: NativeMcpOptions) =>
     }),
   );
 
+const findBackups = async (filePath: string) => {
+  const dir = NodePath.dirname(filePath);
+  const base = NodePath.basename(filePath);
+  const pattern = new RegExp(
+    `^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.\\d{4}-\\d{2}-\\d{2}-\\d{4}-UTC\\.bak$`,
+  );
+  return (await NodeFSP.readdir(dir))
+    .filter((entry) => pattern.test(entry))
+    .map((entry) => NodePath.join(dir, entry));
+};
+
 it.effect(
   "preserves JSONC comments, order, line endings, symlink and file mode with a private backup",
   () =>
@@ -51,8 +62,10 @@ it.effect(
           expect(await NodeFSP.readFile(filePath, "utf8")).toBe(
             text.replace('    "x": {"command":"node"},\r\n', ""),
           );
-          expect(await NodeFSP.readFile(filePath + ".bak", "utf8")).toBe(text);
-          expect((await NodeFSP.stat(filePath + ".bak")).mode & 0o777).toBe(0o600);
+          const backups = await findBackups(filePath);
+          expect(backups).toHaveLength(1);
+          expect(await NodeFSP.readFile(backups[0]!, "utf8")).toBe(text);
+          expect((await NodeFSP.stat(backups[0]!)).mode & 0o777).toBe(0o600);
           expect((await NodeFSP.stat(target)).mode & 0o777).toBe(0o640);
           expect((await NodeFSP.lstat(filePath)).isSymbolicLink()).toBe(true);
         });
@@ -74,7 +87,9 @@ it.effect(
           yield* removeNativeMcp(options, yield* find(options));
           yield* Effect.promise(async () => {
             expect(await NodeFSP.readFile(filePath, "utf8")).toBe(kept);
-            expect(await NodeFSP.readFile(filePath + ".bak", "utf8")).toBe(source + kept);
+            const backups = await findBackups(filePath);
+            expect(backups).toHaveLength(1);
+            expect(await NodeFSP.readFile(backups[0]!, "utf8")).toBe(source + kept);
           });
         }
       }),
@@ -92,7 +107,7 @@ it.effect("refuses inline root tables and stale fingerprints", () =>
       );
       const updated = text.replace("node", "bun");
       yield* Effect.promise(async () => {
-        await expect(NodeFSP.readFile(filePath + ".bak")).rejects.toMatchObject({ code: "ENOENT" });
+        expect(await findBackups(filePath)).toEqual([]);
         await NodeFSP.writeFile(filePath, updated);
       });
       expect((yield* removeNativeMcp(options, server).pipe(Effect.flip)).message).toContain(
@@ -163,4 +178,59 @@ it.effect(
         expect(yield* read).toBe('{"mcpServers":{}}');
       }),
     ),
+);
+
+it.effect("toggles enabled state in Claude JSON, Cursor JSON, and Codex TOML", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const claude = yield* fixture(
+        ".claude.json",
+        '{\n  "mcpServers": {\n    "x": { "command": "node" }\n  }\n}\n',
+      );
+      expect(
+        yield* setNativeMcpEnabled(claude.options, {
+          ...(yield* find(claude.options)),
+          enabled: false,
+        }),
+      ).toEqual({ updatedIn: claude.filePath, enabled: false });
+      expect((yield* find(claude.options)).disabled).toBe(true);
+      expect(
+        yield* setNativeMcpEnabled(claude.options, {
+          ...(yield* find(claude.options)),
+          enabled: true,
+        }),
+      ).toEqual({ updatedIn: claude.filePath, enabled: true });
+      expect((yield* find(claude.options)).disabled).toBeUndefined();
+
+      const cursor = yield* fixture(
+        ".cursor/mcp.json",
+        '{\n  "mcpServers": {\n    "x": { "command": "node" }\n  }\n}\n',
+      );
+      yield* setNativeMcpEnabled(cursor.options, {
+        ...(yield* find(cursor.options)),
+        enabled: false,
+      });
+      expect((yield* find(cursor.options)).disabled).toBe(true);
+      yield* setNativeMcpEnabled(cursor.options, {
+        ...(yield* find(cursor.options)),
+        enabled: true,
+      });
+      expect((yield* find(cursor.options)).disabled).toBeUndefined();
+
+      const codex = yield* fixture(
+        ".codex/config.toml",
+        '[mcp_servers.x]\ncommand = "node"\n\n[mcp_servers.y]\ncommand = "uvx"\n',
+      );
+      yield* setNativeMcpEnabled(codex.options, {
+        ...(yield* find(codex.options)),
+        enabled: false,
+      });
+      expect((yield* find(codex.options)).disabled).toBe(true);
+      yield* setNativeMcpEnabled(codex.options, {
+        ...(yield* find(codex.options)),
+        enabled: true,
+      });
+      expect((yield* find(codex.options)).disabled).toBeUndefined();
+    }),
+  ),
 );

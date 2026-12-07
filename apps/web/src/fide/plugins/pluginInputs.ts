@@ -14,13 +14,29 @@ export type InputSpecs = Readonly<Record<string, FidePluginInputSpec>>;
 export const pluginHasInputs = (plugin: FidePluginEntry): boolean =>
   plugin.definition.status === "ok" && Object.keys(plugin.definition.inputs).length > 0;
 
-export function initialInstallDraft(specs: InputSpecs): Record<string, InputDraftValue> {
+export function initialInstallDraft(
+  specs: InputSpecs,
+  templateInputs?: FidePluginInputValues,
+): Record<string, InputDraftValue> {
   const draft: Record<string, InputDraftValue> = {};
   for (const [key, spec] of Object.entries(specs)) {
-    if (spec.type === "boolean") {
-      draft[key] = typeof spec.default === "boolean" ? spec.default : false;
-    } else if (spec.sensitive === true) {
+    if (spec.sensitive === true) {
       draft[key] = "";
+      continue;
+    }
+    const templated =
+      templateInputs !== undefined && Object.hasOwn(templateInputs, key)
+        ? templateInputs[key]
+        : undefined;
+    if (spec.type === "boolean") {
+      draft[key] =
+        typeof templated === "boolean"
+          ? templated
+          : typeof spec.default === "boolean"
+            ? spec.default
+            : false;
+    } else if (templated !== undefined) {
+      draft[key] = String(templated);
     } else if (spec.default !== undefined) {
       draft[key] = String(spec.default);
     } else {

@@ -43,6 +43,7 @@ import * as ClientApiServer from "./fide/client/ClientApiServer.ts";
 import { ClientAccessStore } from "./fide/client/ClientAccessStore.ts";
 import { ClientTokenService } from "./fide/client/ClientTokenService.ts";
 import { HeadlessTurnRunner } from "./fide/client/HeadlessTurnRunner.ts";
+import * as PluginHooks from "./fide/plugins/PluginHooks.ts";
 import * as PluginOAuth from "./fide/plugins/PluginOAuth.ts";
 import * as PluginRecord from "./fide/plugins/PluginRecord.ts";
 import * as PluginSkills from "./fide/plugins/PluginSkills.ts";
@@ -1015,6 +1016,19 @@ const layerMakeRoutes = Layer.mergeAll(
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
+  ),
+  // Calls a plugin's hook tools when Fide's events happen.
+  PluginHooks.layer.pipe(
+    Layer.provide(PluginRecord.PluginRecord.layer),
+    Layer.provide(PluginToolCatalog.layer),
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStoreV2.layer,
+        ProjectStore.layer,
+        RuntimeLayer.layerEventSink,
+        IdAllocator.layer,
+      ),
+    ),
   ),
 ).pipe(
   Layer.provide(

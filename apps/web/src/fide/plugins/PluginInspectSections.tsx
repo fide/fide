@@ -1,25 +1,32 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, FidePluginEntry, FidePluginMcpServerStatus } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  FidePluginEntry,
+  FidePluginMcpServerStatus,
+  FidePluginsListFilesResult,
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { FileCode2Icon, RefreshCwIcon, BotIcon } from "lucide-react";
-import { useContext, useState } from "react";
+import { BotIcon, ChevronRightIcon, RefreshCwIcon } from "lucide-react";
+import { useContext } from "react";
 
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
+import { FideCopyablePath } from "../FideCopyablePath";
 import { buildEditPluginFilePrompt, buildFixMcpServerPrompt } from "./askAgentPrompts";
-import { FideCodeViewerDialog } from "./FideCodeViewerDialog";
+import { FideCodePane, type CodeViewerState } from "./FideCodeViewerDialog";
 import { McpToolDetails } from "./McpToolDetails";
 import type { CallTool } from "./McpToolRunner";
-import { formatByteSize, pluginSkillFilePath } from "./mcpToolSchema";
+import { pluginSkillFilePath } from "./mcpToolSchema";
 import { failureMessage, pluginFilesList } from "./pluginCommands";
 import { PluginOAuthRow } from "./PluginOAuthRow";
 import { isUnsupportedPluginRpc, pluginOAuthServers, type OAuthMcpServerRow } from "./pluginScope";
 import { useAskAgent } from "./useAskAgent";
 import { useCallTool, usePluginToolOverrides, usePluginToolSwitches } from "./usePluginTools";
-import { useReadPluginFile } from "./useReadPluginFile";
 
 interface McpServerView {
   readonly name: string;
@@ -30,7 +37,7 @@ interface McpServerView {
 }
 
 /** Declared servers with their live state; a live server the definition no longer names still shows. */
-const mcpServerViews = (entry: FidePluginEntry): readonly McpServerView[] => {
+export const mcpServerViews = (entry: FidePluginEntry): readonly McpServerView[] => {
   const declared = entry.definition.status === "ok" ? entry.definition.mcpServers : [];
   const live = entry.runtime?.mcpServers ?? [];
   const oauth = pluginOAuthServers(entry);
@@ -247,131 +254,141 @@ function ServerBody({
   }
 }
 
-/**
- * The plugin's skills and readable files, sharing one code viewer whose picker lists every file
- * in the plugin.
- */
-export function PluginContentSections({
+/** The plugin's skills; clicking one opens its SKILL.md inside the Files tab. */
+export function PluginSkillsTab({
+  entry,
+  files,
+  onOpenFile,
+}: {
+  readonly entry: FidePluginEntry;
+  readonly files: FidePluginsListFilesResult["files"];
+  readonly onOpenFile: (relativePath: string) => void;
+}) {
+  if (entry.definition.status !== "ok") return null;
+  const { skills } = entry.definition;
+  if (skills.length === 0) return null;
+
+  return (
+    <SettingsSection title="Skills">
+      {skills.map((skill) => {
+        const skillFile = pluginSkillFilePath(files, skill.name);
+        if (skillFile === undefined) {
+          return (
+            <SettingsRow
+              key={skill.name}
+              title={
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{skill.name}</span>
+                  <code className="truncate font-mono text-2xs text-muted-foreground">
+                    /{entry.name}:{skill.name}
+                  </code>
+                </span>
+              }
+              description={skill.description || undefined}
+            />
+          );
+        }
+        return (
+          <button
+            key={skill.name}
+            type="button"
+            className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
+            onClick={() => onOpenFile(skillFile)}
+          >
+            <span className="min-w-0 flex-1 space-y-0.5">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-sm font-medium text-foreground">{skill.name}</span>
+                <code className="truncate font-mono text-2xs text-muted-foreground">
+                  /{entry.name}:{skill.name}
+                </code>
+              </span>
+              {skill.description ? (
+                <span className="block truncate text-xs text-muted-foreground">
+                  {skill.description}
+                </span>
+              ) : null}
+            </span>
+            <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+        );
+      })}
+    </SettingsSection>
+  );
+}
+
+/** Inline file browser and code viewer for the plugin's Files tab (no nested dialog). */
+export function PluginFilesTab({
   environmentId,
   entry,
+  selectedPath,
+  codeState,
+  onSelectPath,
+  onEditedWithAgent,
 }: {
   readonly environmentId: EnvironmentId;
   readonly entry: FidePluginEntry;
+  readonly selectedPath: string | undefined;
+  readonly codeState: CodeViewerState;
+  readonly onSelectPath: (relativePath: string) => void;
+  readonly onEditedWithAgent: () => void;
 }) {
   const registry = useContext(RegistryContext);
   const filesAtom = pluginFilesList({ environmentId, input: { name: entry.name } });
   const filesResult = useAtomValue(filesAtom);
-  const { state, read } = useReadPluginFile();
-  const [viewing, setViewing] = useState<string | null>(null);
   const askAgent = useAskAgent();
 
-  if (entry.definition.status !== "ok") return null;
-  const { skills } = entry.definition;
   const unsupported =
     AsyncResult.isFailure(filesResult) && isUnsupportedPluginRpc(filesResult.cause);
-  const files = AsyncResult.isSuccess(filesResult) ? filesResult.value.files : [];
+  if (unsupported) {
+    return (
+      <p className="py-6 text-sm text-muted-foreground">
+        This environment's Fide server doesn't support browsing plugin files yet.
+      </p>
+    );
+  }
 
-  const open = (relativePath: string) => {
-    setViewing(relativePath);
-    read(environmentId, { kind: "plugin", name: entry.name, relativePath });
-  };
+  const files = AsyncResult.isSuccess(filesResult) ? filesResult.value.files : undefined;
+  const rootPath = AsyncResult.isSuccess(filesResult) ? filesResult.value.root : entry.root;
 
   return (
-    <>
-      {skills.length > 0 ? (
-        <SettingsSection title="Skills">
-          {skills.map((skill) => {
-            const skillFile = pluginSkillFilePath(files, skill.name);
-            return (
-              <SettingsRow
-                key={skill.name}
-                title={
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate">{skill.name}</span>
-                    <code className="truncate font-mono text-2xs text-muted-foreground">
-                      /{entry.name}:{skill.name}
-                    </code>
-                  </span>
-                }
-                description={skill.description || undefined}
-                control={
-                  skillFile !== undefined ? (
-                    <Button size="xs" variant="outline" onClick={() => open(skillFile)}>
-                      <FileCode2Icon className="size-3.5" />
-                      View SKILL.md
-                    </Button>
-                  ) : undefined
-                }
+    <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <FideCopyablePath path={rootPath} truncate className="min-w-0" />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label="Refresh files"
+                disabled={filesResult.waiting}
+                onClick={() => registry.refresh(filesAtom)}
               />
-            );
-          })}
-        </SettingsSection>
+            }
+          >
+            <RefreshCwIcon className={cn("size-3.5", filesResult.waiting && "animate-spin")} />
+          </TooltipTrigger>
+          <TooltipPopup side="top">Refresh</TooltipPopup>
+        </Tooltip>
+      </div>
+      {AsyncResult.isFailure(filesResult) ? (
+        <p role="alert" className="text-xs text-destructive">
+          Could not list files: {failureMessage({ cause: filesResult.cause })}
+        </p>
+      ) : filesResult.waiting && files === undefined ? (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Spinner className="size-3.5" />
+          Listing files…
+        </p>
       ) : null}
-
-      {unsupported ? null : (
-        <SettingsSection
-          title="Files & code"
-          headerAction={
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              disabled={filesResult.waiting}
-              onClick={() => registry.refresh(filesAtom)}
-            >
-              <RefreshCwIcon className={cn("size-3.5", filesResult.waiting && "animate-spin")} />
-              Refresh
-            </Button>
-          }
-        >
-          {AsyncResult.isFailure(filesResult) ? (
-            <SettingsRow
-              title="Could not list files"
-              description={failureMessage({ cause: filesResult.cause })}
-            />
-          ) : !AsyncResult.isSuccess(filesResult) ? (
-            <SettingsRow title="Listing files…" />
-          ) : files.length === 0 ? (
-            <SettingsRow title="No readable files" />
-          ) : (
-            <ul className="max-h-72 overflow-auto py-1">
-              {files.map((file) => (
-                <li key={file.path}>
-                  <button
-                    type="button"
-                    className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-1.5 text-left outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
-                    onClick={() => open(file.path)}
-                  >
-                    <FileCode2Icon
-                      aria-hidden
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                    />
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
-                      {file.path}
-                    </span>
-                    <span className="shrink-0 text-2xs text-muted-foreground">
-                      {formatByteSize(file.size)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SettingsSection>
-      )}
-
-      {viewing !== null ? (
-        <FideCodeViewerDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) setViewing(null);
-          }}
-          title={entry.name}
-          subtitle={AsyncResult.isSuccess(filesResult) ? filesResult.value.root : entry.root}
-          state={state}
-          files={files}
-          selectedPath={viewing}
-          onSelectPath={open}
-          headerActions={
+      <FideCodePane
+        state={codeState}
+        files={files}
+        rootPath={rootPath}
+        selectedPath={selectedPath}
+        onSelectPath={onSelectPath}
+        headerActions={
+          selectedPath !== undefined ? (
             <Button
               size="xs"
               variant="ghost"
@@ -384,20 +401,20 @@ export function PluginContentSections({
                     prompt: buildEditPluginFilePrompt({
                       pluginName: entry.name,
                       root: entry.root,
-                      filePath: viewing,
+                      filePath: selectedPath,
                     }),
                   })
                   .then((opened) => {
-                    if (opened) setViewing(null);
+                    if (opened) onEditedWithAgent();
                   })
               }
             >
               <BotIcon className="size-3" />
               Edit with agent
             </Button>
-          }
-        />
-      ) : null}
-    </>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }

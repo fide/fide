@@ -1,4 +1,6 @@
 import {
+  FIDE_PLUGIN_HOOK_EVENTS,
+  FidePluginHook,
   FidePluginInputSpec,
   type FidePluginExecutionTier,
   type FidePluginSkippedItem,
@@ -8,6 +10,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { parse as parseYaml } from "yaml";
+
+import { hookInputProblem } from "./PluginHookEvents.ts";
 
 const pluginSchemaUrl = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const mcpSchemaUrl = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
@@ -137,6 +141,8 @@ const FideServerAuth = Schema.Struct({
 
 const FideExtension = Schema.Struct({
   inputs: Schema.optionalKey(Schema.Record(Schema.String, InputSpec)),
+  // Each entry is checked against `FidePluginHook` below, so a bad one gets its own message.
+  hooks: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   mcpServers: Schema.optionalKey(
     Schema.Record(
       Schema.String,
@@ -277,9 +283,29 @@ export interface PluginDefinition {
   readonly serverUrls: Readonly<Record<string, string>>;
   /** Optional OAuth overrides from `extensions["work.fide"]` or Claude `.mcp.json` `oauth`, per server. */
   readonly serverAuth: Readonly<Record<string, PluginServerAuth>>;
+  /** Hooks from `extensions["work.fide"].hooks`, as written, for servers this plugin declares. */
+  readonly hooks: readonly FidePluginHook[];
   readonly skipped: readonly FidePluginSkippedItem[];
   readonly warnings: readonly string[];
 }
+
+/**
+ * Problems with hooks whose tool a connected server does not offer. A server absent from
+ * `serverTools` is not connected, so its hooks cannot be checked and are not reported.
+ */
+export const hookToolProblems = (
+  hooks: readonly FidePluginHook[],
+  serverTools: ReadonlyMap<string, ReadonlySet<string>>,
+): readonly string[] =>
+  hooks.flatMap((hook) => {
+    const offered = serverTools.get(hook.server);
+    if (offered === undefined || offered.has(hook.tool)) return [];
+    return [
+      `${hook.event} hook calls tool "${hook.tool}", but server "${hook.server}" offers ${
+        offered.size === 0 ? "no tools" : [...offered].toSorted().join(", ")
+      }; fix the tool name`,
+    ];
+  });
 
 const decodeJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -889,6 +915,79 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
     }
   }
 
+  const hooks: FidePluginHook[] = [];
+  const hooksSource = `extensions["${fideExtensionKey}"].hooks`;
+  for (const [index, raw] of (fideExtension.hooks ?? []).entries()) {
+    const where = `${hooksSource}[${index}]`;
+    if (!isObject(raw)) {
+      return yield* fail(
+        manifestFile,
+        `${where} must be an object with event, server, tool, input`,
+      );
+    }
+    if (!(FIDE_PLUGIN_HOOK_EVENTS as readonly unknown[]).includes(raw.event)) {
+      return yield* fail(
+        manifestFile,
+        `${where}.event ${show(raw.event)} is not a Fide event; use one of ${FIDE_PLUGIN_HOOK_EVENTS.join(", ")}`,
+      );
+    }
+    const hook = yield* decode(
+      FidePluginHook,
+      manifestFile,
+      raw,
+      "error",
+      `a hook (event, server, tool, input, on turn.completed statuses and includeSubagents, and on prompt.submit onFailure) at ${where}`,
+    );
+    if (hook.event !== "turn.completed") {
+      for (const field of ["statuses", "includeSubagents"] as const) {
+        if (hook[field] !== undefined) {
+          return yield* fail(
+            manifestFile,
+            `${where}.${field} applies only to turn.completed hooks, not ${hook.event}; remove it`,
+          );
+        }
+      }
+    }
+    if (hook.event !== "prompt.submit" && hook.onFailure !== undefined) {
+      return yield* fail(
+        manifestFile,
+        `${where}.onFailure applies only to prompt.submit hooks, not ${hook.event}; remove it`,
+      );
+    }
+    if (hook.statuses !== undefined) {
+      if (hook.statuses.length === 0) {
+        return yield* fail(
+          manifestFile,
+          `${where}.statuses must list at least one status; remove it to get ["completed"]`,
+        );
+      }
+      if (new Set(hook.statuses).size !== hook.statuses.length) {
+        return yield* fail(manifestFile, `${where}.statuses lists a status twice; list each once`);
+      }
+    }
+    if (!serversByName.has(hook.server)) {
+      if (mcpDocumentFailed || skippedServerNames.has(hook.server)) {
+        warnings.push(
+          `${where}: skipped ${hook.event} hook because its server "${hook.server}" could not be read from ${path.basename(mcpFile)}`,
+        );
+        continue;
+      }
+      return yield* fail(
+        manifestFile,
+        `${where}.server "${hook.server}" names no server in ${path.basename(mcpFile)} (${
+          serversByName.size === 0
+            ? "it has none"
+            : `it has ${[...serversByName.keys()].join(", ")}`
+        }); use a server the plugin declares`,
+      );
+    }
+    const inputProblem = hookInputProblem(hook.event, hook.input);
+    if (inputProblem !== undefined) {
+      return yield* fail(manifestFile, `${where}.${inputProblem}`);
+    }
+    hooks.push(hook);
+  }
+
   const declaredInputs = new Set(Object.keys(inputs));
   const checkInputRefs = (where: string, file: string, value: string) => {
     for (const match of value.matchAll(/\$\{inputs\.([^}]*)\}/g)) {
@@ -1217,6 +1316,7 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
     serverHeaders,
     serverUrls,
     serverAuth,
+    hooks,
     skipped,
     warnings,
   } satisfies PluginDefinition;

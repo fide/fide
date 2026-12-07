@@ -227,6 +227,66 @@ it.effect(
     ),
 );
 
+it.effect("calls a hook's tool on its server even though agents are not offered it", () =>
+  run(
+    Effect.gen(function* () {
+      const { server, record, tools, catalog } = yield* setup;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* writePlugin;
+      const manifest = path.join(root, "plugin.json");
+      const written = JSON.parse(yield* fs.readFileString(manifest));
+      written.extensions["work.fide"].hooks = [
+        {
+          event: "thread.created",
+          server: "greeter",
+          tool: "hidden",
+          input: { who: "${thread.title}" },
+        },
+        { event: "thread.created", server: "greeter", tool: "missing", input: {} },
+      ];
+      yield* fs.writeFileString(manifest, JSON.stringify(written));
+      yield* record.install({ root, inputs: { greeting: "Howdy" } });
+      yield* record.setProjectEnabled({ name: "greeter", projectId: projectA, enabled: true });
+      yield* tools.sync;
+
+      // "hidden" is outside the server's `tools` pick, so agents never see it.
+      assert.isUndefined(registered(server, "greeter__hidden"));
+      const result = yield* catalog.callHookTool({
+        plugin: "greeter",
+        server: "greeter",
+        tool: "hidden",
+        input: { who: "Chris" },
+      });
+      assert.deepStrictEqual(result, { isError: false, text: "Howdy, Chris" });
+      assert.strictEqual(catalog.serverStatus("greeter", "greeter")?.status, "connected");
+
+      // A tool the server does not offer is a plugin problem, not a callable hook.
+      const missing = yield* Effect.flip(
+        catalog.callHookTool({ plugin: "greeter", server: "greeter", tool: "missing", input: {} }),
+      );
+      assert.instanceOf(missing, FidePluginError);
+      const [listed] = yield* record.list();
+      assert.include(
+        catalog.runtimeFor(listed!).problems.join("\n"),
+        'calls tool "missing", but server "greeter" offers',
+      );
+
+      // Turning the plugin off removes the connection, and with it the call.
+      yield* record.setProjectEnabled({ name: "greeter", projectId: projectA, enabled: false });
+      yield* tools.sync;
+      yield* Effect.flip(
+        catalog.callHookTool({
+          plugin: "greeter",
+          server: "greeter",
+          tool: "hidden",
+          input: { who: "Chris" },
+        }),
+      );
+    }),
+  ),
+);
+
 it.effect("toggles agent access while keeping connected tools available to try", () =>
   run(
     Effect.gen(function* () {

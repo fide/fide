@@ -19,6 +19,8 @@ import { settingsScopeEnvironmentLabel } from "~/components/settings/settingsSco
 import { useSettingsScope } from "~/components/settings/SettingsScopeContext";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Dialog, DialogPopup } from "~/components/ui/dialog";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { cn } from "~/lib/utils";
 import { environmentIdsKey } from "~/state/environmentAtomList";
@@ -28,6 +30,7 @@ import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { FidePluginDetailView } from "./FidePluginDetailView";
+import { FideToolsDialog } from "./FideToolsDetailPage";
 import {
   failureMessage,
   pluginCommandOptions,
@@ -37,7 +40,11 @@ import {
   setProjectEnabledCommand,
   uninstallCommand,
 } from "./pluginCommands";
-import { PluginInstallDialog, type PluginInstallTarget } from "./PluginInstallDialog";
+import {
+  PluginInstallPage,
+  type PluginCloneSource,
+  type PluginInstallTarget,
+} from "./PluginInstallPage";
 import {
   connectingEnvironmentIds,
   defaultProjectIds,
@@ -50,6 +57,7 @@ import {
   switchChanges,
   unsupportedPluginsText,
   type EnvironmentPluginGroup,
+  type PluginDetailInstalledEnvironment,
   type PluginDetailMissingEnvironment,
   type PluginListState,
   type PluginOverviewItem,
@@ -57,11 +65,11 @@ import {
   type ProjectPluginRow,
   type ScopeEnvironment,
 } from "./pluginScope";
-
 type InstallRequest = {
   readonly targets: readonly [PluginInstallTarget, ...PluginInstallTarget[]];
   readonly initialSource?: string;
   readonly recorded?: { readonly source: FidePluginSource; readonly fromLabel: string };
+  readonly cloneFrom?: PluginCloneSource;
 };
 
 type InstalledRow = Extract<ProjectPluginRow, { readonly kind: "installed" }>;
@@ -91,6 +99,8 @@ export function EnvironmentPluginsSection({
   tabs,
   selectedPlugin,
   onSelectPlugin,
+  installingPlugin,
+  onInstallPlugin,
 }: {
   readonly tabs?: ReactNode;
   readonly selectedPlugin?: string | undefined;
@@ -98,6 +108,8 @@ export function EnvironmentPluginsSection({
     name: string | undefined,
     environmentId?: EnvironmentId | null,
   ) => void;
+  readonly installingPlugin?: boolean | undefined;
+  readonly onInstallPlugin?: (open: boolean) => void;
 }) {
   const messages = useMessages();
   const registry = useContext(RegistryContext);
@@ -172,34 +184,61 @@ export function EnvironmentPluginsSection({
   const scopedGroups = groups;
   const groupByEnvironment = scopedGroups.length > 1;
   const overview = pluginOverview(groups, members);
-  const detail =
-    selectedPlugin !== undefined
-      ? pluginDetailView(groups, selectedPlugin, members, allGroups)
-      : null;
 
-  const targetFor = (environment: ScopeEnvironment): PluginInstallTarget => ({
-    environmentId: environment.environmentId,
-    label: environment.label,
-    machineKind: environment.machineKind,
-    fideServer: environment.fideServer,
-    projects: allProjects.filter(
-      (project) =>
-        project.environmentId === environment.environmentId && project.isScratch !== true,
-    ),
-    defaultProjectIds: defaultProjectIds(members, environment.environmentId),
-  });
+  const targetFor = (environment: ScopeEnvironment): PluginInstallTarget => {
+    const groupState = lists.get(environment.environmentId);
+    return {
+      environmentId: environment.environmentId,
+      label: environment.label,
+      machineKind: environment.machineKind,
+      fideServer: environment.fideServer,
+      projects: allProjects.filter(
+        (project) =>
+          project.environmentId === environment.environmentId && project.isScratch !== true,
+      ),
+      defaultProjectIds: defaultProjectIds(members, environment.environmentId),
+      ...(groupState?.kind === "loaded" ? { installedPlugins: groupState.plugins } : {}),
+    };
+  };
   const targetsFor = (list: readonly ScopeEnvironment[]) => {
     const [first, ...rest] = list.map(targetFor);
     return first === undefined ? null : ([first, ...rest] as const);
   };
-  const headerTargets = targetsFor(installTargets(groups));
+  const scopedInstallTargets = installTargets(groups);
+  const allInstallTargets = installTargets(allGroups);
+  const headerTargets = targetsFor(allInstallTargets);
+  const defaultTargetId =
+    scopedInstallTargets.length === 1 ? scopedInstallTargets[0]!.environmentId : undefined;
+  const sourceEnvironments = allInstallTargets.map(targetFor);
 
   const runUninstall = useAtomCommand(uninstallCommand, pluginCommandOptions);
   const runSetProjectEnabled = useAtomCommand(setProjectEnabledCommand, pluginCommandOptions);
   const runRetry = useAtomCommand(retryCommand, pluginCommandOptions);
-  const [installing, setInstalling] = useState<InstallRequest | null>(null);
+  const [localInstalling, setLocalInstalling] = useState(false);
+  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<EnvironmentId | null>(null);
+  const [installRequest, setInstallRequest] = useState<InstallRequest | null>(null);
   const [cardErrors, setCardErrors] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+
+  const selectedOutsideScope =
+    selectedEnvironmentId !== null &&
+    !groups.some((group) => group.environment.environmentId === selectedEnvironmentId);
+  const detailGroups = selectedOutsideScope
+    ? allGroups.filter((group) => group.environment.environmentId === selectedEnvironmentId)
+    : groups;
+  const detail =
+    selectedPlugin !== undefined
+      ? pluginDetailView(
+          detailGroups,
+          selectedPlugin,
+          selectedOutsideScope ? [] : members,
+          allGroups,
+        )
+      : null;
+
+  const isInstalling = (installingPlugin ?? localInstalling) || installRequest !== null;
+  const activeInstallTargets = installRequest?.targets ?? headerTargets;
+  const showInstallPage = isInstalling && activeInstallTargets !== null;
 
   const markBusy = (key: string, on: boolean) =>
     setBusy((current) => {
@@ -216,7 +255,7 @@ export function EnvironmentPluginsSection({
   };
 
   const loading = groups.some((group) => group.state.kind === "loading");
-  const connectingKey = connectingEnvironmentIds(groups).join(",");
+  const connectingKey = connectingEnvironmentIds(allGroups).join(",");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps a refresh timer while an MCP server is connecting.
   useEffect(() => {
     if (connectingKey === "") return;
@@ -238,11 +277,12 @@ export function EnvironmentPluginsSection({
     });
 
   const openPlugin = (name: string, environmentId: EnvironmentId) => {
-    const alreadyScopedToEnvironment = search.machine === environmentId;
-    onSelectPlugin?.(name, alreadyScopedToEnvironment ? undefined : environmentId);
+    setSelectedEnvironmentId(environmentId);
+    onSelectPlugin?.(name);
   };
 
   const clearSelectedPlugin = () => {
+    setSelectedEnvironmentId(null);
     onSelectPlugin?.(undefined);
   };
 
@@ -322,181 +362,294 @@ export function EnvironmentPluginsSection({
     reload([environment.environmentId]);
   };
 
+  const openInstall = () => {
+    if (headerTargets === null) return;
+    setInstallRequest(null);
+    if (onInstallPlugin !== undefined) {
+      onInstallPlugin(true);
+    } else {
+      setLocalInstalling(true);
+    }
+  };
+
+  const closeInstall = () => {
+    setInstallRequest(null);
+    setLocalInstalling(false);
+    onInstallPlugin?.(false);
+  };
+
+  const handleInstalled = (pluginName: string, environmentId: EnvironmentId) => {
+    reload([...new Set([...scopeConnectedIds, environmentId])]);
+    setInstallRequest(null);
+    setLocalInstalling(false);
+    onInstallPlugin?.(false);
+    openPlugin(pluginName, environmentId);
+  };
+
   const installMissing = (rows: readonly PluginDetailMissingEnvironment[]) => {
     const first = rows[0];
     const targets = targetsFor(rows.map((candidate) => candidate.environment));
     if (first === undefined || targets === null) return;
-    setInstalling(
+    setInstallRequest(
       first.install.kind === "github"
         ? { targets, initialSource: first.install.url, recorded: first.install }
         : { targets },
     );
+    if (onInstallPlugin !== undefined) {
+      onInstallPlugin(true);
+    } else {
+      setLocalInstalling(true);
+    }
+  };
+
+  const otherInstallableEnvironmentsFor = (pluginName: string, currentEnvId: EnvironmentId) =>
+    allGroups
+      .filter(
+        (group) =>
+          group.environment.environmentId !== currentEnvId &&
+          group.state.kind === "loaded" &&
+          !group.state.plugins.some((plugin) => plugin.name === pluginName),
+      )
+      .map((group) => group.environment);
+
+  const installOnAnotherEnvironment = (item: PluginDetailInstalledEnvironment) => {
+    const candidates = otherInstallableEnvironmentsFor(
+      item.entry.name,
+      item.environment.environmentId,
+    );
+    const targets = targetsFor(candidates);
+    if (targets === null) return;
+    setInstallRequest({
+      targets,
+      cloneFrom: {
+        environmentId: item.environment.environmentId,
+        environmentLabel: item.environment.label,
+        machineKind: item.environment.machineKind,
+        pluginName: item.entry.name,
+      },
+    });
+    if (onInstallPlugin !== undefined) {
+      onInstallPlugin(true);
+    } else {
+      setLocalInstalling(true);
+    }
   };
 
   return (
     <div className="space-y-6">
-      {detail !== null ? (
-        <FidePluginDetailView
-          detail={detail}
-          multiEnvironmentScope={groupByEnvironment}
-          projectTitle={projectTitle}
-          allProjects={allProjects}
-          busy={busy}
-          errors={cardErrors}
-          loading={loading}
-          connectedCount={scopeConnectedIds.length}
-          onBack={clearSelectedPlugin}
-          onSelectEnvironment={(environmentId) => onSelectPlugin?.(detail.name, environmentId)}
-          onRefresh={() => reload()}
-          onRetryPlugin={(environment, name) => void retryPlugin(environment, name)}
-          onOAuthChanged={(environmentId) => reload([environmentId])}
-          onInputsSaved={(environmentId) => reload([environmentId])}
-          onRemove={(environment, name) => void remove(environment, name)}
-          onSetProjectEnabled={(environmentId, name, projectId, enabled) =>
-            void setEnabled(environmentId, name, [projectId], enabled)
-          }
-          onSetScopedProjectEnabled={(row: InstalledRow, enabled: boolean) =>
-            void setEnabled(
-              row.environment.environmentId,
-              row.entry.name,
-              switchChanges(row, enabled),
-              enabled,
-            )
-          }
-          onInstallMissing={installMissing}
-        />
-      ) : (
-        <>
-          <div id="tools-plugins" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4">
-              {tabs ?? (
-                <p role="status" className="text-sm text-muted-foreground">
-                  {scopeEnvironments.length === 0
-                    ? "Connect an environment to manage its plugins."
-                    : overview.items.length > 0
-                      ? "Choose a plugin to manage its settings, sign-in, and enabled projects."
-                      : "Install a plugin from GitHub or a local folder on an environment."}
-                </p>
-              )}
-              <div className="flex shrink-0 items-center gap-1.5">
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  disabled={scopeConnectedIds.length === 0 || loading}
-                  onClick={() => reload()}
-                >
-                  <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
-                  Refresh
-                </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={headerTargets === null || busy.size > 0}
-                  onClick={() =>
-                    headerTargets !== null && setInstalling({ targets: headerTargets })
+      <div id="tools-plugins" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4">
+          {tabs ?? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {scopeEnvironments.length === 0
+                ? "Connect an environment to manage its plugins."
+                : overview.items.length > 0
+                  ? "Choose a plugin to manage its settings, sign-in, and enabled projects."
+                  : "Install a plugin from GitHub or a local folder on an environment."}
+            </p>
+          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label="Refresh plugins"
+                    disabled={scopeConnectedIds.length === 0 || loading}
+                    onClick={() => reload()}
+                  />
+                }
+              >
+                <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
+              </TooltipTrigger>
+              <TooltipPopup side="top">Refresh</TooltipPopup>
+            </Tooltip>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={headerTargets === null || busy.size > 0}
+              onClick={openInstall}
+            >
+              <PlusIcon className="size-3.5" aria-hidden />
+              Plugin
+            </Button>
+          </div>
+        </div>
+
+        {scopeEnvironments.length === 0 ? (
+          <SettingsGroup>
+            <SettingsRow
+              title="No environments"
+              description="Connect an environment to manage its plugins."
+            />
+          </SettingsGroup>
+        ) : groupByEnvironment ? (
+          <div className="space-y-5">
+            {scopedGroups.map((group) => {
+              const envOverview = pluginOverview([group], members);
+              return (
+                <SettingsSection
+                  key={group.environment.environmentId}
+                  title={group.environment.label}
+                  icon={
+                    group.environment.machineKind ? (
+                      <EnvironmentMachineIcon
+                        aria-hidden
+                        kind={group.environment.machineKind}
+                        className="size-4 shrink-0 text-muted-foreground"
+                      />
+                    ) : undefined
                   }
                 >
-                  <PlusIcon className="size-3.5" />
-                  Install a plugin
-                </Button>
-              </div>
-            </div>
+                  {group.state.kind !== "loaded" ? (
+                    <PendingEnvironmentRow
+                      group={group}
+                      onRetry={() => reload([group.environment.environmentId])}
+                    />
+                  ) : envOverview.items.length === 0 ? (
+                    <SettingsRow
+                      title="No plugins installed"
+                      description={`No plugins are installed on ${group.environment.label}.`}
+                    />
+                  ) : (
+                    envOverview.items.map((item) => (
+                      <PluginOverviewRow
+                        key={item.name}
+                        item={item}
+                        onSelect={() => openPlugin(item.name, group.environment.environmentId)}
+                      />
+                    ))
+                  )}
+                </SettingsSection>
+              );
+            })}
+          </div>
+        ) : scopedGroups[0] !== undefined && scopedGroups[0].state.kind !== "loaded" ? (
+          <SettingsGroup>
+            <PendingEnvironmentRow
+              group={scopedGroups[0]}
+              onRetry={() => reload([scopedGroups[0]!.environment.environmentId])}
+            />
+          </SettingsGroup>
+        ) : overview.items.length === 0 && overview.loadedEnvironments.length > 0 ? (
+          <SettingsGroup>
+            <SettingsRow
+              title="No plugins installed"
+              description={`No plugins are installed on ${overview.loadedEnvironments.map((environment) => environment.label).join(", ")}.`}
+            />
+          </SettingsGroup>
+        ) : overview.items.length > 0 ? (
+          <SettingsGroup>
+            {overview.items.map((item) => (
+              <PluginOverviewRow
+                key={item.name}
+                item={item}
+                onSelect={() => {
+                  const envId =
+                    item.installedEnvironments[0]?.environment.environmentId ??
+                    scopedGroups[0]?.environment.environmentId;
+                  if (envId !== undefined) openPlugin(item.name, envId);
+                }}
+              />
+            ))}
+          </SettingsGroup>
+        ) : null}
+      </div>
 
-            {scopeEnvironments.length === 0 ? (
-              <SettingsGroup>
-                <SettingsRow
-                  title="No environments"
-                  description="Connect an environment to manage its plugins."
-                />
-              </SettingsGroup>
-            ) : groupByEnvironment ? (
-              <div className="space-y-5">
-                {scopedGroups.map((group) => {
-                  const envOverview = pluginOverview([group], members);
-                  return (
-                    <SettingsSection
-                      key={group.environment.environmentId}
-                      title={group.environment.label}
-                      icon={
-                        group.environment.machineKind ? (
-                          <EnvironmentMachineIcon
-                            aria-hidden
-                            kind={group.environment.machineKind}
-                            className="size-4 shrink-0 text-muted-foreground"
-                          />
-                        ) : undefined
-                      }
-                    >
-                      {group.state.kind !== "loaded" ? (
-                        <PendingEnvironmentRow
-                          group={group}
-                          onRetry={() => reload([group.environment.environmentId])}
-                        />
-                      ) : envOverview.items.length === 0 ? (
-                        <SettingsRow
-                          title="No plugins installed"
-                          description={`No plugins are installed on ${group.environment.label}.`}
-                        />
-                      ) : (
-                        envOverview.items.map((item) => (
-                          <PluginOverviewRow
-                            key={item.name}
-                            item={item}
-                            onSelect={() => openPlugin(item.name, group.environment.environmentId)}
-                          />
-                        ))
-                      )}
-                    </SettingsSection>
-                  );
-                })}
-              </div>
-            ) : scopedGroups[0] !== undefined && scopedGroups[0].state.kind !== "loaded" ? (
-              <SettingsGroup>
-                <PendingEnvironmentRow
-                  group={scopedGroups[0]}
-                  onRetry={() => reload([scopedGroups[0]!.environment.environmentId])}
-                />
-              </SettingsGroup>
-            ) : overview.items.length === 0 && overview.loadedEnvironments.length > 0 ? (
-              <SettingsGroup>
-                <SettingsRow
-                  title="No plugins installed"
-                  description={`No plugins are installed on ${overview.loadedEnvironments.map((environment) => environment.label).join(", ")}.`}
-                />
-              </SettingsGroup>
-            ) : overview.items.length > 0 ? (
-              <SettingsGroup>
-                {overview.items.map((item) => (
-                  <PluginOverviewRow
-                    key={item.name}
-                    item={item}
-                    onSelect={() => {
-                      const envId =
-                        item.installedEnvironments[0]?.environment.environmentId ??
-                        scopedGroups[0]?.environment.environmentId;
-                      if (envId !== undefined) openPlugin(item.name, envId);
-                    }}
-                  />
-                ))}
-              </SettingsGroup>
+      <p className="px-3 text-xs text-muted-foreground sm:px-4">
+        Plugins install per environment from a local folder or GitHub. Their skills and tools reach
+        every provider in the projects you turn them on for.
+      </p>
+      <Dialog
+        open={showInstallPage}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeInstall();
+        }}
+      >
+        <DialogPopup className="max-w-3xl sm:h-[min(42rem,calc(100dvh-4rem))]">
+          <div className="flex min-h-0 flex-1 flex-col overflow-x-clip">
+            {showInstallPage ? (
+              <PluginInstallPage
+                key={
+                  installRequest?.cloneFrom
+                    ? `clone:${installRequest.cloneFrom.environmentId}:${installRequest.cloneFrom.pluginName}`
+                    : `${installRequest?.initialSource ?? ""}:${defaultTargetId ?? ""}:${activeInstallTargets.map((target) => target.environmentId).join()}`
+                }
+                target={activeInstallTargets[0]}
+                targets={activeInstallTargets}
+                {...(installRequest === null && defaultTargetId !== undefined
+                  ? { initialTargetId: defaultTargetId }
+                  : {})}
+                sourceEnvironments={sourceEnvironments}
+                {...(installRequest?.initialSource !== undefined
+                  ? { initialSource: installRequest.initialSource }
+                  : {})}
+                {...(installRequest?.recorded !== undefined
+                  ? { recorded: installRequest.recorded }
+                  : {})}
+                {...(installRequest?.cloneFrom !== undefined
+                  ? { cloneFrom: installRequest.cloneFrom }
+                  : {})}
+                onClose={closeInstall}
+                onInstalled={handleInstalled}
+              />
             ) : null}
           </div>
-
-          <p className="px-3 text-xs text-muted-foreground sm:px-4">
-            Plugins install per environment from a local folder or GitHub. Their skills and tools
-            reach every provider in the projects you turn them on for.
-          </p>
-        </>
-      )}
-
-      {installing !== null ? (
-        <PluginInstallDialog
-          key={installing.initialSource ?? installing.targets.map((t) => t.environmentId).join()}
-          {...installing}
-          onInstalled={reload}
-          onClose={() => setInstalling(null)}
-        />
-      ) : null}
+        </DialogPopup>
+      </Dialog>
+      <FideToolsDialog open={!showInstallPage && detail !== null} onClose={clearSelectedPlugin}>
+        {!showInstallPage && detail !== null ? (
+          <FidePluginDetailView
+            detail={detail}
+            selectedEnvironmentId={selectedEnvironmentId ?? search.machine}
+            otherInstallableEnvironments={(() => {
+              const active =
+                detail.installed.find(
+                  (item) =>
+                    item.environment.environmentId === (selectedEnvironmentId ?? search.machine),
+                ) ?? detail.installed[0];
+              return active === undefined
+                ? 0
+                : otherInstallableEnvironmentsFor(
+                    active.entry.name,
+                    active.environment.environmentId,
+                  ).length;
+            })()}
+            projectTitle={projectTitle}
+            allProjects={allProjects}
+            busy={busy}
+            errors={cardErrors}
+            loading={loading}
+            connectedCount={scopeConnectedIds.length}
+            onBack={clearSelectedPlugin}
+            onRefresh={() =>
+              reload(
+                selectedEnvironmentId !== null
+                  ? [...new Set([...scopeConnectedIds, selectedEnvironmentId])]
+                  : undefined,
+              )
+            }
+            onRetryPlugin={(environment, name) => void retryPlugin(environment, name)}
+            onOAuthChanged={(environmentId) => reload([environmentId])}
+            onInputsSaved={(environmentId) => reload([environmentId])}
+            onRemove={(environment, name) => void remove(environment, name)}
+            onSetProjectEnabled={(environmentId, name, projectId, enabled) =>
+              void setEnabled(environmentId, name, [projectId], enabled)
+            }
+            onSetScopedProjectEnabled={(row: InstalledRow, enabled: boolean) =>
+              void setEnabled(
+                row.environment.environmentId,
+                row.entry.name,
+                switchChanges(row, enabled),
+                enabled,
+              )
+            }
+            onInstallMissing={installMissing}
+            onInstallOnAnotherEnvironment={installOnAnotherEnvironment}
+          />
+        ) : null}
+      </FideToolsDialog>
     </div>
   );
 }

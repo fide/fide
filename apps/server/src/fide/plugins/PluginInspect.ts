@@ -547,7 +547,8 @@ export const readInspectableFile = Effect.fn("PluginInspect.readInspectableFile"
     }
     const rootReal = yield* safeRealpath(plugin.root);
     const { resolved, displayPath } = yield* resolveInsideRoot(rootReal, input.relativePath);
-    return yield* readUtf8Bounded(resolved, displayPath);
+    const file = yield* readUtf8Bounded(resolved, displayPath);
+    return { ...file, root: plugin.root };
   }
 
   if (input.kind === "skill") {

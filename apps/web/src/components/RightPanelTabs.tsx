@@ -55,6 +55,7 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  Plug,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -178,6 +179,7 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  onAddTools?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -186,6 +188,7 @@ export interface RightPanelTabsProps {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   sideChatAvailable?: boolean;
+  toolsAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
@@ -362,6 +365,7 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  onAddTools?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -371,6 +375,7 @@ function RightPanelEmptyState(props: {
   deviceAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
+  toolsAvailable: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -445,6 +450,18 @@ function RightPanelEmptyState(props: {
             disabledReason:
               props.sideChatDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.sideChat),
             onClick: props.onAddSideChat,
+          },
+        ]
+      : []),
+    ...(props.onAddTools
+      ? [
+          {
+            label: msg("Tools"),
+            icon: Plug,
+            shortcut: "O",
+            available: props.toolsAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+            onClick: props.onAddTools,
           },
         ]
       : []),
@@ -622,6 +639,8 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    case "tools":
+      return resolve(msg("Tools"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -714,6 +733,8 @@ function SurfaceIcon({
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
+    case "tools":
+      return <Plug className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
     case "file":
@@ -1349,6 +1370,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.onAddTools
+      ? [
+          {
+            label: msg("Tools"),
+            icon: Plug,
+            shortcut: "O",
+            available: props.toolsAvailable === true,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.device),
+            onClick: props.onAddTools,
+          },
+        ]
+      : []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -1852,6 +1885,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSideChat={props.onAddSideChat}
+            onAddTools={props.onAddTools}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
@@ -1861,6 +1895,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             deviceAvailable={props.deviceAvailable}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
+            toolsAvailable={props.toolsAvailable === true}
           />
         ) : (
           props.children

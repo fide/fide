@@ -45,6 +45,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import { FideProviderTurnRejectedError } from "../fide/providerTurnGuard.ts";
+import { PluginPromptRefusedError, PluginPromptGate } from "../fide/plugins/PluginPromptGate.ts";
 import { FideTurnGate } from "../fide/turnGate.ts";
 import {
   ThreadWorktreeRestore,
@@ -109,7 +110,8 @@ const layerReceiptsTest = CommandReceiptStore.layer.pipe(
 );
 
 const layerDispatchChokepointTest =
-  (settingsLayer: ReturnType<typeof ServerSettings.layerTest>) => (dispatched: Array<string>) =>
+  (settingsLayer: ReturnType<typeof ServerSettings.layerTest>) =>
+  (dispatched: Array<string>, commands?: Array<OrchestrationV2Command>) =>
     ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
@@ -129,6 +131,7 @@ const layerDispatchChokepointTest =
           dispatch: (command) =>
             Effect.sync(() => {
               dispatched.push(command.type);
+              commands?.push(command as OrchestrationV2Command);
               return { sequence: 1, storedEvents: [] } as never;
             }),
         }),
@@ -228,6 +231,114 @@ it.effect("the dispatch chokepoint refuses a turn the caller's Fide gate rejects
     // Work with no outside caller, such as a scheduled run, is not gated here.
     yield* threads.dispatch(message("server"));
     expect(dispatched).toEqual(["thread.interaction-mode.set", "message.dispatch"]);
+  }).pipe(Effect.provide(layerTest));
+});
+
+it.effect("the dispatch chokepoint runs plugins' prompt gate before the orchestrator", () => {
+  const threadId = ThreadId.make("thread:thread-management:chokepoint");
+  const instanceId = ProviderInstanceId.make("codex_work");
+  const dispatched: Array<string> = [];
+  const commands: Array<OrchestrationV2Command> = [];
+  const layerTest = layerDispatchChokepointTest(
+    ServerSettings.layerTest({
+      providerInstances: { [instanceId]: { driver: "codex", enabled: true } },
+    }),
+  )(dispatched, commands);
+  const checked: Array<string> = [];
+  const gate = {
+    check: (command: { readonly text: string; readonly commandId: CommandId }) => {
+      checked.push(command.text);
+      return command.text === "refuse me"
+        ? Effect.fail(new PluginPromptRefusedError({ message: 'Plugin "guard" refused: no' }))
+        : Effect.succeed({ ...command, text: `${command.text}\n\n<plugin-context/>` } as never);
+    },
+  };
+  const message = (id: string, text: string) =>
+    ({
+      type: "message.dispatch",
+      commandId: CommandId.make(`command:thread-management:prompt-gate-${id}`),
+      threadId,
+      messageId: MessageId.make(`message:thread-management:prompt-gate-${id}`),
+      text,
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    }) as const;
+
+  return Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const error = yield* Effect.flip(
+      threads
+        .dispatch(message("refused", "refuse me"))
+        .pipe(Effect.provideService(PluginPromptGate, gate)),
+    );
+    expect(userFacingDispatchErrorMessage(error)).toBe('Plugin "guard" refused: no');
+    // A refused prompt never reaches the orchestrator, whose thread lock it would take.
+    expect(dispatched).toEqual([]);
+
+    yield* threads
+      .dispatch(message("passed", "ship it"))
+      .pipe(Effect.provideService(PluginPromptGate, gate));
+    // The orchestrator gets the command the gate returned.
+    expect(commands).toMatchObject([
+      { type: "message.dispatch", text: "ship it\n\n<plugin-context/>" },
+    ]);
+
+    // Other commands are not prompts.
+    yield* threads
+      .dispatch({
+        type: "thread.interaction-mode.set",
+        commandId: CommandId.make("command:thread-management:prompt-gate-mode"),
+        threadId,
+        interactionMode: "plan",
+      })
+      .pipe(Effect.provideService(PluginPromptGate, gate));
+    expect(checked).toEqual(["refuse me", "ship it"]);
+    expect(dispatched).toEqual(["message.dispatch", "thread.interaction-mode.set"]);
+  }).pipe(Effect.provide(layerTest));
+});
+
+it.effect("the dispatch chokepoint does not gate a retry of a prompt it already accepted", () => {
+  const threadId = ThreadId.make("thread:thread-management:chokepoint");
+  const instanceId = ProviderInstanceId.make("codex_work");
+  const commandId = CommandId.make("command:thread-management:prompt-gate-replay");
+  const dispatched: Array<string> = [];
+  const layerTest = layerDispatchChokepointTest(
+    ServerSettings.layerTest({
+      providerInstances: { [instanceId]: { driver: "codex", enabled: true } },
+    }),
+  )(dispatched);
+  const gate = {
+    check: () => Effect.fail(new PluginPromptRefusedError({ message: "refused" })),
+  };
+
+  return Effect.gen(function* () {
+    const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+    yield* receipts.insertIfAbsent({
+      commandId,
+      threadId,
+      commandType: "message.dispatch",
+      acceptedAt: yield* DateTime.now,
+      resultSequence: 1,
+      status: "accepted",
+      error: null,
+    });
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    yield* threads
+      .dispatch({
+        type: "message.dispatch",
+        commandId,
+        threadId,
+        messageId: MessageId.make("message:thread-management:prompt-gate-replay"),
+        text: "ship it",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      })
+      .pipe(Effect.provideService(PluginPromptGate, gate));
+    expect(dispatched).toEqual(["message.dispatch"]);
   }).pipe(Effect.provide(layerTest));
 });
 

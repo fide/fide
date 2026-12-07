@@ -39,6 +39,11 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const FideToolsSurface = lazy(() =>
+  import("../../fide/tools/FideToolsSurface").then((module) => ({
+    default: module.FideToolsSurface,
+  })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -268,6 +273,16 @@ export function RightPanelSurfaceContent(props: {
               props.onCloseSurface(surface);
               useRightPanelStore.getState().show(threadRef);
             }}
+          />
+        </Suspense>
+      );
+    case "tools":
+      return (
+        <Suspense fallback={null}>
+          <FideToolsSurface
+            key={`${props.environmentId}:${props.files.projectId ?? props.pullRequest.projectId ?? ""}`}
+            environmentId={props.environmentId}
+            projectId={props.files.projectId ?? props.pullRequest.projectId ?? null}
           />
         </Suspense>
       );

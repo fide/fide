@@ -65,7 +65,7 @@ import {
   redactSecretsMiddleware,
 } from "./PluginToolMiddleware.ts";
 import { pluginToolName } from "./pluginToolNames.ts";
-import type { PluginDefinition, PluginMcpServer } from "./PluginManifest.ts";
+import { hookToolProblems, type PluginDefinition, type PluginMcpServer } from "./PluginManifest.ts";
 
 export {
   PluginToolCatalog,
@@ -413,6 +413,9 @@ export const layer = Layer.effect(
     const serverStatuses = new Map<string, FidePluginMcpServerStatus>();
     const bindings = new Map<string, Binding>();
     const resourceBindings = new Map<string, ResourceBinding>();
+    // `plugin/server/tool` for every tool an enabled plugin's hook names on a connected server,
+    // whether or not the server's `tools` pick serves it to agents.
+    const hookBindings = new Map<string, Binding>();
     // Secret input values per plugin, for redacting plugin server errors before agents see them.
     let secretsByPlugin: ReadonlyMap<string, ReadonlyArray<string>> = new Map();
     let disabledToolsByPlugin = new Map<string, ReadonlySet<string>>();
@@ -867,6 +870,7 @@ export const layer = Layer.effect(
       );
 
       const nextBindings = new Map<string, Binding>();
+      const nextHookBindings = new Map<string, Binding>();
       const nextResources = new Map<string, ResourceBinding & { resource: McpSchema.Resource }>();
       const serverToolCounts = new Map<string, number>();
       const serverTools = new Map<string, ReadonlyArray<FidePluginMcpTool>>();
@@ -881,6 +885,22 @@ export const layer = Layer.effect(
             const problem = `MCP server "${name}" has no tool "${pick}" to pick; it offers ${[...offered].join(", ")}`;
             problems.push({ plugin, problem });
             addPluginProblem(plugin, problem);
+          }
+        }
+        const serverHooks = definition.hooks.filter((hook) => hook.server === name);
+        for (const problem of hookToolProblems(serverHooks, new Map([[name, offered]]))) {
+          problems.push({ plugin, problem });
+          addPluginProblem(plugin, problem);
+        }
+        for (const hook of serverHooks) {
+          const tool = connection.tools.find((candidate) => candidate.name === hook.tool);
+          if (tool !== undefined) {
+            nextHookBindings.set(`${plugin}/${name}/${hook.tool}`, {
+              plugin,
+              client: connection.client,
+              tool,
+              effectiveDescription: undefined,
+            });
           }
         }
         const picked = connection.tools.filter(
@@ -1025,6 +1045,8 @@ export const layer = Layer.effect(
       disabledToolsByPlugin = nextDisabledTools;
       bindings.clear();
       for (const [name, binding] of nextBindings) bindings.set(name, binding);
+      hookBindings.clear();
+      for (const [key, binding] of nextHookBindings) hookBindings.set(key, binding);
       resourceBindings.clear();
       for (const [uri, binding] of nextResources) resourceBindings.set(uri, binding);
       enabledProjects = new Map(
@@ -1189,12 +1211,37 @@ export const layer = Layer.effect(
         return toInteractiveToolResult(result, started);
       }),
     );
+    catalog.setCallHookToolHandler(
+      Effect.fn("PluginTools.callHookTool")(function* (call) {
+        const binding = hookBindings.get(`${call.plugin}/${call.server}/${call.tool}`);
+        if (binding === undefined) {
+          return yield* new FidePluginError({
+            message: `Tool "${call.tool}" on server "${call.server}" of plugin "${call.plugin}" is not connected.`,
+          });
+        }
+        const secrets = secretsByPlugin.get(call.plugin) ?? [];
+        const result = yield* callPluginTool(
+          binding,
+          `${call.plugin}/${call.server}/${call.tool}`,
+          call.input,
+          secrets,
+        ).pipe(Effect.mapError((error) => new FidePluginError({ message: error.message })));
+        const text = result.content
+          .flatMap((item) => (item.type === "text" ? [item.text] : []))
+          .join("\n");
+        return {
+          isError: result.isError === true,
+          text: result.isError === true ? redactSecrets(text, secrets) : text,
+        };
+      }),
+    );
     catalog.setRetryHandler(retry);
     catalog.setSyncHandler(() => sync);
     catalog.setDisconnectHandler(disconnectServer);
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         catalog.setCallToolHandler(undefined);
+        catalog.setCallHookToolHandler(undefined);
         catalog.setRetryHandler(() => Effect.void);
         catalog.setSyncHandler(() => Effect.void);
         catalog.setDisconnectHandler(() => Effect.void);

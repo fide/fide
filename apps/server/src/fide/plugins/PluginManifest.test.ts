@@ -1,10 +1,11 @@
+import type { FidePluginHook } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { PluginManifestError, readPluginFolder } from "./PluginManifest.ts";
+import { hookToolProblems, PluginManifestError, readPluginFolder } from "./PluginManifest.ts";
 
 const pluginSchema = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const mcpSchema = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
@@ -236,13 +237,21 @@ it.effect("reads a Claude-only plugin and lists what Fide will not run", () =>
       assert.deepStrictEqual(
         [...plugin.skipped].toSorted((a, b) => a.name.localeCompare(b.name)),
         [
-          { kind: "unsupported-component", name: "agents/", reason: "Claude Code agents don't run in Fide" },
+          {
+            kind: "unsupported-component",
+            name: "agents/",
+            reason: "Claude Code agents don't run in Fide",
+          },
           {
             kind: "unsupported-component",
             name: "hooks in .claude-plugin/plugin.json",
             reason: "Claude Code hooks don't run in Fide",
           },
-          { kind: "unsupported-component", name: "hooks/", reason: "Claude Code hooks don't run in Fide" },
+          {
+            kind: "unsupported-component",
+            name: "hooks/",
+            reason: "Claude Code hooks don't run in Fide",
+          },
           {
             kind: "unsupported-component",
             name: "hooks/hooks.json modules",
@@ -566,24 +575,26 @@ it.effect(
     ),
 );
 
-it.effect("warns and skips an input in an Agent Plugins mcp.json url and points to the override", () =>
-  run(
-    Effect.gen(function* () {
-      const plugin = yield* readPluginFolder(
-        yield* fixture(
-          remoteUrlFiles(
-            {},
-            { api: { type: "streamable-http", url: "https://${inputs.site_url}/mcp" } },
+it.effect(
+  "warns and skips an input in an Agent Plugins mcp.json url and points to the override",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const plugin = yield* readPluginFolder(
+          yield* fixture(
+            remoteUrlFiles(
+              {},
+              { api: { type: "streamable-http", url: "https://${inputs.site_url}/mcp" } },
+            ),
           ),
-        ),
-      );
-      assert.deepStrictEqual(plugin.mcpServers, []);
-      assert.strictEqual(plugin.warnings.length, 1);
-      assert.include(plugin.warnings[0], "mcp.json can't reference inputs");
-      assert.include(plugin.warnings[0], "keep a plain default URL here");
-      assert.include(plugin.warnings[0], 'extensions["work.fide"].mcpServers.api.url');
-    }),
-  ),
+        );
+        assert.deepStrictEqual(plugin.mcpServers, []);
+        assert.strictEqual(plugin.warnings.length, 1);
+        assert.include(plugin.warnings[0], "mcp.json can't reference inputs");
+        assert.include(plugin.warnings[0], "keep a plain default URL here");
+        assert.include(plugin.warnings[0], 'extensions["work.fide"].mcpServers.api.url');
+      }),
+    ),
 );
 
 it.effect("still accepts inputs, sensitive or not, in a Claude .mcp.json url", () =>
@@ -1084,105 +1095,108 @@ it.effect("reads choice and conditional inputs and rejects invalid options or wh
   ),
 );
 
-it.effect("matches Agent Plugins 1.0.0 conformance rules for isolation, remote headers, and skills", () =>
-  run(
-    Effect.gen(function* () {
-      // 1. Subdirectories under skills/ without SKILL.md are ignored silently; remote headers keep
-      // ${PLUGIN_ROOT}/${PLUGIN_DATA} literal instead of failing validation.
-      const core = yield* readPluginFolder(
-        yield* fixture({
-          "plugin.json": json({ $schema: pluginSchema, name: "conformance-core" }),
-          "skills/alpha/SKILL.md": skill("alpha"),
-          "skills/without-skill/README.md": "Not a skill.",
-          "mcp.json": json({
-            $schema: mcpSchema,
-            mcpServers: {
-              http: {
-                type: "streamable-http",
-                url: "http://127.0.0.1:43187/mcp?value=$LITERAL",
-                headers: {
-                  "x-apc-fixture": "${PLUGIN_ROOT}|${PLUGIN_DATA}|fixture value",
+it.effect(
+  "matches Agent Plugins 1.0.0 conformance rules for isolation, remote headers, and skills",
+  () =>
+    run(
+      Effect.gen(function* () {
+        // 1. Subdirectories under skills/ without SKILL.md are ignored silently; remote headers keep
+        // ${PLUGIN_ROOT}/${PLUGIN_DATA} literal instead of failing validation.
+        const core = yield* readPluginFolder(
+          yield* fixture({
+            "plugin.json": json({ $schema: pluginSchema, name: "conformance-core" }),
+            "skills/alpha/SKILL.md": skill("alpha"),
+            "skills/without-skill/README.md": "Not a skill.",
+            "mcp.json": json({
+              $schema: mcpSchema,
+              mcpServers: {
+                http: {
+                  type: "streamable-http",
+                  url: "http://127.0.0.1:43187/mcp?value=$LITERAL",
+                  headers: {
+                    "x-apc-fixture": "${PLUGIN_ROOT}|${PLUGIN_DATA}|fixture value",
+                  },
+                },
+                spaced: {
+                  type: "stdio",
+                  command: "./bin/posix/probe token.sh",
                 },
               },
-              spaced: {
-                type: "stdio",
-                command: "./bin/posix/probe token.sh",
-              },
-            },
+            }),
           }),
-        }),
-      );
-      assert.deepStrictEqual(
-        core.skills.map((s) => s.name),
-        ["alpha"],
-      );
-      assert.deepStrictEqual(
-        core.mcpServers.map((s) => s.name),
-        ["http", "spaced"],
-      );
-      assert.deepStrictEqual(core.warnings, []);
+        );
+        assert.deepStrictEqual(
+          core.skills.map((s) => s.name),
+          ["alpha"],
+        );
+        assert.deepStrictEqual(
+          core.mcpServers.map((s) => s.name),
+          ["http", "spaced"],
+        );
+        assert.deepStrictEqual(core.warnings, []);
 
-      // 2. Malformed mcp.json still loads valid skills with a warning.
-      const invalidMcp = yield* readPluginFolder(
-        yield* fixture({
-          "plugin.json": json({ $schema: pluginSchema, name: "conformance-invalid-mcp" }),
-          "skills/ok/SKILL.md": skill("ok"),
-          "mcp.json": '{ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": }',
-        }),
-      );
-      assert.deepStrictEqual(
-        invalidMcp.skills.map((s) => s.name),
-        ["ok"],
-      );
-      assert.deepStrictEqual(invalidMcp.mcpServers, []);
-      assert.strictEqual(invalidMcp.warnings.length, 1);
-
-      // 3. Invalid sibling servers (userinfo, fragment, non-loopback http, invalid/duplicate/CRLF
-      // headers, missing type, unknown field, reserved env, invalid cwd) are skipped individually.
-      const recovery = yield* readPluginFolder(
-        yield* fixture({
-          "plugin.json": json({ $schema: pluginSchema, name: "conformance-recovery" }),
-          "mcp.json": json({
-            $schema: mcpSchema,
-            mcpServers: {
-              valid: { type: "stdio", command: "node", args: ["${PLUGIN_ROOT}/dist/probe.mjs"] },
-              missingType: { command: "node" },
-              unknownField: { type: "stdio", command: "node", extra: true },
-              reservedEnv: { type: "stdio", command: "node", env: { PLUGIN_ROOT: "/tmp" } },
-              badCwd: { type: "stdio", command: "node", cwd: "." },
-              nonLoopback: { type: "streamable-http", url: "http://0.0.0.0:43187/mcp" },
-              userinfo: { type: "streamable-http", url: "http://u:p@127.0.0.1:43187/mcp" },
-              fragment: { type: "streamable-http", url: "http://127.0.0.1:43187/mcp#frag" },
-              badHeaderName: {
-                type: "streamable-http",
-                url: "http://127.0.0.1:43187/mcp",
-                headers: { "Bad Header": "value" },
-              },
-              crlfHeader: {
-                type: "streamable-http",
-                url: "http://127.0.0.1:43187/mcp",
-                headers: { "x-test": "a\r\nb" },
-              },
-              dupHeader: {
-                type: "streamable-http",
-                url: "http://127.0.0.1:43187/mcp",
-                headers: { "X-Dup": "1", "x-dup": "2" },
-              },
-            },
+        // 2. Malformed mcp.json still loads valid skills with a warning.
+        const invalidMcp = yield* readPluginFolder(
+          yield* fixture({
+            "plugin.json": json({ $schema: pluginSchema, name: "conformance-invalid-mcp" }),
+            "skills/ok/SKILL.md": skill("ok"),
+            "mcp.json":
+              '{ "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": }',
           }),
-        }),
-      );
-      assert.deepStrictEqual(
-        recovery.mcpServers.map((s) => s.name),
-        ["valid"],
-      );
-      assert.strictEqual(recovery.warnings.length, 10);
-      assert.strictEqual(
-        recovery.skipped.filter((item) => item.kind === "mcp-server").length,
-        10,
-      );
-    }),
-  ),
+        );
+        assert.deepStrictEqual(
+          invalidMcp.skills.map((s) => s.name),
+          ["ok"],
+        );
+        assert.deepStrictEqual(invalidMcp.mcpServers, []);
+        assert.strictEqual(invalidMcp.warnings.length, 1);
+
+        // 3. Invalid sibling servers (userinfo, fragment, non-loopback http, invalid/duplicate/CRLF
+        // headers, missing type, unknown field, reserved env, invalid cwd) are skipped individually.
+        const recovery = yield* readPluginFolder(
+          yield* fixture({
+            "plugin.json": json({ $schema: pluginSchema, name: "conformance-recovery" }),
+            "mcp.json": json({
+              $schema: mcpSchema,
+              mcpServers: {
+                valid: { type: "stdio", command: "node", args: ["${PLUGIN_ROOT}/dist/probe.mjs"] },
+                missingType: { command: "node" },
+                unknownField: { type: "stdio", command: "node", extra: true },
+                reservedEnv: { type: "stdio", command: "node", env: { PLUGIN_ROOT: "/tmp" } },
+                badCwd: { type: "stdio", command: "node", cwd: "." },
+                nonLoopback: { type: "streamable-http", url: "http://0.0.0.0:43187/mcp" },
+                userinfo: { type: "streamable-http", url: "http://u:p@127.0.0.1:43187/mcp" },
+                fragment: { type: "streamable-http", url: "http://127.0.0.1:43187/mcp#frag" },
+                badHeaderName: {
+                  type: "streamable-http",
+                  url: "http://127.0.0.1:43187/mcp",
+                  headers: { "Bad Header": "value" },
+                },
+                crlfHeader: {
+                  type: "streamable-http",
+                  url: "http://127.0.0.1:43187/mcp",
+                  headers: { "x-test": "a\r\nb" },
+                },
+                dupHeader: {
+                  type: "streamable-http",
+                  url: "http://127.0.0.1:43187/mcp",
+                  headers: { "X-Dup": "1", "x-dup": "2" },
+                },
+              },
+            }),
+          }),
+        );
+        assert.deepStrictEqual(
+          recovery.mcpServers.map((s) => s.name),
+          ["valid"],
+        );
+        assert.strictEqual(recovery.warnings.length, 10);
+        assert.strictEqual(
+          recovery.skipped.filter((item) => item.kind === "mcp-server").length,
+          10,
+        );
+      }),
+    ),
 );
 
 it.effect("classifies executionTier as local-code for stdio servers or skill scripts", () =>
@@ -1204,3 +1218,283 @@ it.effect("classifies executionTier as local-code for stdio servers or skill scr
     }),
   ),
 );
+
+const hookPlugin = (hooks: unknown, mcp: unknown = linearMcp) => ({
+  "plugin.json": json({
+    $schema: pluginSchema,
+    name: "linear",
+    extensions: { "work.fide": { mcpServers: { linear: { tools: ["get_issue"] } }, hooks } },
+  }),
+  "mcp.json": json({ $schema: mcpSchema, mcpServers: mcp }),
+});
+const linearMcp = {
+  linear: { type: "streamable-http", url: "https://mcp.linear.app/mcp" },
+};
+const settledHook = {
+  event: "thread.settled",
+  server: "linear",
+  tool: "save_comment",
+  input: { issue: "${issues.linear.0.key}", body: "Done: ${reply.text}" },
+};
+
+it.effect("reads hooks, including a tool outside the server's picked tools", () =>
+  run(
+    Effect.gen(function* () {
+      const hooks: FidePluginHook[] = [
+        settledHook as FidePluginHook,
+        {
+          event: "turn.completed",
+          server: "linear",
+          tool: "log_turn",
+          statuses: ["completed", "failed"],
+          includeSubagents: true,
+          input: { everything: "${event}", nested: { ids: ["${thread.id}", 7, true, null] } },
+        },
+        { event: "thread.created", server: "linear", tool: "log", input: { id: "${thread.id}" } },
+        {
+          event: "pull-request.changed",
+          server: "linear",
+          tool: "log",
+          input: { url: "${pullRequest.url}", was: "${pullRequest.previousState}" },
+        },
+      ];
+      const plugin = yield* readPluginFolder(yield* fixture(hookPlugin(hooks)));
+      assert.deepStrictEqual(plugin.hooks, hooks);
+      assert.deepStrictEqual(plugin.toolPicks, { linear: ["get_issue"] });
+      assert.deepStrictEqual(plugin.warnings, []);
+    }),
+  ),
+);
+
+it.effect("reads no hooks from a plugin that declares none", () =>
+  run(
+    Effect.gen(function* () {
+      assert.deepStrictEqual((yield* readPluginFolder(yield* fixture(jokeFiles))).hooks, []);
+      assert.deepStrictEqual((yield* readPluginFolder(yield* fixture(hookPlugin([])))).hooks, []);
+    }),
+  ),
+);
+
+const rejectedHook = (hook: unknown, expected: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { root, message } = yield* failure(hookPlugin([hook]));
+    assert.include(message, `${root}/plugin.json`);
+    for (const text of expected) assert.include(message, text);
+  });
+
+it.effect("rejects a hook that is not an object", () =>
+  run(rejectedHook("thread.settled", ["hooks[0] must be an object"])),
+);
+
+it.effect("rejects hooks that are not a list", () =>
+  run(
+    Effect.gen(function* () {
+      const { message } = yield* failure(hookPlugin({ event: "thread.settled" }));
+      assert.include(message, "work.fide");
+    }),
+  ),
+);
+
+it.effect("rejects an unknown hook event and names the known ones", () =>
+  run(
+    rejectedHook({ ...settledHook, event: "run.completed" }, [
+      'hooks[0].event "run.completed" is not a Fide event',
+      "turn.completed, thread.created, thread.settled, pull-request.changed",
+    ]),
+  ),
+);
+
+it.effect("rejects a hook with no event", () =>
+  run(rejectedHook({ server: "linear", tool: "t", input: {} }, ["hooks[0].event undefined"])),
+);
+
+it.effect("rejects a hook with a missing or empty server, tool, or input", () =>
+  run(
+    Effect.gen(function* () {
+      yield* rejectedHook({ ...settledHook, server: undefined }, ["hooks[0]"]);
+      yield* rejectedHook({ ...settledHook, server: "" }, ["hooks[0]"]);
+      yield* rejectedHook({ ...settledHook, tool: undefined }, ["hooks[0]"]);
+      yield* rejectedHook({ ...settledHook, tool: "" }, ["hooks[0]"]);
+      yield* rejectedHook({ ...settledHook, input: undefined }, ["hooks[0]"]);
+      yield* rejectedHook({ ...settledHook, input: ["${thread.id}"] }, ["hooks[0]"]);
+    }),
+  ),
+);
+
+it.effect("rejects a hook field Fide does not define", () =>
+  run(rejectedHook({ ...settledHook, onFailure: "block" }, ["hooks[0]", "onFailure"])),
+);
+
+it.effect("rejects a hook server the plugin does not declare", () =>
+  run(
+    rejectedHook({ ...settledHook, server: "jira" }, [
+      'hooks[0].server "jira" names no server in mcp.json',
+      "it has linear",
+    ]),
+  ),
+);
+
+it.effect("rejects a hook server when mcp.json declares none", () =>
+  run(
+    Effect.gen(function* () {
+      const { message } = yield* failure(hookPlugin([settledHook], {}));
+      assert.include(message, "it has none");
+    }),
+  ),
+);
+
+it.effect("skips, with a warning, a hook whose server could not be read", () =>
+  run(
+    Effect.gen(function* () {
+      const plugin = yield* readPluginFolder(
+        yield* fixture(
+          hookPlugin([settledHook], { linear: { type: "stdio", command: "two words" } }),
+        ),
+      );
+      assert.deepStrictEqual(plugin.hooks, []);
+      assert.isTrue(
+        plugin.warnings.some((warning) => warning.includes("skipped thread.settled hook")),
+      );
+    }),
+  ),
+);
+
+it.effect("rejects statuses and includeSubagents outside turn.completed", () =>
+  run(
+    Effect.gen(function* () {
+      yield* rejectedHook({ ...settledHook, statuses: ["completed"] }, [
+        "hooks[0].statuses applies only to turn.completed hooks, not thread.settled",
+      ]);
+      yield* rejectedHook(
+        { ...settledHook, event: "pull-request.changed", input: {}, includeSubagents: true },
+        ["hooks[0].includeSubagents applies only to turn.completed hooks"],
+      );
+    }),
+  ),
+);
+
+const promptHook = {
+  event: "prompt.submit",
+  server: "linear",
+  tool: "check_prompt",
+  input: { prompt: "${prompt.text}", guest: "${guest}" },
+};
+
+it.effect("reads prompt.submit hooks with and without onFailure", () =>
+  run(
+    Effect.gen(function* () {
+      const hooks = [
+        promptHook,
+        { ...promptHook, onFailure: "block" },
+        { ...promptHook, onFailure: "continue" },
+      ];
+      const plugin = yield* readPluginFolder(yield* fixture(hookPlugin(hooks)));
+      assert.deepStrictEqual(plugin.hooks, hooks);
+      assert.deepStrictEqual(plugin.warnings, []);
+    }),
+  ),
+);
+
+it.effect("rejects onFailure outside prompt.submit and unknown values", () =>
+  run(
+    Effect.gen(function* () {
+      yield* rejectedHook({ ...settledHook, onFailure: "block" }, [
+        "hooks[0].onFailure applies only to prompt.submit hooks, not thread.settled",
+      ]);
+      yield* rejectedHook({ ...promptHook, onFailure: "retry" }, ["hooks[0]"]);
+      yield* rejectedHook({ ...promptHook, statuses: ["completed"] }, [
+        "hooks[0].statuses applies only to turn.completed hooks, not prompt.submit",
+      ]);
+    }),
+  ),
+);
+
+it.effect("rejects a prompt.submit placeholder from another event's payload", () =>
+  run(
+    rejectedHook({ ...promptHook, input: { text: "${reply.text}" } }, [
+      "${reply.text} is not in the prompt.submit payload",
+    ]),
+  ),
+);
+
+it.effect("rejects unusable turn.completed statuses", () =>
+  run(
+    Effect.gen(function* () {
+      const turn = { ...settledHook, event: "turn.completed", input: {} };
+      yield* rejectedHook({ ...turn, statuses: [] }, ["hooks[0].statuses must list at least one"]);
+      yield* rejectedHook({ ...turn, statuses: ["failed", "failed"] }, ["lists a status twice"]);
+      yield* rejectedHook({ ...turn, statuses: ["running"] }, ["hooks[0]"]);
+      yield* rejectedHook({ ...turn, includeSubagents: "yes" }, ["hooks[0]"]);
+    }),
+  ),
+);
+
+it.effect("rejects a placeholder outside the event's payload", () =>
+  run(
+    Effect.gen(function* () {
+      yield* rejectedHook({ ...settledHook, input: { x: "${inputs.TOKEN}" } }, [
+        "hooks[0].input.x:",
+        "${inputs.TOKEN} is not in the thread.settled payload",
+      ]);
+      yield* rejectedHook({ ...settledHook, input: { x: "${thread.nope}" } }, [
+        "${thread.nope} is not in the thread.settled payload",
+      ]);
+      // A field of another event's payload.
+      yield* rejectedHook({ ...settledHook, input: { x: "${turn.status}" } }, [
+        "${turn.status} is not in the thread.settled payload",
+      ]);
+      yield* rejectedHook(
+        { ...settledHook, event: "thread.created", input: { x: "${reply.text}" } },
+        ["${reply.text} is not in the thread.created payload"],
+      );
+      yield* rejectedHook({ ...settledHook, input: { x: "${thread.id.length}" } }, [
+        "${thread.id.length} is not in the thread.settled payload",
+      ]);
+      yield* rejectedHook({ ...settledHook, input: { x: "${issues.linear.first.key}" } }, [
+        "is not in the thread.settled payload",
+      ]);
+      yield* rejectedHook({ ...settledHook, input: { x: "${event.thread.id}" } }, [
+        "${event.thread.id} is not in the thread.settled payload",
+      ]);
+    }),
+  ),
+);
+
+it.effect("rejects a placeholder in a nested template value", () =>
+  run(
+    rejectedHook({ ...settledHook, input: { a: { b: ["ok ${thread.id}", "${nope}"] } } }, [
+      "hooks[0].input.a.b[1]:",
+      "${nope} is not in the thread.settled payload",
+    ]),
+  ),
+);
+
+it.effect("rejects a malformed placeholder", () =>
+  run(
+    Effect.gen(function* () {
+      yield* rejectedHook({ ...settledHook, input: { x: "${}" } }, ["${} is not a path"]);
+      yield* rejectedHook({ ...settledHook, input: { x: "${thread id}" } }, ["is not a path"]);
+      yield* rejectedHook({ ...settledHook, input: { x: "${thread.id" } }, ["unterminated ${"]);
+    }),
+  ),
+);
+
+it("reports hook tools a connected server does not offer", () => {
+  const hooks = [
+    { ...settledHook, input: {} },
+    { ...settledHook, tool: "get_issue", input: {} },
+    { ...settledHook, server: "offline", tool: "anything", input: {} },
+  ] as const;
+  const problems = hookToolProblems(
+    hooks as never,
+    new Map([["linear", new Set(["get_issue", "list_issues"])]]),
+  );
+  assert.strictEqual(problems.length, 1);
+  assert.include(problems[0], 'thread.settled hook calls tool "save_comment"');
+  assert.include(problems[0], 'server "linear" offers get_issue, list_issues');
+  assert.deepStrictEqual(hookToolProblems(hooks as never, new Map()), []);
+  assert.include(
+    hookToolProblems(hooks as never, new Map([["linear", new Set<string>()]]))[0],
+    "offers no tools",
+  );
+});

@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  type FidePluginHook,
   FidePluginSource,
   FidePluginToolOverrides,
   type FidePluginsSetToolOverrideInput,
@@ -30,6 +31,7 @@ import {
   type InputSpec,
   type PluginDefinition,
 } from "./PluginManifest.ts";
+import { summarizeHook } from "./PluginHookEvents.ts";
 
 const recordVersion = 1;
 
@@ -64,6 +66,8 @@ const StoredPlugin = Schema.Struct({
   /** Canonical `sha256:<hex>` digest of the plugin folder recorded at install time. */
   digest: Schema.optionalKey(Schema.String),
   version: Schema.optionalKey(Schema.String),
+  /** The hooks fingerprint the user approved; hooks run only while the manifest still matches it. */
+  approvedHooksFingerprint: Schema.optionalKey(Schema.String),
   inputs: Schema.Record(Schema.String, InputValue),
   enabledProjectIds: Schema.Array(ProjectId),
   installedAt: Schema.String,
@@ -85,11 +89,42 @@ const secretKey = (pluginName: string) => `fide-plugin-inputs-${pluginName}`;
 /** Secret store key holding a plugin's per-server OAuth grants (`PluginOAuth.ts`). */
 export const pluginOAuthSecretKey = (pluginName: string) => `fide-plugin-oauth-${pluginName}`;
 
+/**
+ * Identifies a plugin's hooks as the user reviews them: each hook's event, server, tool, event
+ * fields it sends, and for `turn.completed` its statuses and subagent setting, in any order.
+ * Undefined when the manifest declares none. Literal values in a hook's `input` are not part of
+ * it; the destination and the data leaving Fide are.
+ */
+export const hooksFingerprint = (hooks: ReadonlyArray<FidePluginHook>): string | undefined =>
+  hooks.length === 0
+    ? undefined
+    : `sha256:${createHash("sha256")
+        .update(
+          hooks
+            .map((hook) => JSON.stringify(summarizeHook(hook)))
+            .toSorted()
+            .join("\n"),
+        )
+        .digest("hex")}`;
+
 export interface InstalledPlugin extends StoredPlugin {
+  /** Fingerprint of the hooks the manifest declares now; undefined when it declares none. */
+  readonly hooksFingerprint: string | undefined;
+  /** The manifest declares hooks that differ from what the user approved, so none run. */
+  readonly hooksPendingReview: boolean;
   /** Keys of sensitive inputs with a saved value; the values never leave the server. */
   readonly redactedInputs: ReadonlyArray<string>;
   /** Re-read from the folder; fails when the folder is missing, moved, or no longer valid. */
   readonly definition: Result.Result<PluginDefinition, PluginManifestError>;
+}
+
+/** A plugin's hooks for one project, as the dispatcher needs them. */
+export interface ProjectPluginHooks {
+  readonly plugin: string;
+  readonly hooks: ReadonlyArray<FidePluginHook>;
+  readonly fingerprint: string;
+  /** The manifest's hooks differ from what the user approved, so none of them run. */
+  readonly pendingReview: boolean;
 }
 
 export interface EnabledPlugin {
@@ -244,7 +279,11 @@ export const hashPluginFolder = Effect.fn("PluginRecord.hashPluginFolder")(funct
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const entries: Array<{ readonly rel: string; readonly full: string; readonly kind: "file" | "link" }> = [];
+  const entries: Array<{
+    readonly rel: string;
+    readonly full: string;
+    readonly kind: "file" | "link";
+  }> = [];
   const walk = Effect.fn("PluginRecord.hashPluginFolder.walk")(function* (
     dir: string,
     prefix: string,
@@ -317,12 +356,16 @@ export class PluginRecord extends Context.Service<
       readonly root: string;
       /** Passed only for a checkout under `pluginSourcesDir`; uninstalling deletes it. */
       readonly source?: FidePluginSource;
+      /** True when `PluginSource` staged `root` inside `pluginSourcesDir` (e.g. a cloned bundle). */
+      readonly managed?: boolean;
       /** Precomputed folder digest from `PluginSource.prepare`; computed when omitted. */
       readonly digest?: string;
       /** Expected `sha256:<hex>` digest from preview; fails if the folder changed since. */
       readonly expectedDigest?: string;
       readonly inputs?: InputValues;
       readonly enabledProjectIds?: ReadonlyArray<ProjectId>;
+      /** The user reviewed the plugin's hooks as part of installing; agents leave them for review. */
+      readonly approveHooks?: boolean;
       /** For agents: refuse secret values and install without required secrets. */
       readonly withoutSecrets?: boolean;
     }) => Effect.Effect<InstalledPlugin, PluginError>;
@@ -345,6 +388,15 @@ export class PluginRecord extends Context.Service<
       readonly inputs: InputValues;
       readonly clearInputs?: ReadonlyArray<string>;
     }) => Effect.Effect<InstalledPlugin, PluginError>;
+    /** Approves the hooks `fingerprint` names; fails when the manifest's hooks changed since. */
+    readonly approveHooks: (input: {
+      readonly name: string;
+      readonly fingerprint: string;
+    }) => Effect.Effect<InstalledPlugin, PluginError>;
+    /** Hooks of the plugins on in a project; a plugin whose folder cannot be read has none. */
+    readonly hooksForProject: (
+      projectId: ProjectId,
+    ) => Effect.Effect<ReadonlyArray<ProjectPluginHooks>, PluginError>;
     /** Resolves plain and secret inputs for server-side MCP launch only; never return to clients. */
     readonly resolveInputs: (name: string) => Effect.Effect<InputValues, PluginError>;
     /** Fails if an enabled plugin's folder is missing or invalid, so a project never silently loses one. */
@@ -468,8 +520,13 @@ export class PluginRecord extends Context.Service<
         for (const key of Object.keys(stored.inputs)) {
           if (specs[key]?.sensitive === true) redacted.add(key);
         }
+        const current = Result.isSuccess(definition)
+          ? hooksFingerprint(definition.success.hooks)
+          : undefined;
         return {
           ...stored,
+          hooksFingerprint: current,
+          hooksPendingReview: current !== undefined && current !== stored.approvedHooksFingerprint,
           inputs: Object.fromEntries(
             Object.entries(stored.inputs).filter(([key]) => !redacted.has(key)),
           ),
@@ -520,13 +577,12 @@ export class PluginRecord extends Context.Service<
             });
           }
           const root = path.resolve(input.root);
-          if (input.source === undefined) {
+          if (input.source === undefined && input.managed !== true) {
             const problem = managedFolderProblem(sourcesDir, root, path);
             if (problem !== undefined) return yield* new PluginRecordError({ problem });
           }
           const definition = yield* readPluginFolder(root).pipe(Effect.provide(io));
-          const digest =
-            input.digest ?? (yield* hashPluginFolder(root).pipe(Effect.provide(io)));
+          const digest = input.digest ?? (yield* hashPluginFolder(root).pipe(Effect.provide(io)));
           if (input.expectedDigest !== undefined && input.expectedDigest !== digest) {
             return yield* new PluginRecordError({
               problem: `Plugin "${definition.name}" changed since it was previewed. Run preview again before installing.`,
@@ -553,6 +609,9 @@ export class PluginRecord extends Context.Service<
                 ...(input.source === undefined ? {} : { source: input.source }),
                 digest,
                 ...(definition.version === undefined ? {} : { version: definition.version }),
+                ...(input.approveHooks === true && hooksFingerprint(definition.hooks) !== undefined
+                  ? { approvedHooksFingerprint: hooksFingerprint(definition.hooks)! }
+                  : {}),
                 inputs: plain,
                 enabledProjectIds: [...new Set(input.enabledProjectIds ?? [])],
                 installedAt: DateTime.formatIso(yield* DateTime.now),
@@ -594,6 +653,56 @@ export class PluginRecord extends Context.Service<
               return toInstalled(next, Result.succeed(definition), secret);
             }),
           );
+        }),
+
+        approveHooks: Effect.fn("PluginRecord.approveHooks")(function* (input) {
+          return yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const plugins = yield* load;
+              const stored = yield* find(plugins, input.name);
+              const definition = yield* readPluginFolder(stored.root).pipe(Effect.provide(io));
+              const current = hooksFingerprint(definition.hooks);
+              if (current === undefined) {
+                return yield* new PluginRecordError({
+                  problem: `Plugin "${input.name}" declares no hooks to approve.`,
+                });
+              }
+              if (current !== input.fingerprint) {
+                return yield* new PluginRecordError({
+                  problem: `The hooks of plugin "${input.name}" changed since you reviewed them. Review them again, then approve.`,
+                });
+              }
+              const next: StoredPlugin = { ...stored, approvedHooksFingerprint: current };
+              const storedSecrets = yield* readSecrets(stored.name);
+              yield* save(replace(plugins, next));
+              return toInstalled(next, Result.succeed(definition), storedSecrets);
+            }),
+          );
+        }),
+
+        hooksForProject: Effect.fn("PluginRecord.hooksForProject")(function* (projectId) {
+          const plugins = yield* lock.withPermits(1)(load);
+          const found = yield* Effect.forEach(
+            plugins.filter((plugin) => plugin.enabledProjectIds.includes(projectId)),
+            (stored) =>
+              read(stored.root).pipe(
+                Effect.map((definition): ReadonlyArray<ProjectPluginHooks> => {
+                  if (Result.isFailure(definition)) return [];
+                  const fingerprint = hooksFingerprint(definition.success.hooks);
+                  return fingerprint === undefined
+                    ? []
+                    : [
+                        {
+                          plugin: stored.name,
+                          hooks: definition.success.hooks,
+                          fingerprint,
+                          pendingReview: fingerprint !== stored.approvedHooksFingerprint,
+                        },
+                      ];
+                }),
+              ),
+          );
+          return found.flat();
         }),
 
         uninstall: Effect.fn("PluginRecord.uninstall")(function* (name) {

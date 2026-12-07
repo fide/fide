@@ -53,6 +53,21 @@ describe("pluginInputs", () => {
     });
   });
 
+  it("pre-fills non-sensitive template inputs while keeping sensitive fields blank", () => {
+    expect(
+      initialInstallDraft(specs, {
+        sides: 20,
+        verbose: false,
+        api_key: "should-not-copy",
+      }),
+    ).toEqual({
+      sides: "20",
+      verbose: false,
+      api_key: "",
+      webhook_secret: "",
+    });
+  });
+
   it("blocks install when required or out-of-range inputs are invalid", () => {
     const missing = buildInstallInputs(specs, initialInstallDraft(specs));
     expect(missing).toEqual({ ok: false, errors: { api_key: "API Key is required." } });

@@ -78,6 +78,7 @@ import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
+import { PluginPromptGate } from "../fide/plugins/PluginPromptGate.ts";
 import { FideTurnGate } from "../fide/turnGate.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -859,7 +860,30 @@ const make = Effect.gen(function* () {
           ),
         ),
       ),
-      Effect.andThen(orchestrator.dispatch(command)),
+      // Before `message.dispatch` takes the thread's intake lock: a plugin's `prompt.submit` hook
+      // may take seconds, and the lock would hold up interrupts and later messages meanwhile.
+      Effect.andThen(
+        command.type !== "message.dispatch"
+          ? Effect.succeed(command)
+          : hasReceipt(command.commandId).pipe(
+              // A retry of a send already accepted must not be refused or checked again.
+              Effect.flatMap((replay) =>
+                replay
+                  ? Effect.succeed(command)
+                  : PluginPromptGate.use((gate) => gate.check(command)).pipe(
+                      Effect.mapError(
+                        (cause) =>
+                          new Orchestrator.OrchestratorDispatchError({
+                            commandId: command.commandId,
+                            commandType: command.type,
+                            cause,
+                          }),
+                      ),
+                    ),
+              ),
+            ),
+      ),
+      Effect.flatMap((gated) => orchestrator.dispatch(gated)),
     );
 
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (

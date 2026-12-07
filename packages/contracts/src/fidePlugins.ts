@@ -123,29 +123,6 @@ export const FidePluginSkippedItem = Schema.Struct({
 });
 export type FidePluginSkippedItem = typeof FidePluginSkippedItem.Type;
 
-export const FidePluginSummary = Schema.Struct({
-  status: Schema.Literal("ok"),
-  version: Schema.optionalKey(Schema.String),
-  description: Schema.optionalKey(Schema.String),
-  format: Schema.Literals(["agent-plugins", "claude"]),
-  executionTier: Schema.optionalKey(FidePluginExecutionTier),
-  skills: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
-  mcpServers: Schema.Array(
-    Schema.Struct({
-      name: Schema.String,
-      transport: Schema.Literals(["stdio", "streamable-http", "sse"]),
-      /**
-       * What it runs: the command line of a stdio server, the URL of a remote one. Optional so a
-       * newer client can still list plugins on an environment that predates it.
-       */
-      runs: Schema.optionalKey(Schema.String),
-    }),
-  ),
-  inputs: Schema.Record(Schema.String, FidePluginInputSpec),
-  skipped: Schema.optionalKey(Schema.Array(FidePluginSkippedItem)),
-  warnings: Schema.Array(Schema.String),
-});
-
 /** The plugin's folder could not be read; `problem` says what to fix. */
 export const FidePluginUnavailable = Schema.Struct({
   status: Schema.Literal("unavailable"),
@@ -214,6 +191,214 @@ export const FidePluginToolOverride = Schema.Struct({
 export type FidePluginToolOverride = typeof FidePluginToolOverride.Type;
 export const FidePluginToolOverrides = Schema.Record(Schema.String, FidePluginToolOverride);
 
+/** Fide events a plugin hook can subscribe to; each has a payload schema below. */
+export const FIDE_PLUGIN_HOOK_EVENTS = [
+  "turn.completed",
+  "thread.created",
+  "thread.settled",
+  "pull-request.changed",
+  "prompt.submit",
+] as const;
+export const FidePluginHookEvent = Schema.Literals(FIDE_PLUGIN_HOOK_EVENTS);
+export type FidePluginHookEvent = typeof FidePluginHookEvent.Type;
+
+/** Terminal run statuses a `turn.completed` hook can list; an unlisted hook gets `completed` only. */
+export const FIDE_PLUGIN_HOOK_TURN_STATUSES = [
+  "completed",
+  "failed",
+  "interrupted",
+  "cancelled",
+] as const;
+export const FidePluginHookTurnStatus = Schema.Literals(FIDE_PLUGIN_HOOK_TURN_STATUSES);
+export type FidePluginHookTurnStatus = typeof FidePluginHookTurnStatus.Type;
+
+/**
+ * What Fide does with a `prompt.submit` hook that cannot answer (the call failed, timed out, or
+ * returned malformed output, or its server is not connected): `continue` sends the prompt anyway,
+ * `block` refuses it.
+ */
+export const FIDE_PLUGIN_HOOK_ON_FAILURE = ["continue", "block"] as const;
+export const FidePluginHookOnFailure = Schema.Literals(FIDE_PLUGIN_HOOK_ON_FAILURE);
+export type FidePluginHookOnFailure = typeof FidePluginHookOnFailure.Type;
+
+/**
+ * One `extensions["work.fide"].hooks` entry: when `event` happens, Fide calls `tool` on the
+ * plugin's MCP `server` with `input`, whose strings may hold `${path}` placeholders resolved
+ * against the event's payload. `tool` need not be among the server's picked `tools`.
+ */
+export const FidePluginHook = Schema.Struct({
+  event: FidePluginHookEvent,
+  server: Schema.String.check(Schema.isMinLength(1)),
+  tool: Schema.String.check(Schema.isMinLength(1)),
+  input: Schema.Record(Schema.String, Schema.Json),
+  /** `turn.completed` only; default `["completed"]`. */
+  statuses: Schema.optionalKey(Schema.Array(FidePluginHookTurnStatus)),
+  /** `turn.completed` only; default false. */
+  includeSubagents: Schema.optionalKey(Schema.Boolean),
+  /** `prompt.submit` only; default `"continue"`. */
+  onFailure: Schema.optionalKey(FidePluginHookOnFailure),
+});
+export type FidePluginHook = typeof FidePluginHook.Type;
+
+// Hook payloads change only by adding fields; a breaking change ships as a new event name.
+// Only `prompt.submit` carries message text from a user or guest, because gating needs it; the
+// other events carry what the agent replied.
+
+const HookIssue = Schema.Struct({
+  tracker: Schema.String,
+  host: Schema.String,
+  scope: Schema.String,
+  key: Schema.String,
+  displayKey: Schema.String,
+  title: Schema.String,
+  url: Schema.String,
+});
+
+const HookPullRequest = Schema.Struct({
+  url: Schema.String,
+  repository: Schema.String,
+  number: Schema.Int,
+  /** Null until the first sync reads the pull request. */
+  state: Schema.NullOr(Schema.Literals(["open", "closed", "merged"])),
+});
+
+const HookReply = Schema.Struct({
+  /** The agent's last message of the turn; null when it sent none. */
+  text: Schema.NullOr(Schema.String),
+  /** The text was cut to the hook reply limit. */
+  truncated: Schema.Boolean,
+});
+
+const hookPayloadFields = {
+  /** The orchestration event this payload came from; a receiver can dedupe on it. */
+  eventId: Schema.String,
+  occurredAt: Schema.String,
+  thread: Schema.Struct({
+    id: Schema.String,
+    title: Schema.String,
+    parentThreadId: Schema.NullOr(Schema.String),
+    isSubagent: Schema.Boolean,
+    branch: Schema.NullOr(Schema.String),
+  }),
+  project: Schema.Struct({ id: Schema.String, title: Schema.String }),
+  provider: Schema.Struct({
+    /** The provider driver (such as `claude` or `codex`); null where Fide could not resolve it. */
+    driver: Schema.NullOr(Schema.String),
+    instanceId: Schema.String,
+    model: Schema.String,
+  }),
+  /** Linked issues, in link order, keyed by tracker (`github`, `jira`, `linear`). */
+  issues: Schema.Record(Schema.String, Schema.Array(HookIssue)),
+  pullRequests: Schema.Array(HookPullRequest),
+};
+
+export const FidePluginHookTurnCompletedPayload = Schema.Struct({
+  type: Schema.Literal("turn.completed"),
+  ...hookPayloadFields,
+  turn: Schema.Struct({
+    id: Schema.String,
+    status: FidePluginHookTurnStatus,
+    completedAt: Schema.NullOr(Schema.String),
+  }),
+  reply: HookReply,
+});
+
+export const FidePluginHookThreadCreatedPayload = Schema.Struct({
+  type: Schema.Literal("thread.created"),
+  ...hookPayloadFields,
+});
+
+export const FidePluginHookThreadSettledPayload = Schema.Struct({
+  type: Schema.Literal("thread.settled"),
+  ...hookPayloadFields,
+  settledAt: Schema.NullOr(Schema.String),
+  /** The reply of the thread's latest completed turn. */
+  reply: HookReply,
+});
+
+export const FidePluginHookPullRequestChangedPayload = Schema.Struct({
+  type: Schema.Literal("pull-request.changed"),
+  ...hookPayloadFields,
+  pullRequest: Schema.Struct({
+    url: Schema.String,
+    repository: Schema.String,
+    number: Schema.Int,
+    title: Schema.String,
+    state: Schema.Literals(["open", "closed", "merged"]),
+    /** Null when this is the first state Fide read for the pull request. */
+    previousState: Schema.NullOr(Schema.Literals(["open", "closed", "merged"])),
+    isDraft: Schema.Boolean,
+  }),
+});
+
+export const FidePluginHookPromptSubmitPayload = Schema.Struct({
+  type: Schema.Literal("prompt.submit"),
+  ...hookPayloadFields,
+  prompt: Schema.Struct({
+    /** What the person sent; a guest's own words for a guest's message. */
+    text: Schema.String,
+    /** The text was cut to the hook prompt limit. */
+    truncated: Schema.Boolean,
+  }),
+  /** The message came from a guest of a shared thread, not from the owner. */
+  guest: Schema.Boolean,
+});
+
+export const FidePluginHookPayloadSchemas = {
+  "turn.completed": FidePluginHookTurnCompletedPayload,
+  "thread.created": FidePluginHookThreadCreatedPayload,
+  "thread.settled": FidePluginHookThreadSettledPayload,
+  "pull-request.changed": FidePluginHookPullRequestChangedPayload,
+  "prompt.submit": FidePluginHookPromptSubmitPayload,
+} as const satisfies Record<FidePluginHookEvent, Schema.Top>;
+
+export type FidePluginHookPayloads = {
+  readonly [E in FidePluginHookEvent]: (typeof FidePluginHookPayloadSchemas)[E]["Type"];
+};
+export type FidePluginHookPayload<E extends FidePluginHookEvent = FidePluginHookEvent> =
+  FidePluginHookPayloads[E];
+
+/** A hook as shown for review: when it fires, what it calls, and which event fields it sends. */
+export const FidePluginHookSummary = Schema.Struct({
+  event: FidePluginHookEvent,
+  server: Schema.String,
+  tool: Schema.String,
+  /** Event payload fields the hook's `input` reads; `event` stands for the whole payload. */
+  payloadFields: Schema.Array(Schema.String),
+  /** `turn.completed` only; `["completed"]` when the manifest lists none. */
+  statuses: Schema.optionalKey(Schema.Array(FidePluginHookTurnStatus)),
+  /** `turn.completed` only. */
+  includeSubagents: Schema.optionalKey(Schema.Boolean),
+  /** `prompt.submit` only; `"continue"` when the manifest says nothing. */
+  onFailure: Schema.optionalKey(FidePluginHookOnFailure),
+});
+export type FidePluginHookSummary = typeof FidePluginHookSummary.Type;
+
+export const FidePluginSummary = Schema.Struct({
+  status: Schema.Literal("ok"),
+  version: Schema.optionalKey(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+  format: Schema.Literals(["agent-plugins", "claude"]),
+  executionTier: Schema.optionalKey(FidePluginExecutionTier),
+  skills: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
+  mcpServers: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      transport: Schema.Literals(["stdio", "streamable-http", "sse"]),
+      /**
+       * What it runs: the command line of a stdio server, the URL of a remote one. Optional so a
+       * newer client can still list plugins on an environment that predates it.
+       */
+      runs: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  inputs: Schema.Record(Schema.String, FidePluginInputSpec),
+  skipped: Schema.optionalKey(Schema.Array(FidePluginSkippedItem)),
+  /** What each hook sends and where; absent from servers that predate hooks. */
+  hooks: Schema.optionalKey(Schema.Array(FidePluginHookSummary)),
+  warnings: Schema.Array(Schema.String),
+});
+
 export const FidePluginEntry = Schema.Struct({
   name: Schema.String,
   root: Schema.String,
@@ -223,6 +408,12 @@ export const FidePluginEntry = Schema.Struct({
   source: Schema.optionalKey(FidePluginSource),
   /** Canonical `sha256:<hex>` digest of the plugin folder recorded at install time. */
   digest: Schema.optionalKey(Schema.String),
+  /** Fingerprint of the hooks the manifest declares now; absent when it declares none. */
+  hooksFingerprint: Schema.optionalKey(Schema.String),
+  /** The hooks fingerprint the user approved; absent until they approve. */
+  approvedHooksFingerprint: Schema.optionalKey(Schema.String),
+  /** The manifest declares hooks the user has not approved, so none of its hooks run. */
+  hooksPendingReview: Schema.optionalKey(Schema.Boolean),
   inputs: FidePluginInputValues,
   /** Keys of sensitive inputs stored on this environment; values are never sent to clients. */
   redactedInputs: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -303,6 +494,13 @@ export const FidePluginsSetProjectEnabledInput = Schema.Struct({
   enabled: Schema.Boolean,
 });
 export type FidePluginsSetProjectEnabledInput = typeof FidePluginsSetProjectEnabledInput.Type;
+
+/** Approves the hooks as `fingerprint` names them; fails when the manifest's hooks changed since. */
+export const FidePluginsApproveHooksInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  fingerprint: TrimmedNonEmptyString,
+});
+export type FidePluginsApproveHooksInput = typeof FidePluginsApproveHooksInput.Type;
 
 export const FidePluginsRetryInput = Schema.Struct({ name: TrimmedNonEmptyString });
 export type FidePluginsRetryInput = typeof FidePluginsRetryInput.Type;
@@ -532,6 +730,17 @@ export const FidePluginsRemoveNativeMcpResult = Schema.Struct({
 });
 export type FidePluginsRemoveNativeMcpResult = typeof FidePluginsRemoveNativeMcpResult.Type;
 
+export const FidePluginsSetNativeMcpEnabledInput = Schema.Struct({
+  ...nativeMcpMutation,
+  enabled: Schema.Boolean,
+});
+export type FidePluginsSetNativeMcpEnabledInput = typeof FidePluginsSetNativeMcpEnabledInput.Type;
+export const FidePluginsSetNativeMcpEnabledResult = Schema.Struct({
+  updatedIn: Schema.String,
+  enabled: Schema.Boolean,
+});
+export type FidePluginsSetNativeMcpEnabledResult = typeof FidePluginsSetNativeMcpEnabledResult.Type;
+
 export const FidePluginsMoveNativeMcpToFideInput = Schema.Struct({
   ...nativeMcpMutation,
   targetScope: Schema.Literals(["environment", "project"]),
@@ -583,6 +792,38 @@ export type FidePluginsCreateSkillResult = typeof FidePluginsCreateSkillResult.T
 export const FidePluginsDeleteSkillInput = Schema.Struct({ skillPath: TrimmedNonEmptyString });
 export type FidePluginsDeleteSkillInput = typeof FidePluginsDeleteSkillInput.Type;
 
+export const FidePluginBundleFile = Schema.Struct({
+  /** Normalized POSIX relative path inside the plugin folder. */
+  path: TrimmedNonEmptyString,
+  /** Base64-encoded file bytes. */
+  contentBase64: Schema.String,
+  /** Preserves executable permission bit for scripts on POSIX hosts. */
+  executable: Schema.optionalKey(Schema.Boolean),
+});
+export type FidePluginBundleFile = typeof FidePluginBundleFile.Type;
+
+export const FidePluginsExportBundleInput = Schema.Union([
+  Schema.Struct({ name: TrimmedNonEmptyString }),
+  Schema.Struct({ root: TrimmedNonEmptyString }),
+]);
+export type FidePluginsExportBundleInput = typeof FidePluginsExportBundleInput.Type;
+
+export const FidePluginsExportBundleResult = Schema.Struct({
+  name: Schema.String,
+  files: Schema.Array(FidePluginBundleFile),
+  source: Schema.optionalKey(FidePluginSource),
+  inputs: FidePluginInputValues,
+  disabledTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  toolOverrides: Schema.optionalKey(FidePluginToolOverrides),
+});
+export type FidePluginsExportBundleResult = typeof FidePluginsExportBundleResult.Type;
+
+export const FidePluginsPrepareBundleInput = Schema.Struct({
+  files: Schema.Array(FidePluginBundleFile),
+  source: Schema.optionalKey(FidePluginSource),
+});
+export type FidePluginsPrepareBundleInput = typeof FidePluginsPrepareBundleInput.Type;
+
 export class FidePluginError extends Schema.TaggedError<FidePluginError>()("FidePluginError", {
   message: Schema.String,
 }) {}
@@ -592,16 +833,20 @@ export const FIDE_PLUGINS_WS_METHODS = {
   fidePluginsInspectNativeMcp: "fide.plugins.inspectNativeMcp",
   fidePluginsCallNativeMcpTool: "fide.plugins.callNativeMcpTool",
   fidePluginsRemoveNativeMcp: "fide.plugins.removeNativeMcp",
+  fidePluginsSetNativeMcpEnabled: "fide.plugins.setNativeMcpEnabled",
   fidePluginsMoveNativeMcpToFide: "fide.plugins.moveNativeMcpToFide",
   fidePluginsSetToolOverride: "fide.plugins.setToolOverride",
   fidePluginsList: "fide.plugins.list",
   fidePluginsOverlaps: "fide.plugins.overlaps",
   fidePluginsPrepare: "fide.plugins.prepare",
+  fidePluginsExportBundle: "fide.plugins.exportBundle",
+  fidePluginsPrepareBundle: "fide.plugins.prepareBundle",
   fidePluginsDiscard: "fide.plugins.discard",
   fidePluginsInstall: "fide.plugins.install",
   fidePluginsUninstall: "fide.plugins.uninstall",
   fidePluginsSetProjectEnabled: "fide.plugins.setProjectEnabled",
   fidePluginsUpdateInputs: "fide.plugins.updateInputs",
+  fidePluginsApproveHooks: "fide.plugins.approveHooks",
   fidePluginsRetry: "fide.plugins.retry",
   fidePluginsOAuthStart: "fide.plugins.oauth.start",
   fidePluginsOAuthComplete: "fide.plugins.oauth.complete",
@@ -640,6 +885,11 @@ export const FidePluginsRpcs = [
     success: FidePluginsRemoveNativeMcpResult,
     error: rpcError,
   }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsSetNativeMcpEnabled, {
+    payload: FidePluginsSetNativeMcpEnabledInput,
+    success: FidePluginsSetNativeMcpEnabledResult,
+    error: rpcError,
+  }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsMoveNativeMcpToFide, {
     payload: FidePluginsMoveNativeMcpToFideInput,
     success: FidePluginsMoveNativeMcpToFideResult,
@@ -665,6 +915,16 @@ export const FidePluginsRpcs = [
     success: FidePluginsPrepareResult,
     error: rpcError,
   }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsExportBundle, {
+    payload: FidePluginsExportBundleInput,
+    success: FidePluginsExportBundleResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsPrepareBundle, {
+    payload: FidePluginsPrepareBundleInput,
+    success: FidePluginsPrepareResult,
+    error: rpcError,
+  }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsDiscard, {
     payload: FidePluginsDiscardInput,
     error: rpcError,
@@ -685,6 +945,11 @@ export const FidePluginsRpcs = [
   }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsUpdateInputs, {
     payload: FidePluginsUpdateInputsInput,
+    success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsApproveHooks, {
+    payload: FidePluginsApproveHooksInput,
     success: FidePluginEntry,
     error: rpcError,
   }),

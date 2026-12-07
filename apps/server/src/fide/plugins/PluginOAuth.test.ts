@@ -562,6 +562,14 @@ it.effect(
           name: "api",
           status: "connected",
           toolCount: 1,
+          tools: [
+            {
+              name: "whoami",
+              modelName: "hosted__whoami",
+              description: "Returns the authenticated principal.",
+              inputSchema: { type: "object", properties: {} },
+            },
+          ],
           oauth: "connected",
         });
         // Tokens are stored in ServerSecretStore and never exposed in RPC status.

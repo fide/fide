@@ -38,6 +38,14 @@ export const prepareCommand = createEnvironmentRpcCommand(connectionAtomRuntime,
   label: "environment-command:fide-plugins:prepare",
   tag: WS_METHODS.fidePluginsPrepare,
 });
+export const exportBundleCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:export-bundle",
+  tag: WS_METHODS.fidePluginsExportBundle,
+});
+export const prepareBundleCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:prepare-bundle",
+  tag: WS_METHODS.fidePluginsPrepareBundle,
+});
 export const discardCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-plugins:discard",
   tag: WS_METHODS.fidePluginsDiscard,
@@ -88,9 +96,17 @@ export const readPluginFileCommand = createEnvironmentRpcCommand(connectionAtomR
   label: "environment-command:fide-plugins:read-file",
   tag: WS_METHODS.fidePluginsReadFile,
 });
-export const inspectMcpServerCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-command:fide-plugins:inspect-mcp-server",
+/** Connects to one standalone MCP server to list its tools and the local scripts it runs. */
+export const mcpServerInspection = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fide-plugins:inspect-mcp-server",
   tag: WS_METHODS.fidePluginsInspectMcpServer,
+  idleTtlMs: 30_000,
+});
+/** One plugin, skill or MCP script file, for views that show it as soon as they open. */
+export const pluginFile = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fide-plugins:read-file",
+  tag: WS_METHODS.fidePluginsReadFile,
+  idleTtlMs: 30_000,
 });
 export const setToolEnabledCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-plugins:set-tool-enabled",
@@ -118,9 +134,10 @@ export const nativeMcpList = createEnvironmentRpcQueryAtomFamily(connectionAtomR
   tag: WS_METHODS.fidePluginsListNativeMcp,
   idleTtlMs: 30_000,
 });
-export const inspectNativeMcpCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-command:fide-plugins:inspect-native-mcp",
+export const nativeMcpInspection = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fide-plugins:inspect-native-mcp",
   tag: WS_METHODS.fidePluginsInspectNativeMcp,
+  idleTtlMs: 30_000,
 });
 export const callNativeMcpToolCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-plugins:call-native-mcp-tool",
@@ -129,6 +146,10 @@ export const callNativeMcpToolCommand = createEnvironmentRpcCommand(connectionAt
 export const removeNativeMcpCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-plugins:remove-native-mcp",
   tag: WS_METHODS.fidePluginsRemoveNativeMcp,
+});
+export const setNativeMcpEnabledCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:set-native-mcp-enabled",
+  tag: WS_METHODS.fidePluginsSetNativeMcpEnabled,
 });
 export const moveNativeMcpToFideCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-plugins:move-native-mcp-to-fide",
@@ -148,3 +169,7 @@ export const failureMessage = (outcome: {
  * with a defect the caller recognizes (`isUnsupportedPluginRpc`), which is not worth a log line.
  */
 export const pluginCommandOptions = { reportFailure: false, reportDefect: false } as const;
+export const approveHooksCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:approve-hooks",
+  tag: WS_METHODS.fidePluginsApproveHooks,
+});
