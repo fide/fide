@@ -448,7 +448,10 @@ function SkillsPanel({
   const [query, setQuery] = useState("");
   const [providerFilter, setProviderFilter] = useState<ProviderInstanceId | null>(null);
   const [rescanning, setRescanning] = useState(false);
-  const refreshing = useCheckoutScans(environments, environmentProviders) || rescanning;
+  // Warm missing project skill snapshots from the server's 5-minute cache without spinning the
+  // manual Refresh button on tab switches.
+  useCheckoutScans(environments, environmentProviders);
+  const refreshing = rescanning;
 
   const targetSkills = targets.map((target) => {
     const providers =

@@ -18,6 +18,17 @@ export interface SkillEnvironment {
 
 const EMPTY: ReadonlyArray<never> = [];
 
+/** Drivers that implement `snapshotForCwd` on the server; others never populate workspace snapshots. */
+const WORKSPACE_SNAPSHOT_DRIVERS = new Set<string>([
+  "antigravity",
+  "claudeAgent",
+  "codex",
+  "cursor",
+  "fx",
+  "opencode",
+  "pi",
+]);
+
 /**
  * Each environment's provider list, read together. The lists already stream
  * to the client with each environment's config, so this adds no requests.
@@ -68,7 +79,12 @@ export function useCheckoutScans(
             environmentProviders.find((entry) => entry.environmentId === environmentId)
               ?.providers ?? EMPTY
           )
-            .filter((provider) => provider.enabled)
+            .filter(
+              (provider) =>
+                provider.enabled &&
+                provider.status === "ready" &&
+                WORKSPACE_SNAPSHOT_DRIVERS.has(provider.driver),
+            )
             .map((provider) => ({ environmentId, instanceId: provider.instanceId, cwd })),
   );
   return useAtomValue(checkoutScans(JSON.stringify(scans)));

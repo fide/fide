@@ -297,7 +297,18 @@ export interface SkillRow {
   readonly disabledByProvider: boolean;
 }
 
-export function skillGroup(skill: Pick<ServerProviderSkill, "path" | "scope">): SkillGroupKind {
+export function skillGroup(
+  skill: Pick<ServerProviderSkill, "path" | "scope"> & { readonly name?: string | undefined },
+): SkillGroupKind {
+  const normalizedPath = skill.path.replaceAll("\\", "/");
+  // Claude Code tags its account-synced Anthropic skills (`~/.claude/skills/synced/...`,
+  // prefixed `anthropic-skills:`) with `scope: "user"`, even though Claude manages them.
+  if (
+    normalizedPath.includes("/skills/synced/") ||
+    skill.name?.trim().toLowerCase().startsWith("anthropic-skills:") === true
+  ) {
+    return "system";
+  }
   switch (resolveProviderSkillSourceKind(skill)) {
     case "project":
     case "repo":
@@ -310,8 +321,7 @@ export function skillGroup(skill: Pick<ServerProviderSkill, "path" | "scope">): 
     case "other":
       // Some providers report plugin skills with no scope; their folder is the
       // only sign. A repository folder named `plugins` already has a scope.
-      return skill.scope?.trim().toLowerCase() === "plugin" ||
-        skill.path.replaceAll("\\", "/").includes("/plugins/")
+      return skill.scope?.trim().toLowerCase() === "plugin" || normalizedPath.includes("/plugins/")
         ? "plugin"
         : "system";
   }

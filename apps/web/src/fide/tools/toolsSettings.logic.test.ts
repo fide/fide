@@ -273,6 +273,48 @@ describe("collectSkillRows", () => {
     ).toEqual(["Codex"]);
   });
 
+  it("classifies Claude's account-synced anthropic-skills under Claude skills, not Personal skills", () => {
+    const claude = {
+      ...provider("claude", [
+        {
+          name: "anthropic-skills:pdf",
+          path: "/home/me/.claude/skills/synced/bucket-1/pdf/SKILL.md",
+          scope: "user",
+          enabled: true,
+        },
+        {
+          name: "council",
+          path: "/home/me/.agents/skills/council/SKILL.md",
+          scope: "user",
+          enabled: true,
+        },
+      ]),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      displayName: "Claude",
+    };
+    const rows = collectSkillRows([claude], null);
+
+    expect(
+      groupUserSkillRows(rows).map(({ group, rows: groupRows }) => [
+        group,
+        groupRows.map((row) => row.name),
+      ]),
+    ).toEqual([["personal", ["council"]]]);
+    expect(
+      groupAgentSkillRows(rows).map((section) => ({
+        agent: section.provider.displayName,
+        names: section.rows.map((row) => row.name),
+        hint: agentSkillSectionHint(section),
+      })),
+    ).toEqual([
+      {
+        agent: "Claude",
+        names: ["anthropic-skills:pdf"],
+        hint: "Built in",
+      },
+    ]);
+  });
+
   it("filters skills by provider and checks which rows support disabling", () => {
     const codexOnly = provider("codex", [
       {
