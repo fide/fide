@@ -55,13 +55,17 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { CommandBlock } from "../CommandBlock";
 import { AccessOption, accessConfig } from "../auth/ConnectAgentSurface";
+import {
+  FideMcpCheckingSkeleton,
+  FideModeSwitch,
+  FideUseInAnotherApp,
+} from "~/fide/client/FideUseInAnotherApp";
 import { useAccessEnvironment } from "../settings/useAccessEnvironment";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { RadioGroup } from "../ui/radio-group";
-import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
+import { WizardFooter, WizardHeader, WizardPanel, WizardSteps } from "../ui/wizard";
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 
@@ -86,15 +90,17 @@ export function UseInAnotherAppDialogHost() {
 function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
-  const title = `${gt`Use T3 Code in another app (MCP)`} · ${label ?? "T3 Code"}`;
+  const title = `${gt`Use T3 Code in another app`} · ${label ?? "T3 Code"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
-      <WizardPopup>
+      <FideUseInAnotherApp environment={environment} title={title} onClose={close}>
         {environment !== null && hasCloudPublicConfig() ? (
           <Wizard key={environment.environmentId} environment={environment} title={title} />
         ) : (
           <>
-            <WizardHeader title={title} />
+            <WizardHeader title={title}>
+              <FideModeSwitch />
+            </WizardHeader>
             <WizardPanel>
               <GateMessage
                 title={
@@ -106,7 +112,7 @@ function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentI
             </WizardPanel>
           </>
         )}
-      </WizardPopup>
+      </FideUseInAnotherApp>
     </Dialog>
   );
 }
@@ -149,6 +155,7 @@ function Wizard({
   return (
     <>
       <WizardHeader title={title}>
+        <FideModeSwitch />
         {open ? (
           <WizardSteps
             steps={steps.map((label) => m(label))}
@@ -277,7 +284,7 @@ function useGate(environment: EnvironmentPresentation) {
     | { readonly result: EnvironmentConnectReachability | null; readonly since: string | null }
   >("idle");
   const [connecting, setConnecting] = useState(false);
-  const linkState = controller.linkState.data;
+  const linkState = controller.linkState.data ?? readCachedCloudLinkState({ environmentId });
   const reported = linkState?.reachability;
   const serverConfig = environment.serverConfig;
   const connected = environment.connection.phase === "connected";
@@ -306,7 +313,9 @@ function useGate(environment: EnvironmentPresentation) {
             : { status: "loading" },
       reachability:
         typeof check === "string"
-          ? "checking"
+          ? reported?.status === "reachable"
+            ? reported
+            : "checking"
           : reported !== undefined && check.since !== null && reported.checkedAt > check.since
             ? reported
             : check.result,
@@ -402,12 +411,7 @@ function GateScreen({
   const checkAgain = retry(() => void check());
   switch (gate.kind) {
     case "checking":
-      return (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner size="sm" tone="muted" />
-          <T>Checking T3 Connect…</T>
-        </p>
-      );
+      return <FideMcpCheckingSkeleton />;
     case "sign-in":
       return (
         <GateMessage
@@ -468,8 +472,8 @@ function GateScreen({
         <GateMessage
           title={gt`Turn on T3 Connect for ${{ environment: name }}`}
           lines={[
-            gt`${{ environment: name }} gets a public https address, with no router setup.`,
-            gt`Only apps you approve can use it. You can turn it off in Settings.`,
+            gt`Cloud MCP apps (Claude, ChatGPT, and others) need a public HTTPS address to reach ${{ environment: name }}.`,
+            gt`T3 Connect gives ${{ environment: name }} that address with no router setup. Only apps you approve can use it, and you can turn it off anytime in Sharing & access.`,
           ]}
         >
           {turnOnHere.kind === "here" ? (
@@ -492,13 +496,25 @@ function GateScreen({
           ) : turnOnHere.kind === "policy" ? (
             <p className="text-sm text-muted-foreground">{turnOnHere.reason}</p>
           ) : (
-            <div className="space-y-2 text-sm">
-              <CommandBlock command="t3 connect link" />
-              <p>
-                <T>
-                  Restart T3 Code on <Var>{name}</Var>.
-                </T>
-              </p>
+            <div className="space-y-3 text-sm">
+              <ol className="list-decimal space-y-2.5 ps-5 text-muted-foreground">
+                <li className="space-y-1.5">
+                  <p className="text-foreground">
+                    <T>
+                      Open a terminal on <Var>{name}</Var> and run:
+                    </T>
+                  </p>
+                  <CommandBlock command="t3 connect link" />
+                </li>
+                <li>
+                  <T>
+                    Restart T3 Code on <Var>{name}</Var> so the tunnel starts.
+                  </T>
+                </li>
+                <li>
+                  <T>Come back here and click Check again.</T>
+                </li>
+              </ol>
               {checkAgain}
             </div>
           )}

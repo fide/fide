@@ -154,6 +154,7 @@ import {
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 import { fideCloudAuth } from "~/fide/FideCloudProvider";
+import { FideClientApiSection, FideClientProjectPage } from "~/fide/client/FideClientSettings";
 import { useFideCloudSandboxEnvironmentIds } from "~/fide/FideCloudConnectionScope";
 import {
   FideSandboxAccessNote,
@@ -205,6 +206,10 @@ function AccessSettings() {
     strict: false,
     select: (search) =>
       typeof search.machine === "string" ? EnvironmentId.make(search.machine) : null,
+  });
+  const clientProject = useSearch({
+    strict: false,
+    select: (search) => (typeof search.clientProject === "string" ? search.clientProject : null),
   });
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState(linkedEnvironmentId);
   const { isReady: catalogReady } = useEnvironments();
@@ -271,6 +276,15 @@ function AccessSettings() {
         </Select>
       </div>
     ) : null;
+  if (clientProject !== null && accessEnvironment !== null) {
+    return (
+      <FideClientProjectPage
+        environment={accessEnvironment}
+        projectId={clientProject}
+        environmentPicker={picker}
+      />
+    );
+  }
   // Keyed so pairing credentials and pending work never carry over to another environment.
   return (
     <ConnectionsSettingsContent
@@ -1528,6 +1542,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               canWrite={canWriteAccess}
               requestRevoke={requestConnectRevoke}
             />
+          ) : null}
+          {showsAccess && accessEnvironment ? (
+            <FideClientApiSection environment={accessEnvironment} />
           ) : null}
           <RevokeConnectDeviceDialog
             request={pendingConnectRevoke}

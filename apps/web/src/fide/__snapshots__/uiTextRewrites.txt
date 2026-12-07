@@ -62,8 +62,8 @@ apps/web/src/components/CommandPalette.tsx
   - "An agent investigates a T3 Code problem and helps file an issue"
   + "An agent investigates a Fide problem and helps file an issue"
 apps/web/src/components/CommandPalette.tsx
-  - "Use T3 Code in another app (MCP)"
-  + "Use Fide in another app (MCP)"
+  - "Use T3 Code in another app (MCP, A2A, SDK)"
+  + "Use Fide in another app (MCP, A2A, SDK)"
 apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx
   - "T3 Connect"
   + "Fide Connect"
@@ -299,8 +299,8 @@ apps/web/src/components/issue/IssuesPage.tsx
   - "Update this environment's T3 Code server to browse issues."
   + "Update this environment's Fide server to browse issues."
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
-  - "Use T3 Code in another app (MCP)"
-  + "Use Fide in another app (MCP)"
+  - "Use T3 Code in another app"
+  + "Use Fide in another app"
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "T3 Code"
   + "Fide"
@@ -313,9 +313,6 @@ apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "Can't check T3 Connect on "
   + "Can't check Fide Connect on "
-apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
-  - "Checking T3 Connect…"
-  + "Checking Fide Connect…"
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "Sign in to T3 Connect"
   + "Sign in to Fide Connect"
@@ -332,14 +329,17 @@ apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "Turn on T3 Connect for "
   + "Turn on Fide Connect for "
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "T3 Connect gives "
+  + "Fide Connect gives "
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "Your T3 Connect account is out of tunnels."
   + "Your Fide Connect account is out of tunnels."
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "t3 connect link"
   + "fide connect link"
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
-  - "\n                  Restart T3 Code on "
-  + "\n                  Restart Fide on "
+  - "\n                    Restart T3 Code on "
+  + "\n                    Restart Fide on "
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "When the app opens the sign-in page, choose what it may do and approve with your T3 Connect account."
   + "When the app opens the sign-in page, choose what it may do and approve with your Fide Connect account."

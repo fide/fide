@@ -1,10 +1,4 @@
-import {
-  Building2Icon,
-  CircleUserIcon,
-  CloudIcon,
-  NetworkIcon,
-  UsersIcon,
-} from "lucide-react";
+import { Building2Icon, CircleUserIcon, CloudIcon, UsersIcon } from "lucide-react";
 import { msg } from "gt-react";
 import type { ComponentType } from "react";
 
@@ -19,14 +13,12 @@ import type {
 // them into upstream's lists.
 
 export type FideSettingsPath =
-  | "/settings/client-api"
   | "/settings/workspace"
   | "/settings/members"
   | "/settings/hosting"
   | "/settings/account";
 
 export const FIDE_SETTINGS_SECTION_LABELS: Readonly<Record<FideSettingsPath, string>> = {
-  "/settings/client-api": "Client API",
   "/settings/workspace": "Details",
   "/settings/members": "Members",
   "/settings/hosting": "Hosting",
@@ -36,7 +28,6 @@ export const FIDE_SETTINGS_SECTION_LABELS: Readonly<Record<FideSettingsPath, str
 export const FIDE_SETTINGS_SECTION_ICONS: Readonly<
   Record<FideSettingsPath, ComponentType<{ className?: string }>>
 > = {
-  "/settings/client-api": NetworkIcon,
   "/settings/workspace": Building2Icon,
   "/settings/members": UsersIcon,
   "/settings/hosting": CloudIcon,
@@ -46,7 +37,6 @@ export const FIDE_SETTINGS_SECTION_ICONS: Readonly<
 export const FIDE_SETTINGS_CATEGORY_SCOPES: Readonly<
   Record<FideSettingsPath, SettingsSearchScope | null>
 > = {
-  "/settings/client-api": "environment",
   "/settings/workspace": null,
   "/settings/members": null,
   "/settings/hosting": null,
@@ -76,7 +66,7 @@ export const FIDE_SETTINGS_SEARCH_ITEMS = [
   {
     id: "client-api",
     title: "Client API",
-    to: "/settings/client-api",
+    to: "/settings/access",
     searchTerms: ["client sdk api key cors origin endpoint outside app external custom client"],
   },
   {
@@ -129,8 +119,7 @@ const FIDE_WORKSPACE_GROUP: SettingsNavGroup = {
 };
 
 /**
- * Adds Fide's pages to upstream's sidebar groups: Plugins and A2A after Tools (under Agents), Account
- * before Maintenance, and a Workspace group above the group holding Maintenance. The pages that
+ * Adds Fide's pages to upstream's sidebar groups: Account before Maintenance, and a Workspace group above the group holding Maintenance. The pages that
  * need a Fide Cloud sign-in appear only when `hasFideCloudSignedIn` is true.
  */
 export function withFideSettingsNavGroups(
@@ -140,7 +129,6 @@ export function withFideSettingsNavGroups(
   const extend = (group: SettingsNavGroup): SettingsNavGroup => ({
     ...group,
     paths: group.paths.flatMap((path): ReadonlyArray<SettingsPath> => {
-      if (path === "/settings/tools") return [path, "/settings/client-api"];
       if (path === "/settings/maintenance" && hasFideCloudSignedIn) {
         return ["/settings/account", path];
       }

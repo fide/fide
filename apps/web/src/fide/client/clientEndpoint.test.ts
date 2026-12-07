@@ -1,7 +1,7 @@
 import { ProjectId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { clientApiEndpoint } from "./clientEndpoint";
+import { a2aAgentCardUrl, a2aEndpointUrl, clientApiEndpoint } from "./clientEndpoint";
 
 const projectId = ProjectId.make("project-1");
 
@@ -52,5 +52,69 @@ describe("clientApiEndpoint", () => {
       kind: "indirect",
       path: "/api/client/project-1",
     });
+  });
+});
+
+describe("a2aEndpointUrl", () => {
+  it("builds a direct A2A JSON-RPC URL for direct connections", () => {
+    expect(
+      a2aEndpointUrl(
+        { targetTag: "PrimaryConnectionTarget", httpBaseUrl: "https://env.fide.work/app" },
+        projectId,
+      ),
+    ).toBe("https://env.fide.work/api/a2a/project-1");
+    expect(
+      a2aEndpointUrl(
+        { targetTag: "BearerConnectionTarget", httpBaseUrl: "http://127.0.0.1:3773" },
+        ProjectId.make("project/with space"),
+      ),
+    ).toBe("http://127.0.0.1:3773/api/a2a/project%2Fwith%20space");
+  });
+
+  it("returns null for non-direct relay or SSH connections", () => {
+    expect(
+      a2aEndpointUrl(
+        { targetTag: "RelayConnectionTarget", httpBaseUrl: "https://relay.fide.work" },
+        projectId,
+      ),
+    ).toBeNull();
+    expect(
+      a2aEndpointUrl(
+        { targetTag: "SshConnectionTarget", httpBaseUrl: "http://127.0.0.1:41234" },
+        projectId,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("a2aAgentCardUrl", () => {
+  it("builds a direct Agent Card URL for direct connections", () => {
+    expect(
+      a2aAgentCardUrl(
+        { targetTag: "PrimaryConnectionTarget", httpBaseUrl: "https://env.fide.work/app" },
+        projectId,
+      ),
+    ).toBe("https://env.fide.work/api/a2a/project-1/.well-known/agent-card.json");
+    expect(
+      a2aAgentCardUrl(
+        { targetTag: "BearerConnectionTarget", httpBaseUrl: "http://192.168.1.20:3773" },
+        ProjectId.make("project/with space"),
+      ),
+    ).toBe("http://192.168.1.20:3773/api/a2a/project%2Fwith%20space/.well-known/agent-card.json");
+  });
+
+  it("returns null for non-direct relay or SSH connections", () => {
+    expect(
+      a2aAgentCardUrl(
+        { targetTag: "RelayConnectionTarget", httpBaseUrl: "https://relay.fide.work" },
+        projectId,
+      ),
+    ).toBeNull();
+    expect(
+      a2aAgentCardUrl(
+        { targetTag: "SshConnectionTarget", httpBaseUrl: "http://127.0.0.1:41234" },
+        projectId,
+      ),
+    ).toBeNull();
   });
 });
