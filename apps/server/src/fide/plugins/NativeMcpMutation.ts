@@ -11,6 +11,7 @@ import {
   type FidePluginsSetNativeMcpEnabledInput,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -155,9 +156,9 @@ const withoutEntry = (parsed: unknown, keys: readonly string[], prune: boolean):
 };
 
 const backupTimestampUtc = (epochMs: number): string => {
-  const date = new Date(epochMs);
+  const parts = DateTime.toPartsUtc(DateTime.makeUnsafe(epochMs));
   const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}-${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}-UTC`;
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}-${pad(parts.hour)}${pad(parts.minute)}-UTC`;
 };
 
 const replaceFile = async (
@@ -291,7 +292,7 @@ const removals = Semaphore.makeUnsafe(1);
 const mutateNativeMcpFile = Effect.fn("NativeMcpMutation.mutateFile")(function* <Result>(
   options: NativeMcpOptions,
   input: FidePluginsRemoveNativeMcpInput,
-  transform: (current: Effect.Effect.Success<ReturnType<typeof resolveNativeMcp>>) => {
+  transform: (current: Effect.Success<ReturnType<typeof resolveNativeMcp>>) => {
     readonly next: string;
     readonly result: Result;
   },

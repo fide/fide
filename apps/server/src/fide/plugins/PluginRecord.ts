@@ -355,7 +355,7 @@ export class PluginRecord extends Context.Service<
     readonly install: (input: {
       readonly root: string;
       /** Passed only for a checkout under `pluginSourcesDir`; uninstalling deletes it. */
-      readonly source?: FidePluginSource;
+      readonly source?: FidePluginSource | undefined;
       /** True when `PluginSource` staged `root` inside `pluginSourcesDir` (e.g. a cloned bundle). */
       readonly managed?: boolean;
       /** Precomputed folder digest from `PluginSource.prepare`; computed when omitted. */

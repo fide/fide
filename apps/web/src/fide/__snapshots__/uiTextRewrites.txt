@@ -139,9 +139,6 @@ apps/web/src/components/chat/RightPanelSurfaceContent.tsx
 apps/web/src/components/chat/RightPanelSurfaceContent.tsx
   - "Update this environment's T3 Code server to browse issues."
   + "Update this environment's Fide server to browse issues."
-apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
-  - "Where T3 Code keeps its data and worktrees"
-  + "Where Fide keeps its data and worktrees"
 apps/web/src/components/chat/TimelineAssistantRows.tsx
   - "T3 Code"
   + "Fide"
@@ -262,6 +259,9 @@ apps/web/src/components/cloud/ConnectOnboardingDialog.tsx
 apps/web/src/components/cloud/ConnectOnboardingDialog.tsx
   - "Devices that sign in to your T3 Connect account wait until someone already connected here approves them."
   + "Devices that sign in to your Fide Connect account wait until someone already connected here approves them."
+apps/web/src/components/cloud/HostRequests.tsx
+  - ", T3 Code"
+  + ", Fide"
 apps/web/src/components/cloud/RelayClientInstallDialog.tsx
   - "T3 Code is preparing this environment for secure access through T3 Connect."
   + "Fide is preparing this environment for secure access through Fide Connect."
@@ -352,9 +352,6 @@ apps/web/src/components/mcp/mcpGate.ts
 apps/web/src/components/onboarding/FirstRunGate.tsx
   - "T3 Code could not confirm this workspace."
   + "Fide could not confirm this workspace."
-apps/web/src/components/onboarding/WelcomePage.tsx
-  - "Welcome to T3 Code"
-  + "Welcome to Fide"
 apps/web/src/components/onboarding/WelcomePage.tsx
   - "\n          T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the"
   + "\n          Fide collects pseudonymous product usage data to improve the app. To opt out, see the"
@@ -685,6 +682,12 @@ apps/web/src/components/settings/ProviderSettingsPanel.tsx
 apps/web/src/components/settings/ProviderSettingsPanel.tsx
   - "This environment does not support this setting. Update T3 Code on it."
   + "This environment does not support this setting. Update Fide on it."
+apps/web/src/components/settings/ReadAloudSettingsSection.tsx
+  - "This is T3 Code. Your agent’s response is ready to read aloud."
+  + "This is Fide. Your agent’s response is ready to read aloud."
+apps/web/src/components/settings/RenameEnvironmentDialog.tsx
+  - "Update T3 Code on this environment to rename it."
+  + "Update Fide on this environment to rename it."
 apps/web/src/components/settings/ResourceTelemetryDiagnostics.tsx
   - "T3 process"
   + "Fide process"
@@ -830,26 +833,32 @@ apps/web/src/components/settings/ToolsSettingsPanel.tsx
   - "Turned off in settings. T3 Code still holds its sign-in."
   + "Turned off in settings. Fide still holds its sign-in."
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Runs on this machine. T3 Code still holds its sign-in."
+  + "Runs on this machine. Fide still holds its sign-in."
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "Plain HTTP to another machine; T3 Code won't send it a sign-in. T3 Code still holds its sign-in."
+  + "Plain HTTP to another machine; Fide won't send it a sign-in. Fide still holds its sign-in."
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
   - "Plain HTTP to another machine; T3 Code won't send it a sign-in."
   + "Plain HTTP to another machine; Fide won't send it a sign-in."
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
-  - "Signed in. Every agent reaches it through T3 Code."
-  + "Signed in. Every agent reaches it through Fide."
+  - "\n          Servers from your agents' own configs. Adding one copies it to T3 Code without changing\n          their files.\n        "
+  + "\n          Servers from your agents' own configs. Adding one copies it to Fide without changing\n          their files.\n        "
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
-  - "\n          Servers your agents load from their own configs. Add one to T3 Code and every agent gets\n          it, with one sign-in kept by T3 Code. The agent's own config stays as it is.\n        "
-  + "\n          Servers your agents load from their own configs. Add one to Fide and every agent gets\n          it, with one sign-in kept by Fide. The agent's own config stays as it is.\n        "
+  - "Already in T3 Code."
+  + "Already in Fide."
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
-  - "Already in T3 Code. From "
-  + "Already in Fide. From "
+  - "agent MCP server already added to T3 Code"
+  + "agent MCP server already added to Fide"
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
-  - "Uses SSE, which T3 Code doesn't support. From "
-  + "Uses SSE, which Fide doesn't support. From "
+  - "Uses SSE, which T3 Code doesn't support."
+  + "Uses SSE, which Fide doesn't support."
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
   - " to T3 Code"
   + " to Fide"
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
-  - "Add to T3 Code"
-  + "Add to Fide"
+  - "verb, adds an agent's MCP server to T3 Code"
+  + "verb, adds an agent's MCP server to Fide"
 apps/web/src/components/settings/UpdateTrackSwitchDialog.tsx
   - "If T3 Code does not reopen after it restarts, open it again."
   + "If Fide does not reopen after it restarts, open it again."
@@ -1366,15 +1375,15 @@ packages/client-runtime/src/connection/errors.ts
 packages/client-runtime/src/connection/hostFreeze.ts
   - "T3 Code on "
   + "Fide on "
+packages/client-runtime/src/connection/layer.ts
+  - "Could not save a discovered T3 Connect environment."
+  + "Could not save a discovered Fide Connect environment."
 packages/client-runtime/src/connection/outdatedHostUpdate.ts
   - "Update T3 Code on "
   + "Update Fide on "
 packages/client-runtime/src/connection/outdatedHostUpdate.ts
   - " did not come back on a compatible T3 Code version."
   + " did not come back on a compatible Fide version."
-packages/client-runtime/src/connection/registry.ts
-  - "T3 Connect environments cannot be renamed here."
-  + "Fide Connect environments cannot be renamed here."
 packages/client-runtime/src/connection/routes.ts
   - "T3 Connect"
   + "Fide Connect"
@@ -1426,6 +1435,9 @@ packages/client-runtime/src/relay/managedRelayState.ts
 packages/client-runtime/src/relay/managedRelayState.ts
   - "Sign in to T3 Connect before unlinking T3 Chat."
   + "Sign in to Fide Connect before unlinking T3 Chat."
+packages/client-runtime/src/relay/managedRelayState.ts
+  - "Sign in to T3 Connect before adding or rejecting a machine."
+  + "Sign in to Fide Connect before adding or rejecting a machine."
 packages/client-runtime/src/relay/managedRelayState.ts
   - "Sign in to T3 Connect before loading relay data."
   + "Sign in to Fide Connect before loading relay data."

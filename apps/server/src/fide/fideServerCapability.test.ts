@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import { setFideCliActiveForTest } from "./cli.ts";
 
 const encodeDescriptor = Schema.encodeSync(ExecutionEnvironmentDescriptor);
@@ -25,6 +26,7 @@ const readDescriptor = Effect.gen(function* () {
     Effect.provide(
       ServerEnvironment.layer.pipe(
         Layer.provide(ServerSecretStore.layer),
+        Layer.provide(ServerSettingsService.layerTest()),
         Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
       ),
     ),

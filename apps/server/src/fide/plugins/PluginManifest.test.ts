@@ -1374,7 +1374,7 @@ it.effect("rejects statuses and includeSubagents outside turn.completed", () =>
 );
 
 const promptHook = {
-  event: "prompt.submit",
+  event: "prompt.submit" as const,
   server: "linear",
   tool: "check_prompt",
   input: { prompt: "${prompt.text}", guest: "${guest}" },
@@ -1385,8 +1385,8 @@ it.effect("reads prompt.submit hooks with and without onFailure", () =>
     Effect.gen(function* () {
       const hooks = [
         promptHook,
-        { ...promptHook, onFailure: "block" },
-        { ...promptHook, onFailure: "continue" },
+        { ...promptHook, onFailure: "block" as const },
+        { ...promptHook, onFailure: "continue" as const },
       ];
       const plugin = yield* readPluginFolder(yield* fixture(hookPlugin(hooks)));
       assert.deepStrictEqual(plugin.hooks, hooks);

@@ -163,19 +163,26 @@ export function hookPayloadPaths(input: unknown): ReadonlyArray<string> {
  * are written out, so stating one in the manifest does not count as a change.
  */
 export function summarizeHook(hook: FidePluginHook): FidePluginHookSummary {
-  return {
+  const base = {
     event: hook.event,
     server: hook.server,
     tool: hook.tool,
     payloadFields: hookPayloadPaths(hook.input),
-    ...(hook.event === "turn.completed"
-      ? {
-          statuses: [...new Set(hook.statuses ?? ["completed"])].toSorted(),
-          includeSubagents: hook.includeSubagents === true,
-        }
-      : {}),
-    ...(hook.event === "prompt.submit" ? { onFailure: hook.onFailure ?? "continue" } : {}),
   };
+  if (hook.event === "turn.completed") {
+    return {
+      ...base,
+      statuses: [...new Set(hook.statuses ?? (["completed"] as const))].toSorted(),
+      includeSubagents: hook.includeSubagents === true,
+    };
+  }
+  if (hook.event === "prompt.submit") {
+    return {
+      ...base,
+      onFailure: hook.onFailure ?? "continue",
+    };
+  }
+  return base;
 }
 
 export type HookInputRender =

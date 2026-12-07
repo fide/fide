@@ -449,8 +449,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         });
         const update = (sessionId: AuthSessionId, scopes: ReadonlyArray<"orchestration:read">) =>
           serverAuth.updateClientSessionScopes({ callerSession: caller, sessionId, scopes });
-        const rejection = (
-          effect: Effect.Effect<unknown, { readonly _tag: string; readonly message: string }>,
+        const rejection = <A, E extends { readonly _tag: string; readonly message: string }>(
+          effect: Effect.Effect<A, E>,
         ) =>
           effect.pipe(
             Effect.flip,
