@@ -77,11 +77,13 @@ NodeTest.test(
     }
 
     // Allowed lines that intentionally reference T3 Code, internal bundle IDs, schema URL, or workflow global.
+    const forkCredit = /Fide is a proud fork of \[T3 Code\]\(https:\/\/github\.com\/pingdotgg\/t3code\)/;
     const ALLOWED_LEAKS = {
-      "README.md": [/built on top of \[open-source T3 Code\]/],
-      "faq.md": [/How does Fide relate to T3 Code\?/, /open-source T3 Code.*stock T3 Code servers/],
+      "README.md": [forkCredit],
+      "faq.md": [/How does Fide relate to T3 Code\?/, forkCredit],
       "environments.md": [/Fide or T3 Code/],
       "plugins.md": [/Environments running T3 Code can’t install plugins\./],
+      "tools.md": [/environments running stock T3 Code/],
       "workflows.md": [/= T3;/, /`T3`, `Effect`/],
       "project-configuration.md": [
         /Fide reads the same `t3\.json` as T3 Code, so one checked-in file works in both\./,

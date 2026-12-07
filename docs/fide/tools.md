@@ -1,0 +1,76 @@
+# MCP servers and skills
+
+Fide can add MCP servers to agent sessions on an environment, manage skills across your agents, and run cross-provider [plugins](./plugins.md). Add, edit, and remove servers in **Settings → Tools** (or open **Tools** in a thread's right panel), or ask an agent to add one—it asks you for any secret in a private card. Either way, a value marked **Secret** goes to Fide's secret store, never into `settings.json`. You can also edit the environment's `<fide-home>/userdata/settings.json` (`~/.t3/userdata/settings.json` by default) directly; Fide reads the file as soon as it's saved, and agent sessions pick up changes when they next start.
+
+**MCP servers found in your agents** in **Settings → Tools** lists the servers Claude, Codex, OpenCode, Cursor, Kiro, Pi, Antigravity, and fx load from their own config files on that environment. On a Fide server you can toggle them on or off, inspect and try their tools, copy or move them into Fide so every agent shares them, or remove them from the agent's config file (Fide backs up the file and preserves comments/formatting). `${NAME}` references come along when copying; literal keys and OAuth sign-ins do not, so you enter or sign in to them again in Fide. On environments running stock T3 Code, Fide only reads and copies those entries without modifying the agent's config files.
+
+If `settings.json` isn't valid JSON or holds a value Fide can't read, Fide runs on default settings until the file is fixed. The server log says what it couldn't read.
+
+## MCP servers
+
+Servers go under `mcpServers`, keyed by name. A name starts with a lowercase letter and uses only lowercase letters, digits, `-`, and `_`, up to 48 characters. Otherwise the JSON from a server's docs works as written. Never put a key or token in this file. Name an environment variable instead, as `${NAME}`, `${NAME:-default}`, or `${env:NAME}`:
+
+```json
+{
+  "mcpServers": {
+    "playwright": { "command": "npx", "args": ["@playwright/mcp@latest"] },
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
+    }
+  }
+}
+```
+
+Fide fills in variables when an agent session starts, from the environment Fide runs in. On macOS and Linux it also reads them from your login shell, so an `export` in your shell profile works for the desktop app too. A server that names a variable that isn't set is left out of the session, and the server log says which variable.
+
+A key an agent saved shows in the file as an empty value with `"valueRedacted": true`. Leave that line as it is to keep the key. Keys are stored under the server's name, so after renaming a server, set its keys again. Fide reads a value you write as written: a key typed into the file reaches the server as written. Header values and OAuth client secrets show hidden in the app, and the next settings save moves them to the secret store.
+
+Most servers that sign in with OAuth need nothing more: the first agent session that uses one shows a notice with a **Sign in** button. Some, such as Google's, only accept a client you registered with them yourself. In **Settings → Tools**, edit the server and fill in **OAuth client**, or give that client's ID and secret under `oauth` in the file, with the secret as a `${NAME}` variable or saved through the app:
+
+```json
+{
+  "mcpServers": {
+    "gmail": {
+      "url": "https://gmailmcp.googleapis.com/mcp/v1",
+      "oauth": {
+        "clientId": "1234-abc.apps.googleusercontent.com",
+        "clientSecret": "${GMAIL_CLIENT_SECRET}"
+      }
+    }
+  }
+}
+```
+
+With **Settings → Labs → MCP gateway** on, Fide signs in to such servers itself, and every agent that gets your servers reaches them through Fide, keeping sign-in out of each agent's config. With it off, only Claude and Codex use `oauth`; other agents connect without it.
+
+Set `"enabled": false` on a server to switch it off without removing it. The names `t3-code` and `t3-code-direct` are reserved for Fide's own servers.
+
+These servers come on top of any **MCP servers from plugins** (managed in [Plugins](./plugins.md)) and each agent's own config. Claude, Codex, Grok Build, OpenCode, and ACP agents (such as Kiro and Antigravity) get them. An ACP agent that doesn't support URL servers gets only command servers, plus servers Fide signed in to through the MCP gateway. OpenCode 1.x gets them only when Fide starts the OpenCode server, not one set by URL. Muse Code and Pi aren't supported yet.
+
+## Skills
+
+On the **Skills** tab in **Settings → Tools**, Fide shows your **Project skills**, **Personal skills**, and **Skills from plugins** first, followed by built-in and agent-plugin skills grouped by agent.
+
+- **Editing skills:** You can create, edit, and delete personal or project skills directly in Fide. Built-in agent skills (such as `.system` folders) and plugin-managed skills are marked **Read-only** so edits aren't overwritten when the agent or plugin updates—create a personal or project skill with the same name to customize one.
+- **Hiding skills in `settings.json`:** `"disabledSkills": ["grill-me"]` hides those skills from agents on the environment (use each skill's exact name). Only Claude, Codex, and OpenCode honor `disabledSkills`; agents that don't support hiding individual skills are labeled as managed in that agent.
+
+## Per project
+
+Ask an agent to add a server for one project only, or switch servers and skills for a project in **Settings → Tools** (using the top scope selector) or from the thread's right-panel **Tools** tab. In `settings.json`, `projectSettingsOverrides`, keyed by project id, changes these for one project:
+
+```json
+{
+  "projectSettingsOverrides": {
+    "<project id>": {
+      "mcpServers": {
+        "linear": { "enabled": false },
+        "tracker": { "command": "tracker-mcp" }
+      },
+      "disabledSkills": { "grill-me": false, "prepare-pr": true }
+    }
+  }
+}
+```
+
+A server with a command or URL is added to the project, replacing an environment server of the same name. One with only `"enabled"` switches an environment server off or on for the project. Under `disabledSkills`, `true` hides a skill in the project and `false` brings back one the environment hides.

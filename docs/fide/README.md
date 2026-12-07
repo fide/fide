@@ -4,7 +4,7 @@ slug: index
 
 # Fide User Guide
 
-Welcome to Fide. Fide is the shared workspace and control plane for coding agents—built on top of [open-source T3 Code](https://fide.work/t3-code) with team workspaces, bring-your-own-cloud sandboxes, and cross-provider plugins.
+Welcome to Fide. Fide is the shared workspace and control plane for coding agents, with team workspaces, bring-your-own-cloud sandboxes, and cross-provider plugins. Fide is a proud fork of [T3 Code](https://github.com/pingdotgg/t3code).
 
 ## How Fide works
 
@@ -35,7 +35,7 @@ Fide gives the coding agents running on your computers, servers, or cloud sandbo
 
 - [Workspaces](./workspaces.md) — Creating, switching, and renaming workspaces, inviting teammates, and managing roles.
 - [Cloud sandboxes](./environments.md) — Provisioning BYOK cloud sandboxes on Boat, Fly.io Sprites, and E2B, one-click connect, and pause/resume.
-- [Plugins](./plugins.md) — Installing cross-provider skill and MCP plugins on an environment and choosing which projects can use them.
+- [Plugins](./plugins.md) — Installing cross-provider skill, MCP, and hook plugins on an environment, copying bundles across environments, and managing Tools per project or from a thread's right panel.
 
 ### Getting started
 

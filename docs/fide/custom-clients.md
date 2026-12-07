@@ -15,13 +15,14 @@ For server-to-server agent integrations speaking the standard Agent2Agent protoc
 
 ## Enable the Client API on a project
 
-1. Open **Settings → Sharing & access** for the environment that holds your project (or click **Use in another app (MCP, A2A, SDK)** and choose **SDK**).
-2. Under **Client API**, select the project, switch on **Let external custom clients run turns in this project**, and configure:
+1. Open **Settings → Sharing & access** (or run **Use Fide in another app** from the command palette) and click **Use in another app (MCP, A2A, SDK)**.
+2. Choose the target environment, pick **Client SDK**, choose a project, and click **Next**.
+3. Switch on **Enable Client API** and configure:
    - **Permission mode:** Required; there is no default. Choices are constrained by your managed policy and provider support. Use **Full access** only on a dedicated sandbox environment that holds nothing else.
    - **Model:** Optional project-level override. When left unset, turns use the project's default model (if neither is configured, turns fail with `MODEL_NOT_CONFIGURED`).
    - **Turn limit (seconds):** Automatically interrupts stalled unattended turns (whole number from `30` to `3600`).
    - **Allowed browser origins (CORS):** List each exact browser origin that will stream from this project—scheme, host, and optional port, with no path (for example `https://app.example.com` and `http://localhost:5173`).
-3. Save the settings, copy the project's **Endpoint** URL (`https://<host>/api/client/<projectId>`), and create a named **Server API key** (`fide_proj_...`). The secret is shown once; store it only on your app's backend, never in browser code.
+4. Click **Save & continue**. On the **Connect** step, copy the project's **Endpoint** URL (`https://<host>/api/client/<projectId>`) and create a named **Server API key** (`fide_proj_...`). The secret is shown once; store it only on your app's backend, never in browser code.
 
 > External client turns run on this environment's signed-in provider account. For multi-user or customer-facing apps, use an API key or commercial provider account whose terms allow it.
 

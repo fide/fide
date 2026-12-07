@@ -12,18 +12,18 @@ For browser-facing web apps, use [Custom clients](./custom-clients.md) instead�
 
 A2A reuses the project's **Client API** permission mode, model, turn limit, and **Server API keys** (`fide_proj_...`).
 
-1. Open **Settings → Sharing & access** for the environment that holds your project, click **Use in another app (MCP, A2A, SDK)**, and switch to the **A2A** tab (or select the project under **Client API** on the same page).
-2. Pick a project from the list, switch on **Enable A2A v1.0**, and configure:
+1. Open **Settings → Sharing & access** (or run **Use Fide in another app** from the command palette) and click **Use in another app (MCP, A2A, SDK)**.
+2. Choose the target environment, pick **A2A**, choose a project, and click **Next**.
+3. Switch on **Enable A2A v1.0** and configure:
    - **Permission mode:** Required; there is no default. Choices are constrained by your managed policy and provider support. Use **Full access** only on a dedicated sandbox environment that holds nothing else.
    - **Model:** Optional project-level override. When left unset, turns use the project's default model (if neither is configured, turns fail loudly).
    - **Turn limit (seconds):** Automatically interrupts stalled unattended turns (whole number from `30` to `3600`).
-   - **Title:** Published as the Agent Card `name`.
+   - **Agent name:** Published as the Agent Card `name`.
    - **Description:** Published as the Agent Card `description`.
-   - **Require API key for Agent Card:** Off by default so standard A2A clients can fetch the Agent Card before authenticating. Turn it on to require a project Server API key on `agent-card.json` as well. Projects without A2A enabled always return `404`.
-3. Save the settings. When connected directly to the environment, Fide displays copyable URLs for:
+4. Click **Save & continue**. On the **Connect** step, when connected directly to the environment, Fide displays copyable URLs for:
    - **A2A endpoint:** `https://<host>/api/a2a/<projectId>`
    - **Agent Card:** `https://<host>/api/a2a/<projectId>/.well-known/agent-card.json`
-4. Create a named **Server API key** (`fide_proj_...`) if you do not already have one. The secret is shown once; store it only on your backend, never in browser code.
+5. Under **Server API keys**, create a named key (`fide_proj_...`) if you do not already have one—the secret is shown once; store it only on your backend, never in browser code. Calls to the A2A endpoint always require a key. Optionally toggle **Require API key for Agent Card** on to require a key for `agent-card.json` as well (off by default so standard A2A clients can fetch the Agent Card before authenticating; projects without A2A enabled always return `404`).
 
 > External client turns run on this environment's signed-in provider account. For multi-user or customer-facing apps, use an API key or commercial provider account whose terms allow it.
 
