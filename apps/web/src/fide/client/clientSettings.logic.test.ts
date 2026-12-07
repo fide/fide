@@ -1,10 +1,17 @@
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  type FideClientProjectEntry,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  resolveClientProject,
+  isClientConfigDirty,
+  normalizeAllowedOrigins,
+  resolveSelectedEnvironmentId,
+  resolveSelectedProjectId,
   selectClientProjects,
-  validateClientProjectSearch,
 } from "./clientSettings.logic";
 
 const envA = EnvironmentId.make("env-a");
@@ -23,14 +30,19 @@ const projects = [
   project("scratch", envA, "Scratch", true),
 ];
 
-describe("validateClientProjectSearch", () => {
-  it("keeps a trimmed non-empty project id", () => {
-    expect(validateClientProjectSearch({ clientProject: " p1 " })).toEqual({ clientProject: "p1" });
-    expect(validateClientProjectSearch({ clientProject: "  " })).toEqual({});
-    expect(validateClientProjectSearch({ clientProject: 3 })).toEqual({});
-    expect(validateClientProjectSearch({})).toEqual({});
-  });
-});
+const savedEntry: FideClientProjectEntry = {
+  projectId: ProjectId.make("p1"),
+  enabled: true,
+  runtimeMode: "auto-accept-edits",
+  turnLimitSeconds: 300,
+  allowedOrigins: ["https://app.example.com"],
+  a2a: {
+    title: "Alpha agent",
+    description: "Helps with Alpha",
+    requireAuthForCard: false,
+  },
+  keys: [],
+};
 
 describe("selectClientProjects", () => {
   it("lists one environment's non-scratch projects by title", () => {
@@ -41,15 +53,88 @@ describe("selectClientProjects", () => {
   });
 });
 
-describe("resolveClientProject", () => {
-  const targets = selectClientProjects(projects, envA);
+describe("resolveSelectedEnvironmentId", () => {
+  it("prefers explicit pick, then requested filter, then lone environment", () => {
+    const two = [{ environmentId: envA }, { environmentId: envB }];
+    expect(resolveSelectedEnvironmentId(two, envB, envA)).toBe(envB);
+    expect(resolveSelectedEnvironmentId(two, null, envA)).toBe(envA);
+    expect(resolveSelectedEnvironmentId(two, null, null)).toBeNull();
+    expect(resolveSelectedEnvironmentId([{ environmentId: envA }], null, null)).toBe(envA);
+    expect(resolveSelectedEnvironmentId([], envA, envB)).toBeNull();
+  });
+});
 
-  it("finds the named project", () => {
-    expect(resolveClientProject(targets, "p2")?.title).toBe("Zeta");
+describe("resolveSelectedProjectId", () => {
+  it("prefers explicit pick, then requested project, then lone project", () => {
+    const listA = selectClientProjects(projects, envA);
+    const listB = selectClientProjects(projects, envB);
+    expect(resolveSelectedProjectId(listA, ProjectId.make("p2"), ProjectId.make("p1"))).toBe("p2");
+    expect(resolveSelectedProjectId(listA, null, ProjectId.make("p2"))).toBe("p2");
+    expect(resolveSelectedProjectId(listA, null, null)).toBeNull();
+    expect(resolveSelectedProjectId(listB, null, null)).toBe("p1");
+    expect(resolveSelectedProjectId(listB, ProjectId.make("p2"), null)).toBe("p1");
+  });
+});
+
+describe("normalizeAllowedOrigins", () => {
+  it("splits on newlines and commas and trims blanks", () => {
+    expect(
+      normalizeAllowedOrigins(" https://a.example , http://localhost:5173\n\nhttps://b.example "),
+    ).toEqual(["https://a.example", "http://localhost:5173", "https://b.example"]);
+  });
+});
+
+describe("isClientConfigDirty", () => {
+  const customModel = {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-5-codex",
+  };
+
+  it("detects clean and dirty SDK drafts", () => {
+    const cleanDraft = {
+      surface: "sdk" as const,
+      enabled: true,
+      a2aEnabled: false,
+      runtimeMode: "auto-accept-edits" as const,
+      turnLimitSeconds: "300",
+      modelSelection: undefined,
+      allowedOriginsText: "https://app.example.com",
+      a2aTitle: "",
+      a2aDescription: "",
+    };
+    expect(isClientConfigDirty(savedEntry, cleanDraft)).toBe(false);
+    expect(isClientConfigDirty(savedEntry, { ...cleanDraft, turnLimitSeconds: "600" })).toBe(true);
+    expect(isClientConfigDirty(savedEntry, { ...cleanDraft, modelSelection: customModel })).toBe(
+      true,
+    );
+    expect(isClientConfigDirty(undefined, { ...cleanDraft, enabled: false })).toBe(false);
+    expect(isClientConfigDirty(undefined, cleanDraft)).toBe(true);
   });
 
-  it("returns null when the environment has no such project", () => {
-    expect(resolveClientProject(targets, "missing")).toBeNull();
-    expect(resolveClientProject(targets, "scratch")).toBeNull();
+  it("detects clean and dirty A2A drafts", () => {
+    const cleanA2a = {
+      surface: "a2a" as const,
+      enabled: true,
+      a2aEnabled: true,
+      runtimeMode: "auto-accept-edits" as const,
+      turnLimitSeconds: "300",
+      modelSelection: undefined,
+      allowedOriginsText: "",
+      a2aTitle: "Alpha agent",
+      a2aDescription: "Helps with Alpha",
+    };
+    expect(isClientConfigDirty(savedEntry, cleanA2a)).toBe(false);
+    expect(isClientConfigDirty(savedEntry, { ...cleanA2a, modelSelection: customModel })).toBe(
+      true,
+    );
+    expect(
+      isClientConfigDirty(
+        { ...savedEntry, modelSelection: customModel },
+        { ...cleanA2a, modelSelection: customModel },
+      ),
+    ).toBe(false);
+    expect(isClientConfigDirty(savedEntry, { ...cleanA2a, a2aEnabled: false })).toBe(true);
+    expect(isClientConfigDirty(undefined, { ...cleanA2a, a2aEnabled: false })).toBe(false);
+    expect(isClientConfigDirty(undefined, cleanA2a)).toBe(true);
   });
 });

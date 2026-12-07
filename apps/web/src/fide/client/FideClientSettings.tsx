@@ -9,37 +9,31 @@ import {
   type EnvironmentId,
   type FideClientA2ASettings,
   type FideClientProjectEntry,
+  type ModelSelection,
   type ProjectId,
   type RuntimeMode,
 } from "@t3tools/contracts";
-import { getRouteApi } from "@tanstack/react-router";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import type * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { useMessages } from "gt-react";
-import { ChevronRightIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { useContext, useState, type FormEvent, type ReactNode } from "react";
 
+import { ProviderModelPicker } from "~/components/chat/ProviderModelPicker";
 import { runtimeModeConfig, runtimeModeOptions } from "~/components/chat/runtimeModeConfig";
-import { ITEM_ROW_CLASSNAME } from "~/components/settings/itemRows";
-import { FoldedSettingsSection } from "~/components/settings/FoldedSettingsSection";
+import { TraitsPicker } from "~/components/chat/TraitsPicker";
+import { resolveDefaultModelSettingsPresentation } from "~/components/settings/ProjectDefaultsSettings.logic";
 import { SettingsGroup } from "~/components/settings/SettingsGroup";
 import {
-  SettingsPageContainer,
+  SETTINGS_PICKER_TRIGGER_CLASSNAME,
+  SettingResetButton,
   SettingsRow,
   SettingsSection,
 } from "~/components/settings/settingsLayout";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import {
@@ -52,20 +46,19 @@ import {
 import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
+import { WizardFooter } from "~/components/ui/wizard";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { cn } from "~/lib/utils";
-import { useProjects } from "~/state/entities";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import { providerInstanceEntriesFor } from "~/providerInstances";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { formatEnvironmentQueryError } from "~/state/query";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { describeFailure } from "../plugins/pluginScope";
-import {
-  FideSettingsDetailBackLink,
-  useFideSettingsDetailBackNav,
-} from "../plugins/FidePluginBreadcrumb";
 import {
   clientAccessCommandOptions,
   clientAccessList,
@@ -76,18 +69,15 @@ import {
 } from "./clientCommands";
 import { a2aAgentCardUrl, a2aEndpointUrl, clientApiEndpoint } from "./clientEndpoint";
 import {
-  resolveClientProject,
-  selectClientProjects,
+  isClientConfigDirty,
+  normalizeAllowedOrigins,
   type ClientProjectTarget,
 } from "./clientSettings.logic";
 
 const A2A_TITLE_MAX_LENGTH = 200;
 const A2A_DESCRIPTION_MAX_LENGTH = 2000;
 
-const route = getRouteApi("/_chat/settings/access");
-
-export const CLIENT_API_NOTE =
-  "The Client API lets an external custom client mint short-lived thread tokens and stream turns directly from an environment using the project's default model and the permission mode you choose. External client turns run on that environment's signed-in provider account; for multi-user or customer-facing apps, use an API key or commercial account whose terms allow it.";
+export type ClientPanelSurface = "sdk" | "a2a";
 
 const useReloadList = (environmentId: EnvironmentId) => {
   const registry = useContext(RegistryContext);
@@ -98,7 +88,7 @@ const failureText = (outcome: {
   readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
 }) => describeFailure(squashAtomCommandFailure(outcome));
 
-function useClientAccessText(environment: EnvironmentPresentation) {
+export function useClientAccessText(environment: EnvironmentPresentation) {
   const messages = useMessages();
   return (cause: Cause.Cause<unknown>) => {
     if (!isUnsupportedClientAccessRpc(cause)) return formatEnvironmentQueryError(cause, messages);
@@ -108,190 +98,39 @@ function useClientAccessText(environment: EnvironmentPresentation) {
   };
 }
 
-const isConnected = (environment: EnvironmentPresentation) =>
-  environment.connection.phase === "connected";
-
-const offlineRow = (environment: EnvironmentPresentation) => (
-  <SettingsRow
-    title="Environment offline"
-    description={`Connect to ${environment.label} to manage its Client API.`}
-  />
-);
-
-/**
- * Settings → Sharing & access → Client API: which of the selected environment's projects custom
- * clients can run turns in. Folded by default; a project opens its own page (`?clientProject=`).
- */
-export function FideClientApiSection({
-  environment,
-}: {
-  readonly environment: EnvironmentPresentation;
-}) {
-  return isConnected(environment) ? (
-    <ConnectedClientApiSection environment={environment} />
-  ) : (
-    <FoldedSettingsSection id="client-api" title="Client API" summary="Offline">
-      {offlineRow(environment)}
-    </FoldedSettingsSection>
-  );
-}
-
-function ConnectedClientApiSection({
-  environment,
-}: {
-  readonly environment: EnvironmentPresentation;
-}) {
-  const navigate = route.useNavigate();
-  const targets = selectClientProjects(useProjects(), environment.environmentId);
-  const result = useAtomValue(
-    clientAccessList({ environmentId: environment.environmentId, input: {} }),
-  );
-  const accessText = useClientAccessText(environment);
-  const entries = AsyncResult.isSuccess(result)
-    ? new Map(result.value.projects.map((entry) => [entry.projectId, entry]))
-    : null;
-  const enabledCount =
-    entries === null
-      ? 0
-      : targets.filter((target) => entries.get(target.projectId)?.enabled === true).length;
-  const summary = AsyncResult.isFailure(result)
-    ? "Unavailable"
-    : entries === null
-      ? null
-      : targets.length === 0
-        ? "No projects"
-        : `On for ${enabledCount} of ${targets.length} ${targets.length === 1 ? "project" : "projects"}`;
-
+function FixedStepPanel({ children }: { readonly children: ReactNode }) {
   return (
-    <FoldedSettingsSection id="client-api" title="Client API" summary={summary}>
-      {AsyncResult.isFailure(result) ? (
-        <SettingsRow title="Client API unavailable" description={accessText(result.cause)} />
-      ) : entries === null ? (
-        <SettingsRow title="Loading…" />
-      ) : targets.length === 0 ? (
-        <SettingsRow
-          title="No projects"
-          description="Add a project to this environment to enable the Client API."
-        />
-      ) : (
-        <ScrollArea scrollFade chainVerticalScroll className="max-h-[22.5rem]">
-          {targets.map((target) => (
-            <ClientProjectRow
-              key={target.projectId}
-              target={target}
-              entry={entries.get(target.projectId)}
-              onOpen={() =>
-                void navigate({
-                  search: (prev) => ({ ...prev, clientProject: target.projectId }),
-                  resetScroll: false,
-                })
-              }
-            />
-          ))}
-        </ScrollArea>
-      )}
-      <p className="px-3 py-3 text-xs text-muted-foreground sm:px-4">{CLIENT_API_NOTE}</p>
-    </FoldedSettingsSection>
-  );
-}
-
-function ClientProjectRow({
-  target,
-  entry,
-  onOpen,
-}: {
-  readonly target: ClientProjectTarget;
-  readonly entry: FideClientProjectEntry | undefined;
-  readonly onOpen: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        ITEM_ROW_CLASSNAME,
-        "flex w-full min-w-0 cursor-pointer items-center gap-3 text-left outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-      )}
-      onClick={onOpen}
+    <div
+      data-slot="dialog-panel"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background/80 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5"
     >
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{target.title}</span>
-      {entry?.enabled === true ? (
-        <span className="flex shrink-0 items-center gap-1.5">
-          <Badge variant="outline">Client API</Badge>
-          {entry.a2a !== undefined ? <Badge variant="outline">A2A</Badge> : null}
-          <Badge variant="outline">
-            {entry.keys.length === 1 ? "1 key" : `${entry.keys.length} keys`}
-          </Badge>
-        </span>
-      ) : (
-        <span className="text-xs text-muted-foreground">Off</span>
-      )}
-      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-    </button>
+      <ScrollArea>
+        <div className="px-6 py-5">{children}</div>
+      </ScrollArea>
+    </div>
   );
 }
-
-/** The page `?clientProject=` opens on Sharing & access, in place of the rest of that page. */
-export function FideClientProjectPage({
-  environment,
-  projectId,
-  environmentPicker,
-}: {
-  readonly environment: EnvironmentPresentation;
-  readonly projectId: string;
-  readonly environmentPicker: ReactNode;
-}) {
-  const projects = useProjects();
-  const back = useFideSettingsDetailBackNav("/settings/access");
-  const target = isConnected(environment)
-    ? resolveClientProject(selectClientProjects(projects, environment.environmentId), projectId)
-    : null;
-  return (
-    <SettingsPageContainer>
-      {environmentPicker}
-      {back === null ? null : <FideSettingsDetailBackLink target={back} />}
-      {!isConnected(environment) ? (
-        <SettingsGroup>{offlineRow(environment)}</SettingsGroup>
-      ) : target === null ? (
-        <SettingsGroup>
-          <SettingsRow
-            title="Project not found"
-            description={`${environment.label} has no project with this ID.`}
-          />
-        </SettingsGroup>
-      ) : (
-        <div className="flex flex-col gap-6">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-4">
-            <h2 className="min-w-0 truncate text-lg font-semibold text-foreground">
-              {target.title}
-            </h2>
-            <Badge variant="outline">{environment.label}</Badge>
-          </div>
-          <FideClientProjectPanel
-            key={target.projectId}
-            environment={environment}
-            target={target}
-            surface="all"
-          />
-        </div>
-      )}
-    </SettingsPageContainer>
-  );
-}
-
-export type ClientPanelSurface = "all" | "sdk" | "a2a";
 
 /**
- * One project's Client API settings, endpoint, and Server API keys. Keep it keyed by project:
- * drafts and revealed keys belong to one project.
+ * Step 2 of the A2A / SDK wizard: configure one project's external access settings and save before
+ * advancing to endpoints and Server API keys.
  */
-export function FideClientProjectPanel({
+export function FideClientConfigureStep({
   environment,
+  environmentLabel,
   target,
-  surface = "all",
+  surface,
+  onBack,
+  onCancel,
+  onContinue,
 }: {
   readonly environment: EnvironmentPresentation;
+  readonly environmentLabel: string;
   readonly target: ClientProjectTarget;
-  readonly surface?: ClientPanelSurface;
+  readonly surface: ClientPanelSurface;
+  readonly onBack: () => void;
+  readonly onCancel: () => void;
+  readonly onContinue: () => void;
 }) {
   const environmentId = environment.environmentId;
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
@@ -299,30 +138,178 @@ export function FideClientProjectPanel({
   const result = useAtomValue(clientAccessList({ environmentId, input: {} }));
   const accessText = useClientAccessText(environment);
 
-  return AsyncResult.isFailure(result) ? (
-    <SettingsGroup>
-      <SettingsRow title="Client API unavailable" description={accessText(result.cause)} />
-    </SettingsGroup>
-  ) : !AsyncResult.isSuccess(result) ? (
-    <FideClientProjectSkeleton surface={surface} />
-  ) : (
-    <ProjectClientPanel
+  if (AsyncResult.isFailure(result)) {
+    return (
+      <>
+        <FixedStepPanel>
+          <SettingsGroup>
+            <SettingsRow title="Client API unavailable" description={accessText(result.cause)} />
+          </SettingsGroup>
+        </FixedStepPanel>
+        <WizardFooter>
+          <Button type="button" variant="outline" onClick={onBack}>
+            Back
+          </Button>
+          <Button type="button" variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" disabled>
+            Next
+          </Button>
+        </WizardFooter>
+      </>
+    );
+  }
+
+  if (!AsyncResult.isSuccess(result)) {
+    return (
+      <>
+        <FixedStepPanel>
+          <ConfigureStepSkeleton surface={surface} />
+        </FixedStepPanel>
+        <WizardFooter>
+          <Button type="button" variant="outline" onClick={onBack}>
+            Back
+          </Button>
+          <Button type="button" variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" disabled>
+            Next
+          </Button>
+        </WizardFooter>
+      </>
+    );
+  }
+
+  const entry = result.value.projects.find((candidate) => candidate.projectId === target.projectId);
+  return (
+    <ConfigureStepForm
+      key={`${surface}:${target.projectId}:${entry?.enabled ?? "new"}:${entry?.a2a ? "a2a" : "noa2a"}`}
       environmentId={environmentId}
+      environmentLabel={environmentLabel}
       projectId={target.projectId}
       projectTitle={target.title}
-      entry={result.value.projects.find((entry) => entry.projectId === target.projectId)}
+      entry={entry}
       canWrite={canWriteAccess && canOperate}
       surface={surface}
+      onBack={onBack}
+      onCancel={onCancel}
+      onContinue={onContinue}
     />
   );
 }
 
-function FideClientProjectSkeleton({ surface }: { readonly surface: ClientPanelSurface }) {
-  const showSdk = surface !== "a2a";
-  const showA2A = surface !== "sdk";
+/**
+ * Step 3 of the A2A / SDK wizard: copyable endpoint URLs and Server API key management.
+ */
+export function FideClientConnectStep({
+  environment,
+  target,
+  surface,
+  onBack,
+  onDone,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly target: ClientProjectTarget;
+  readonly surface: ClientPanelSurface;
+  readonly onBack: () => void;
+  readonly onDone: () => void;
+}) {
+  const environmentId = environment.environmentId;
+  const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const result = useAtomValue(clientAccessList({ environmentId, input: {} }));
+  const accessText = useClientAccessText(environment);
+  const canWrite = canWriteAccess && canOperate;
+  const entry = AsyncResult.isSuccess(result)
+    ? result.value.projects.find((candidate) => candidate.projectId === target.projectId)
+    : undefined;
+  const isActive =
+    surface === "a2a"
+      ? entry?.enabled === true && entry.a2a !== undefined
+      : entry?.enabled === true;
+
   return (
-    <div role="status" aria-busy="true" className="space-y-5">
+    <>
+      <FixedStepPanel>
+        {AsyncResult.isFailure(result) ? (
+          <SettingsGroup>
+            <SettingsRow title="Client API unavailable" description={accessText(result.cause)} />
+          </SettingsGroup>
+        ) : !AsyncResult.isSuccess(result) ? (
+          <ConnectStepSkeleton />
+        ) : (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="truncate text-sm font-medium text-foreground">{target.title}</h3>
+                  <Badge size="sm" variant="outline">
+                    {isActive ? (surface === "a2a" ? "A2A enabled" : "SDK enabled") : "Off"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {surface === "a2a"
+                    ? "Connect an A2A v1.0 client using the URLs and a project Server API key below."
+                    : "Connect @fide-work/client from your backend using the endpoint and a Server API key below."}
+                </p>
+              </div>
+            </div>
+
+            <SettingsSection title={surface === "a2a" ? "Endpoints" : "Endpoint"}>
+              <div className="flex flex-col gap-3 px-3 py-4 sm:px-4">
+                {!isActive ? (
+                  <p className="text-xs text-muted-foreground">
+                    {surface === "a2a" ? "A2A v1.0" : "Client API"} is currently turned off for{" "}
+                    {target.title}. Go back to Configure to turn it on.
+                  </p>
+                ) : surface === "a2a" ? (
+                  <A2AEndpointRows environmentId={environmentId} projectId={target.projectId} />
+                ) : (
+                  <EndpointRow environmentId={environmentId} projectId={target.projectId} />
+                )}
+              </div>
+            </SettingsSection>
+
+            <SettingsSection title="Server API keys">
+              <div className="flex flex-col gap-3 px-3 py-4 sm:px-4">
+                {surface === "a2a" && isActive && entry?.a2a !== undefined ? (
+                  <AgentCardAuthToggle
+                    environmentId={environmentId}
+                    entry={entry}
+                    canWrite={canWrite}
+                  />
+                ) : null}
+                {entry !== undefined ? (
+                  <KeysList environmentId={environmentId} entry={entry} canWrite={canWrite} />
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Go back to Configure and save settings before creating keys.
+                  </p>
+                )}
+              </div>
+            </SettingsSection>
+          </div>
+        )}
+      </FixedStepPanel>
+      <WizardFooter>
+        <Button type="button" variant="outline" onClick={onBack}>
+          Back
+        </Button>
+        <Button type="button" onClick={onDone}>
+          Done
+        </Button>
+      </WizardFooter>
+    </>
+  );
+}
+
+function ConfigureStepSkeleton({ surface }: { readonly surface: ClientPanelSurface }) {
+  return (
+    <div role="status" aria-busy="true" className="space-y-4">
       <span className="sr-only">Loading project settings…</span>
+      <Skeleton className="h-4 w-56" />
       <div className="space-y-4 rounded-xl border border-border/60 bg-card/50 p-4">
         <div className="flex items-center justify-between gap-3">
           <Skeleton className="h-4 w-32" />
@@ -336,13 +323,7 @@ function FideClientProjectSkeleton({ surface }: { readonly surface: ClientPanelS
             </div>
           ))}
         </div>
-        {showSdk ? (
-          <div className="space-y-1.5">
-            <Skeleton className="h-3.5 w-44" />
-            <Skeleton shape="card" className="h-14 w-full" />
-          </div>
-        ) : null}
-        {showA2A && !showSdk ? (
+        {surface === "a2a" ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Skeleton className="h-3.5 w-24" />
@@ -353,9 +334,25 @@ function FideClientProjectSkeleton({ surface }: { readonly surface: ClientPanelS
               <Skeleton shape="card" className="h-14 w-full" />
             </div>
           </div>
-        ) : null}
+        ) : (
+          <div className="space-y-1.5">
+            <Skeleton className="h-3.5 w-44" />
+            <Skeleton shape="card" className="h-14 w-full" />
+          </div>
+        )}
       </div>
-      <Skeleton shape="card" className="h-8 w-20" />
+    </div>
+  );
+}
+
+function ConnectStepSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="space-y-5">
+      <span className="sr-only">Loading endpoints and keys…</span>
+      <div className="space-y-3 rounded-xl border border-border/60 bg-card/50 p-4">
+        <Skeleton className="h-4 w-28" />
+        <Skeleton shape="card" className="h-9 w-full" />
+      </div>
       <div className="space-y-3 rounded-xl border border-border/60 bg-card/50 p-4">
         <Skeleton className="h-4 w-28" />
         <div className="flex items-center gap-2">
@@ -367,50 +364,107 @@ function FideClientProjectSkeleton({ surface }: { readonly surface: ClientPanelS
   );
 }
 
-function ProjectClientPanel({
+function ConfigureStepForm({
   environmentId,
+  environmentLabel,
   projectId,
   projectTitle,
   entry,
   canWrite,
   surface,
+  onBack,
+  onCancel,
+  onContinue,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly projectId: ProjectId;
   readonly projectTitle: string;
   readonly entry: FideClientProjectEntry | undefined;
   readonly canWrite: boolean;
   readonly surface: ClientPanelSurface;
+  readonly onBack: () => void;
+  readonly onCancel: () => void;
+  readonly onContinue: () => void;
 }) {
-  const showSdk = surface !== "a2a";
-  const showA2A = surface !== "sdk";
   const a2aOnly = surface === "a2a";
+  const showSdk = !a2aOnly;
   const messages = useMessages();
   const runConfigure = useAtomCommand(configureClientAccessCommand, clientAccessCommandOptions);
   const reload = useReloadList(environmentId);
-  const [enabled, setEnabled] = useState(entry?.enabled ?? false);
+  const envSettings = useEnvironmentSettings(environmentId);
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const providerEntries = providerInstanceEntriesFor(providers, envSettings, projectId);
+  const defaultModelPresentation = resolveDefaultModelSettingsPresentation(
+    {
+      entries: providerEntries,
+      providers,
+      settings: envSettings,
+      projectId,
+    },
+    messages,
+  );
+
+  // Start toggled on for first-time setup so required settings are immediately visible; nothing
+  // persists until the user advances with Save & continue.
+  const [enabled, setEnabled] = useState(entry === undefined ? true : entry.enabled);
+  const [a2aEnabled, setA2aEnabled] = useState(entry?.a2a !== undefined ? entry.enabled : true);
   // No default: an operator picks the mode, so no endpoint silently gets Full access.
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode | null>(entry?.runtimeMode ?? null);
   const [turnLimitSeconds, setTurnLimitSeconds] = useState(
     String(entry?.turnLimitSeconds ?? FIDE_CLIENT_DEFAULT_TURN_LIMIT_SECONDS),
   );
+  const [modelSelection, setModelSelection] = useState<ModelSelection | undefined>(
+    entry?.modelSelection,
+  );
   const [allowedOriginsText, setAllowedOriginsText] = useState(
     entry?.allowedOrigins.join("\n") ?? "",
   );
-  const [a2aEnabled, setA2aEnabled] = useState(entry?.enabled === true && entry.a2a !== undefined);
   const [a2aTitle, setA2aTitle] = useState(entry?.a2a?.title ?? projectTitle);
   const [a2aDescription, setA2aDescription] = useState(entry?.a2a?.description ?? "");
-  const [requireAuthForCard, setRequireAuthForCard] = useState(
-    entry?.a2a?.requireAuthForCard ?? false,
-  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
 
+  const dirty = isClientConfigDirty(entry, {
+    surface,
+    enabled,
+    a2aEnabled,
+    runtimeMode,
+    turnLimitSeconds,
+    modelSelection,
+    allowedOriginsText,
+    a2aTitle,
+    a2aDescription,
+  });
   const effectiveEnabled = a2aOnly ? (a2aEnabled ? true : (entry?.enabled ?? false)) : enabled;
+  const turningOff = a2aOnly ? !a2aEnabled : !enabled;
+  const disabled = !canWrite || busy;
+  const rowClassName = "flex flex-col gap-4 px-3 py-4 sm:px-4";
+  const pickerSelection =
+    modelSelection ??
+    defaultModelPresentation.selection ??
+    (providerEntries[0]
+      ? {
+          instanceId: providerEntries[0].instanceId,
+          model: providerEntries[0].models[0]?.slug ?? "",
+        }
+      : null);
+  const activeProviderEntry = pickerSelection
+    ? providerEntries.find((candidate) => candidate.instanceId === pickerSelection.instanceId)
+    : undefined;
+  const modelOptionsByInstance = getCustomModelOptionsByInstance(
+    envSettings,
+    providers,
+    pickerSelection?.instanceId,
+    pickerSelection?.model,
+  );
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function saveAndContinue() {
+    if (!canWrite || !dirty) {
+      onContinue();
+      return;
+    }
     if (runtimeMode === null) {
       setError("Choose a permission mode.");
       return;
@@ -427,14 +481,11 @@ function ProjectClientPanel({
       return;
     }
     const allowedOrigins = showSdk
-      ? allowedOriginsText
-          .split(/[\n,]+/)
-          .map((origin) => origin.trim())
-          .filter((origin) => origin !== "")
+      ? normalizeAllowedOrigins(allowedOriginsText)
       : (entry?.allowedOrigins ?? []);
 
     let a2a: FideClientA2ASettings | undefined;
-    if (!showA2A) {
+    if (!a2aOnly) {
       a2a = entry?.a2a;
     } else if (effectiveEnabled && a2aEnabled) {
       const title = a2aTitle.trim();
@@ -455,14 +506,17 @@ function ProjectClientPanel({
         setError(`Agent description must be at most ${A2A_DESCRIPTION_MAX_LENGTH} characters.`);
         return;
       }
-      a2a = { title, description, requireAuthForCard };
+      a2a = {
+        title,
+        description,
+        requireAuthForCard: entry?.a2a?.requireAuthForCard ?? false,
+      };
     } else if (!effectiveEnabled && a2aEnabled) {
       a2a = entry?.a2a;
     }
 
     setBusy(true);
     setError(null);
-    setSaved(false);
     const outcome = await runConfigure({
       environmentId,
       input: {
@@ -471,7 +525,7 @@ function ProjectClientPanel({
         runtimeMode,
         turnLimitSeconds: turnLimitRaw,
         allowedOrigins,
-        ...(entry?.modelSelection === undefined ? {} : { modelSelection: entry.modelSelection }),
+        ...(modelSelection === undefined ? {} : { modelSelection }),
         ...(a2a === undefined ? {} : { a2a }),
       },
     });
@@ -480,214 +534,273 @@ function ProjectClientPanel({
       setError(failureText(outcome));
       return;
     }
-    setSaved(true);
     reload();
+    onContinue();
   }
 
-  const disabled = !canWrite || busy;
-  const rowClassName = "flex flex-col gap-4 px-3 py-4 sm:px-4";
   const runtimeFields = (
-    <div className="grid gap-3 sm:grid-cols-3">
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium text-muted-foreground">Permission mode</span>
-        <Select
-          value={runtimeMode}
-          onValueChange={(value) => setRuntimeMode(value as RuntimeMode)}
-          disabled={disabled}
-        >
-          <SelectTrigger aria-label="Permission mode" className="w-full">
-            <SelectValue>
-              {runtimeMode === null ? "Choose…" : messages(runtimeModeConfig[runtimeMode].label)}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {runtimeModeOptions.map((mode) => (
-              <SelectItem key={mode} value={mode}>
-                {messages(runtimeModeConfig[mode].label)}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-        {runtimeMode === "full-access" ? (
-          <span className="text-xs text-muted-foreground">
-            Runs commands and edits files without approval.
-          </span>
-        ) : runtimeMode === null ? (
-          <span className="text-xs text-muted-foreground">Required. Runs unattended.</span>
-        ) : null}
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-muted-foreground">Permission mode</span>
+          <Select
+            value={runtimeMode}
+            onValueChange={(value) => {
+              setRuntimeMode(value as RuntimeMode);
+              setError(null);
+            }}
+            disabled={disabled}
+          >
+            <SelectTrigger aria-label="Permission mode" className="w-full">
+              <SelectValue>
+                {runtimeMode === null ? "Choose…" : messages(runtimeModeConfig[runtimeMode].label)}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {runtimeModeOptions.map((mode) => (
+                <SelectItem key={mode} value={mode}>
+                  {messages(runtimeModeConfig[mode].label)}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          {runtimeMode === "full-access" ? (
+            <span className="text-xs text-muted-foreground">
+              Runs commands and edits files without approval.
+            </span>
+          ) : runtimeMode === null ? (
+            <span className="text-xs text-muted-foreground">Required. Runs unattended.</span>
+          ) : null}
+        </div>
+        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          Turn limit (s)
+          <Input
+            name="turnLimitSeconds"
+            type="number"
+            min={FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS}
+            max={FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS}
+            value={turnLimitSeconds}
+            onChange={(event) => {
+              setTurnLimitSeconds(event.target.value);
+              setError(null);
+            }}
+            required
+            disabled={disabled}
+          />
+        </label>
       </div>
-      <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-        Turn limit (s)
-        <Input
-          name="turnLimitSeconds"
-          type="number"
-          min={FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS}
-          max={FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS}
-          value={turnLimitSeconds}
-          onChange={(event) => setTurnLimitSeconds(event.target.value)}
-          required
-          disabled={disabled}
-        />
-      </label>
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-muted-foreground">Model</span>
-        <div className="flex h-9 items-center truncate rounded-md border border-border/60 bg-muted/40 px-2.5 text-sm text-muted-foreground">
-          {entry?.modelSelection?.model ?? "Project default"}
-        </div>
+        {pickerSelection ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <ProviderModelPicker
+              environmentId={environmentId}
+              disabled={disabled}
+              activeInstanceId={pickerSelection.instanceId}
+              model={pickerSelection.model}
+              lockedProvider={null}
+              instanceEntries={providerEntries}
+              modelOptionsByInstance={modelOptionsByInstance}
+              isComposerOwned={false}
+              triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+              triggerAriaLabel="Model"
+              {...(modelSelection === undefined ? { triggerLabel: "Project default" } : {})}
+              onInstanceModelChange={(instanceId, model) => {
+                setModelSelection(pickModelSelection(modelSelection ?? null, instanceId, model));
+                setError(null);
+              }}
+            />
+            {modelSelection !== undefined && activeProviderEntry ? (
+              <TraitsPicker
+                provider={activeProviderEntry.driverKind}
+                models={activeProviderEntry.models}
+                model={modelSelection.model}
+                modelOptions={modelSelection.options ?? []}
+                allowPromptInjectedEffort={false}
+                disabled={disabled}
+                triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                onModelOptionsChange={(options) => {
+                  setModelSelection(
+                    createModelSelection(modelSelection.instanceId, modelSelection.model, options),
+                  );
+                  setError(null);
+                }}
+              />
+            ) : null}
+            {modelSelection !== undefined && !disabled ? (
+              <SettingResetButton
+                ariaLabel="Reset model to project default"
+                tooltip="Use project default"
+                onClick={() => {
+                  setModelSelection(undefined);
+                  setError(null);
+                }}
+              />
+            ) : null}
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">No providers available</span>
+        )}
       </div>
     </div>
   );
 
-  const a2aFields = (
-    <>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-          Agent name
-          <Input
-            name="a2aTitle"
-            value={a2aTitle}
-            onChange={(event) => setA2aTitle(event.target.value)}
-            placeholder={projectTitle}
-            maxLength={A2A_TITLE_MAX_LENGTH}
-            required
-            disabled={disabled}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-          Description
-          <Textarea
-            name="a2aDescription"
-            rows={2}
-            value={a2aDescription}
-            onChange={(event) => setA2aDescription(event.target.value)}
-            placeholder="What this agent does"
-            maxLength={A2A_DESCRIPTION_MAX_LENGTH}
-            required
-            disabled={disabled}
-          />
-        </label>
-      </div>
-      <label className="flex items-center justify-between gap-3 text-sm">
-        <span className="flex flex-col gap-0.5">
-          <span>Require API key for Agent Card</span>
-          <span className="text-xs text-muted-foreground">
-            Off allows unauthenticated Agent Card reads.
-          </span>
-        </span>
-        <Switch
-          checked={requireAuthForCard}
-          onCheckedChange={setRequireAuthForCard}
-          disabled={disabled}
-        />
-      </label>
-    </>
-  );
+  const primaryLabel = busy
+    ? "Saving…"
+    : !canWrite || !dirty
+      ? "Next"
+      : turningOff
+        ? "Save & disable"
+        : "Save & continue";
 
   return (
-    <div className="flex flex-col gap-5">
-      {!canWrite ? (
-        <p className="text-xs text-muted-foreground">
-          Requires Manage access and Operate permissions on this environment.
-        </p>
-      ) : null}
-      <form className="flex flex-col gap-5" aria-busy={busy} onSubmit={(event) => void save(event)}>
-        {a2aOnly ? (
-          <SettingsSection title="Configuration">
-            <div className={rowClassName}>
-              <label className="flex items-center justify-between gap-3 text-sm font-medium">
-                <span>Enable A2A v1.0</span>
-                <Switch
-                  checked={a2aEnabled}
-                  onCheckedChange={(checked) => {
-                    setA2aEnabled(checked);
-                    if (checked) setEnabled(true);
-                  }}
-                  disabled={disabled}
-                />
-              </label>
-              {a2aEnabled ? (
-                <>
-                  {runtimeFields}
-                  {a2aFields}
-                </>
-              ) : null}
-              {entry?.enabled === true && entry.a2a !== undefined ? (
-                <A2AEndpointRows environmentId={environmentId} projectId={projectId} />
-              ) : null}
-            </div>
-          </SettingsSection>
-        ) : (
-          <>
-            <SettingsSection title={surface === "sdk" ? "Configuration" : "Client API"}>
-              <div className={rowClassName}>
-                <label className="flex items-center justify-between gap-3 text-sm font-medium">
-                  <span>Enable Client API</span>
-                  <Switch checked={enabled} onCheckedChange={setEnabled} disabled={disabled} />
-                </label>
-                {runtimeFields}
-                <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                  Allowed browser origins (CORS)
-                  <Textarea
-                    name="allowedOrigins"
-                    rows={2}
-                    value={allowedOriginsText}
-                    onChange={(event) => setAllowedOriginsText(event.target.value)}
-                    placeholder={"https://app.example.com\nhttp://localhost:5173"}
-                    disabled={disabled}
-                  />
-                  <span className="font-normal text-muted-foreground">
-                    One origin per line for browser SSE.
-                  </span>
-                </label>
-                {entry?.enabled === true ? (
-                  <EndpointRow environmentId={environmentId} projectId={projectId} />
-                ) : null}
-              </div>
-            </SettingsSection>
-            {enabled && showA2A ? (
-              <SettingsSection title="A2A v1.0">
+    <>
+      <FixedStepPanel>
+        <div className="space-y-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium text-foreground">
+              {a2aOnly
+                ? `Configure A2A v1.0 for ${projectTitle}`
+                : `Configure Client SDK for ${projectTitle}`}
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              External turns use {environmentLabel}’s signed-in provider account. For multi-user or
+              customer-facing apps, use a provider API key or commercial account whose terms allow
+              it.
+            </p>
+          </div>
+
+          {!canWrite ? (
+            <p className="text-xs text-muted-foreground">
+              Requires Manage access and Operate permissions on {environmentLabel}. You can continue
+              to view existing endpoints and keys.
+            </p>
+          ) : null}
+
+          <form
+            aria-busy={busy}
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveAndContinue();
+            }}
+          >
+            {a2aOnly ? (
+              <SettingsSection title="A2A settings">
                 <div className={rowClassName}>
                   <label className="flex items-center justify-between gap-3 text-sm font-medium">
                     <span>Enable A2A v1.0</span>
                     <Switch
                       checked={a2aEnabled}
-                      onCheckedChange={setA2aEnabled}
+                      onCheckedChange={(checked) => {
+                        setA2aEnabled(checked);
+                        if (checked) setEnabled(true);
+                        setError(null);
+                      }}
                       disabled={disabled}
                     />
                   </label>
-                  {a2aEnabled ? a2aFields : null}
-                  {entry?.enabled === true && entry.a2a !== undefined ? (
-                    <A2AEndpointRows environmentId={environmentId} projectId={projectId} />
+                  {a2aEnabled ? (
+                    <>
+                      {runtimeFields}
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+                          Agent name
+                          <Input
+                            name="a2aTitle"
+                            value={a2aTitle}
+                            onChange={(event) => {
+                              setA2aTitle(event.target.value);
+                              setError(null);
+                            }}
+                            placeholder={projectTitle}
+                            maxLength={A2A_TITLE_MAX_LENGTH}
+                            required
+                            disabled={disabled}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+                          Description
+                          <Textarea
+                            name="a2aDescription"
+                            rows={2}
+                            value={a2aDescription}
+                            onChange={(event) => {
+                              setA2aDescription(event.target.value);
+                              setError(null);
+                            }}
+                            placeholder="What this agent does"
+                            maxLength={A2A_DESCRIPTION_MAX_LENGTH}
+                            required
+                            disabled={disabled}
+                          />
+                        </label>
+                      </div>
+                    </>
                   ) : null}
                 </div>
               </SettingsSection>
-            ) : null}
-          </>
-        )}
-        <div className="flex items-center gap-3">
-          <Button type="submit" variant="outline" disabled={disabled}>
-            {busy ? "Saving…" : "Save"}
-          </Button>
+            ) : (
+              <SettingsSection title="Client API settings">
+                <div className={rowClassName}>
+                  <label className="flex items-center justify-between gap-3 text-sm font-medium">
+                    <span>Enable Client API</span>
+                    <Switch
+                      checked={enabled}
+                      onCheckedChange={(checked) => {
+                        setEnabled(checked);
+                        setError(null);
+                      }}
+                      disabled={disabled}
+                    />
+                  </label>
+                  {enabled ? (
+                    <>
+                      {runtimeFields}
+                      <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+                        Allowed browser origins (CORS)
+                        <Textarea
+                          name="allowedOrigins"
+                          rows={2}
+                          value={allowedOriginsText}
+                          onChange={(event) => setAllowedOriginsText(event.target.value)}
+                          placeholder={"https://app.example.com\nhttp://localhost:5173"}
+                          disabled={disabled}
+                        />
+                        <span className="font-normal text-muted-foreground">
+                          One origin per line for browser SSE.
+                        </span>
+                      </label>
+                    </>
+                  ) : null}
+                </div>
+              </SettingsSection>
+            )}
+          </form>
+
           {error !== null ? (
-            <p role="alert" className="text-sm text-destructive">
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive"
+            >
               {error}
-            </p>
-          ) : saved ? (
-            <p className="text-sm text-muted-foreground">Saved.</p>
+            </div>
           ) : null}
         </div>
-      </form>
+      </FixedStepPanel>
 
-      <SettingsSection title="Server API keys">
-        <div className={rowClassName}>
-          {entry !== undefined ? (
-            <KeysList environmentId={environmentId} entry={entry} canWrite={canWrite} />
-          ) : (
-            <p className="text-xs text-muted-foreground">Save settings to create keys.</p>
-          )}
-        </div>
-      </SettingsSection>
-    </div>
+      <WizardFooter>
+        <Button type="button" variant="outline" disabled={busy} onClick={onBack}>
+          Back
+        </Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" disabled={busy} onClick={() => void saveAndContinue()}>
+          {primaryLabel}
+        </Button>
+      </WizardFooter>
+    </>
   );
 }
 
@@ -699,45 +812,28 @@ function EndpointRow({
   readonly projectId: ProjectId;
 }) {
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
   if (prepared === null) return null;
   const endpoint = clientApiEndpoint(
     { targetTag: prepared.target._tag, httpBaseUrl: prepared.httpBaseUrl },
     projectId,
   );
+  if (endpoint.kind === "indirect") {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Direct HTTPS origin required (relay does not proxy Client API):{" "}
+        <code className="font-mono text-foreground">{endpoint.path}</code>
+      </p>
+    );
+  }
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-muted-foreground">Endpoint</span>
-      {endpoint.kind === "direct" ? (
-        <>
-          <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 text-xs">
-              {endpoint.url}
-            </code>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Copy endpoint URL"
-              onClick={() => copyToClipboard(endpoint.url)}
-            >
-              <CopyIcon aria-hidden className="size-4" />
-            </Button>
-            {isCopied ? <span className="text-xs text-muted-foreground">Copied</span> : null}
-          </div>
-          {endpoint.reach !== "public" ? (
-            <span className="text-xs text-muted-foreground">
-              {endpoint.reach === "loopback" ? "Loopback only." : "Local network only."} Use this
-              environment&apos;s public HTTPS origin for remote apps.
-            </span>
-          ) : null}
-        </>
-      ) : (
-        <span className="text-xs text-muted-foreground">
-          Direct HTTPS origin required (relay does not proxy Client API):{" "}
-          <code>{endpoint.path}</code>
-        </span>
-      )}
+    <div className="space-y-1.5">
+      <CopyableUrlRow label="Endpoint" url={endpoint.url} copyLabel="Copy endpoint URL" />
+      {endpoint.reach !== "public" ? (
+        <p className="text-xs text-muted-foreground">
+          {endpoint.reach === "loopback" ? "Loopback only." : "Local network only."} Use this
+          environment&apos;s public HTTPS origin for remote apps.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -753,21 +849,18 @@ function CopyableUrlRow({
 }) {
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1 text-xs">{url}</code>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label={copyLabel}
-          onClick={() => copyToClipboard(url)}
-        >
-          <CopyIcon aria-hidden className="size-4" />
-        </Button>
-        {isCopied ? <span className="text-xs text-muted-foreground">Copied</span> : null}
-      </div>
+    <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
+      <span className="shrink-0 text-xs text-muted-foreground">{label}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{url}</span>
+      <Button
+        type="button"
+        size="icon-xs"
+        variant="ghost"
+        aria-label={copyLabel}
+        onClick={() => copyToClipboard(url)}
+      >
+        {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+      </Button>
     </div>
   );
 }
@@ -784,11 +877,89 @@ function A2AEndpointRows({
   const connection = { targetTag: prepared.target._tag, httpBaseUrl: prepared.httpBaseUrl };
   const endpointUrl = a2aEndpointUrl(connection, projectId);
   const agentCardUrl = a2aAgentCardUrl(connection, projectId);
-  if (endpointUrl === null || agentCardUrl === null) return null;
+  if (endpointUrl === null || agentCardUrl === null) {
+    const encoded = encodeURIComponent(projectId);
+    return (
+      <div className="space-y-1 text-xs text-muted-foreground">
+        <p>Direct HTTPS origin required (relay does not proxy A2A):</p>
+        <p className="font-mono text-foreground">/api/a2a/{encoded}</p>
+        <p className="font-mono text-foreground">/api/a2a/{encoded}/.well-known/agent-card.json</p>
+      </div>
+    );
+  }
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <CopyableUrlRow label="A2A endpoint" url={endpointUrl} copyLabel="Copy A2A endpoint URL" />
       <CopyableUrlRow label="Agent Card" url={agentCardUrl} copyLabel="Copy Agent Card URL" />
+    </div>
+  );
+}
+
+function AgentCardAuthToggle({
+  environmentId,
+  entry,
+  canWrite,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly entry: FideClientProjectEntry;
+  readonly canWrite: boolean;
+}) {
+  const runConfigure = useAtomCommand(configureClientAccessCommand, clientAccessCommandOptions);
+  const reload = useReloadList(environmentId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const a2a = entry.a2a;
+  if (a2a === undefined) return null;
+
+  async function toggle(checked: boolean) {
+    if (a2a === undefined) return;
+    setBusy(true);
+    setError(null);
+    const outcome = await runConfigure({
+      environmentId,
+      input: {
+        projectId: entry.projectId,
+        enabled: entry.enabled,
+        runtimeMode: entry.runtimeMode,
+        turnLimitSeconds: entry.turnLimitSeconds,
+        allowedOrigins: entry.allowedOrigins,
+        ...(entry.modelSelection === undefined ? {} : { modelSelection: entry.modelSelection }),
+        a2a: {
+          title: a2a.title,
+          description: a2a.description,
+          requireAuthForCard: checked,
+        },
+      },
+    });
+    setBusy(false);
+    if (outcome._tag === "Failure") {
+      setError(failureText(outcome));
+      return;
+    }
+    reload();
+  }
+
+  return (
+    <div className="space-y-2 border-b border-border/60 pb-3">
+      <label className="flex items-center justify-between gap-3 text-sm">
+        <span className="flex flex-col gap-0.5">
+          <span>Require API key for Agent Card</span>
+          <span className="text-xs text-muted-foreground">
+            A2A calls always require an API key. Turn this on to require one for the Agent Card URL
+            too.
+          </span>
+        </span>
+        <Switch
+          checked={a2a.requireAuthForCard}
+          onCheckedChange={(checked) => void toggle(checked)}
+          disabled={!canWrite || busy}
+        />
+      </label>
+      {error !== null ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -807,7 +978,11 @@ function KeysList({
   const reload = useReloadList(environmentId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<{ name: string; secret: string } | null>(null);
+  const [revealed, setRevealed] = useState<{
+    readonly name: string;
+    readonly secret: string;
+  } | null>(null);
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -851,7 +1026,38 @@ function KeysList({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
+      {revealed !== null ? (
+        <div className="space-y-2 rounded-lg border border-primary/40 bg-primary/5 p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-medium text-foreground">
+                Copy your new key “{revealed.name}”
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Shown once. Store it on your app&apos;s server (never in browser code).
+              </p>
+            </div>
+            <Button type="button" size="xs" variant="ghost" onClick={() => setRevealed(null)}>
+              Dismiss
+            </Button>
+          </div>
+          <div className="flex items-center gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-md bg-background/80 px-2.5 py-1.5 font-mono text-xs text-foreground">
+              {revealed.secret}
+            </code>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => copyToClipboard(revealed.secret)}
+            >
+              {isCopied ? "Copied" : "Copy key"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {entry.keys.length === 0 ? (
         <span className="text-xs text-muted-foreground">No keys yet.</span>
       ) : (
@@ -876,64 +1082,27 @@ function KeysList({
           ))}
         </ul>
       )}
+
       <form className="flex items-center gap-2" onSubmit={(event) => void create(event)}>
         <Input
           name="name"
           aria-label="Key name"
-          placeholder="Key name"
+          placeholder="Key name (e.g. Production backend)"
           maxLength={100}
           required
           disabled={!canWrite || busy}
-          className="min-w-0 flex-1 sm:max-w-64"
+          className="min-w-0 flex-1 sm:max-w-72"
         />
         <Button type="submit" variant="outline" disabled={!canWrite || busy}>
           Create key
         </Button>
       </form>
+
       {error !== null ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
       ) : null}
-      {revealed !== null ? (
-        <RevealedKeyDialog {...revealed} onClose={() => setRevealed(null)} />
-      ) : null}
     </div>
-  );
-}
-
-function RevealedKeyDialog({
-  name,
-  secret,
-  onClose,
-}: {
-  readonly name: string;
-  readonly secret: string;
-  readonly onClose: () => void;
-}) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
-  return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>Copy your new key</DialogTitle>
-          <DialogDescription>
-            This is the only time &quot;{name}&quot; is shown. Store it on your app&apos;s server
-            (never in browser code); if you lose it, revoke it and create another.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <code className="block break-all rounded-md bg-muted px-3 py-2 text-xs">{secret}</code>
-        </DialogPanel>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => copyToClipboard(secret)}>
-            {isCopied ? "Copied" : "Copy key"}
-          </Button>
-          <Button type="button" onClick={onClose}>
-            Done
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }

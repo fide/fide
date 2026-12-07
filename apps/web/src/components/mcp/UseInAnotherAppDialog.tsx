@@ -12,6 +12,7 @@ import {
   AuthRelayReadScope,
   type EnvironmentConnectReachability,
   type EnvironmentId,
+  type ProjectId,
   mcpClientScopes,
   sessionGrantsScope,
 } from "@t3tools/contracts";
@@ -55,12 +56,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { CommandBlock } from "../CommandBlock";
 import { AccessOption, accessConfig } from "../auth/ConnectAgentSurface";
-import {
-  FideMcpCheckingSkeleton,
-  FideModeSwitch,
-  FideUseInAnotherApp,
-} from "~/fide/client/FideUseInAnotherApp";
-import { useAccessEnvironment } from "../settings/useAccessEnvironment";
+import { FideMcpCheckingSkeleton, FideUseInAnotherApp } from "~/fide/client/FideUseInAnotherApp";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { RadioGroup } from "../ui/radio-group";
@@ -69,14 +65,17 @@ import { WizardFooter, WizardHeader, WizardPanel, WizardSteps } from "../ui/wiza
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 
-const requestAtom = Atom.make<{ readonly environmentId: EnvironmentId | null } | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mcp:use-in-another-app"),
-);
+const requestAtom = Atom.make<{
+  readonly environmentId: EnvironmentId | null;
+  readonly projectId: ProjectId | null;
+} | null>(null).pipe(Atom.keepAlive, Atom.withLabel("mcp:use-in-another-app"));
 
 /** Opens the wizard for `environmentId`, or for the one Sharing & access picks when null. */
-export function openUseInAnotherApp(environmentId: EnvironmentId | null): void {
-  appAtomRegistry.set(requestAtom, { environmentId });
+export function openUseInAnotherApp(
+  environmentId: EnvironmentId | null,
+  projectId: ProjectId | null = null,
+): void {
+  appAtomRegistry.set(requestAtom, { environmentId, projectId });
 }
 
 const close = () => appAtomRegistry.set(requestAtom, null);
@@ -84,35 +83,66 @@ const close = () => appAtomRegistry.set(requestAtom, null);
 /** Hosted once at the root, so Cmd-K and Settings can open it from anywhere. */
 export function UseInAnotherAppDialogHost() {
   const request = useAtomValue(requestAtom);
-  return request === null ? null : <UseInAnotherAppDialog requested={request.environmentId} />;
+  return request === null ? null : (
+    <UseInAnotherAppDialog
+      requested={request.environmentId}
+      requestedProjectId={request.projectId}
+    />
+  );
 }
 
-function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
-  const { environment, label } = useAccessEnvironment(requested);
+function UseInAnotherAppDialog({
+  requested,
+  requestedProjectId,
+}: {
+  readonly requested: EnvironmentId | null;
+  readonly requestedProjectId: ProjectId | null;
+}) {
   const gt = useGT();
-  const title = `${gt`Use T3 Code in another app`} · ${label ?? "T3 Code"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
-      <FideUseInAnotherApp environment={environment} title={title} onClose={close}>
-        {environment !== null && hasCloudPublicConfig() ? (
-          <Wizard key={environment.environmentId} environment={environment} title={title} />
-        ) : (
-          <>
-            <WizardHeader title={title}>
-              <FideModeSwitch />
-            </WizardHeader>
-            <WizardPanel>
-              <GateMessage
-                title={
-                  environment === null
-                    ? gt`Connect to an environment first.`
-                    : gt`T3 Connect is not available in this build.`
-                }
-              />
-            </WizardPanel>
-          </>
-        )}
-      </FideUseInAnotherApp>
+      <FideUseInAnotherApp
+        requestedEnvironmentId={requested}
+        requestedProjectId={requestedProjectId}
+        onClose={close}
+        renderMcp={({ environment, label, onBackToTarget }) => {
+          const title = `${gt`Use T3 Code in another app`} · ${label || "T3 Code"}`;
+          return hasCloudPublicConfig() ? (
+            <Wizard
+              key={environment.environmentId}
+              environment={environment}
+              title={title}
+              targetLabel={label}
+              onBackToTarget={onBackToTarget}
+            />
+          ) : (
+            <>
+              <WizardHeader title={title}>
+                <WizardSteps
+                  steps={["Target", "App", "Connect"]}
+                  currentStep={1}
+                  summaries={[label, null, null]}
+                  isStepDisabled={(index) => index > 1}
+                  onStepChange={(index) => {
+                    if (index === 0) onBackToTarget();
+                  }}
+                />
+              </WizardHeader>
+              <WizardPanel>
+                <GateMessage title={gt`T3 Connect is not available in this build.`} />
+              </WizardPanel>
+              <WizardFooter>
+                <Button variant="outline" onClick={onBackToTarget}>
+                  <T>Back</T>
+                </Button>
+                <Button variant="outline" onClick={close}>
+                  <T>Cancel</T>
+                </Button>
+              </WizardFooter>
+            </>
+          );
+        }}
+      />
     </Dialog>
   );
 }
@@ -129,9 +159,13 @@ type Choice = McpApp | "other";
 function Wizard({
   environment,
   title,
+  targetLabel,
+  onBackToTarget,
 }: {
   readonly environment: EnvironmentPresentation;
   readonly title: string;
+  readonly targetLabel: string;
+  readonly onBackToTarget: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -147,7 +181,15 @@ function Wizard({
     environment.serverConfig?.environment.capabilities.mcpHostedApproval === true;
   const steps = hostedApproval ? HOSTED_APPROVAL_STEPS : STEPS;
   const shownStep = hostedApproval && step === 2 ? 1 : step;
+  const currentWizardStep = open ? shownStep + 1 : 1;
   const next = () => setStep(step === 0 ? (hostedApproval ? 2 : 1) : 2);
+  const back = () => {
+    if (!open || step === 0) {
+      onBackToTarget();
+      return;
+    }
+    setStep(step === 2 && !hostedApproval ? 1 : 0);
+  };
   const levelsHeading =
     choice === null || choice === "other"
       ? gt`What can the app do?`
@@ -155,15 +197,20 @@ function Wizard({
   return (
     <>
       <WizardHeader title={title}>
-        <FideModeSwitch />
-        {open ? (
-          <WizardSteps
-            steps={steps.map((label) => m(label))}
-            currentStep={shownStep}
-            isStepDisabled={(index) => index > shownStep}
-            onStepChange={(index) => setStep(hostedApproval && index === 1 ? 2 : (index as Step))}
-          />
-        ) : null}
+        <WizardSteps
+          steps={["Target", ...steps.map((label) => m(label))]}
+          currentStep={currentWizardStep}
+          summaries={[targetLabel, ...steps.map(() => null)]}
+          isStepDisabled={(index) => index > currentWizardStep}
+          onStepChange={(index) => {
+            if (index === 0) {
+              onBackToTarget();
+              return;
+            }
+            const mcpIndex = index - 1;
+            setStep(hostedApproval && mcpIndex === 1 ? 2 : (mcpIndex as Step));
+          }}
+        />
       </WizardHeader>
       <WizardPanel>
         {gate.gate.kind !== "open" ? (
@@ -202,26 +249,30 @@ function Wizard({
           />
         ) : null}
       </WizardPanel>
-      {open ? (
-        <WizardFooter
-          leading={step === 2 ? <ManageAccessButton environment={environment} /> : undefined}
-        >
-          {step === 1 ? (
-            <Button variant="outline" onClick={() => setStep(0)}>
-              <T>Back</T>
-            </Button>
-          ) : null}
-          {step === 2 ? (
-            <Button onClick={close}>
-              <T>Done</T>
-            </Button>
-          ) : (
-            <Button disabled={step === 0 ? choice === null : access === null} onClick={next}>
-              <T>Next</T>
-            </Button>
-          )}
-        </WizardFooter>
-      ) : null}
+      <WizardFooter
+        leading={open && step === 2 ? <ManageAccessButton environment={environment} /> : undefined}
+      >
+        <Button variant="outline" onClick={back}>
+          <T>Back</T>
+        </Button>
+        {!open || step !== 2 ? (
+          <Button variant="outline" onClick={close}>
+            <T>Cancel</T>
+          </Button>
+        ) : null}
+        {open && step === 2 ? (
+          <Button onClick={close}>
+            <T>Done</T>
+          </Button>
+        ) : (
+          <Button
+            disabled={!open || (step === 0 ? choice === null : access === null)}
+            onClick={next}
+          >
+            <T>Next</T>
+          </Button>
+        )}
+      </WizardFooter>
     </>
   );
 }

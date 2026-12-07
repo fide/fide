@@ -1879,6 +1879,7 @@ function OpenCommandPaletteDialog(props: {
           (paletteRouteTarget?.kind === "server"
             ? paletteRouteTarget.threadRef.environmentId
             : null),
+        currentProjectId,
       );
     },
   });

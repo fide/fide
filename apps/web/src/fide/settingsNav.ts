@@ -64,12 +64,6 @@ export const FIDE_SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("extensions skills tools folder")],
   },
   {
-    id: "client-api",
-    title: "Client API",
-    to: "/settings/access",
-    searchTerms: ["client sdk api key cors origin endpoint outside app external custom client"],
-  },
-  {
     id: "workspace-details",
     title: "Workspace settings",
     to: "/settings/workspace",
