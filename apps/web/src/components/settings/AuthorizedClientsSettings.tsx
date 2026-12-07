@@ -1,19 +1,12 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@t3tools/shared/authScopeOptions";
 import { PlugIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import { type ReactNode, memo, useId, useRef, useState } from "react";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import {
   AuthAccessWriteScope,
-  AuthDiagnosticsReadScope,
-  AuthOrchestrationReadScope,
-  AuthFilesystemReadScope,
-  AuthRelayConfigureScope,
   AuthStandardClientScopes,
-  AuthTerminalOperateScope,
-  AuthTerminalReadScope,
   type AuthEnvironmentScope,
   type AuthGrantScope,
   type AuthPairingCredentialResult,
@@ -38,7 +31,8 @@ import {
 } from "./ConnectionsSettings.logic";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { Input } from "../ui/input";
-import { Checkbox } from "../ui/checkbox";
+import { FideEditSessionScopesButton } from "../../fide/FideEditSessionScopesButton";
+import { FidePairingScopePicker, FidePairingScopePresets } from "../../fide/FidePairingScopePicker";
 import {
   Dialog,
   DialogFooter,
@@ -341,7 +335,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                 {shareablePairingUrl ? gt`Show link` : gt`Show code`}
               </DialogTrigger>
             )}
-            <DialogPopup className="max-w-md">
+            <DialogPopup className="max-w-3xl">
               <DialogHeader>
                 <DialogTitle>
                   {isRevealValueUrl
@@ -496,6 +490,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
 });
 
 type ConnectedClientListRowProps = {
+  environmentId: EnvironmentId | null;
   clientSession: ServerClientSessionRecord;
   revokingClientSessionId: string | null;
   onRevokeSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
@@ -503,6 +498,7 @@ type ConnectedClientListRowProps = {
 };
 
 const ConnectedClientListRow = memo(function ConnectedClientListRow({
+  environmentId,
   clientSession,
   revokingClientSessionId,
   onRevokeSession,
@@ -562,6 +558,11 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
           </p>
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+          <FideEditSessionScopesButton
+            environmentId={environmentId}
+            clientSession={clientSession}
+            canEdit={canRevoke}
+          />
           {!clientSession.current ? (
             <Button
               size="xs"
@@ -612,8 +613,6 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
     ...AuthStandardClientScopes,
   ]);
   const selectedScopes = pairingScopes.filter((scope) => delegatableScopes.includes(scope));
-  const terminalSelected = selectedScopes.includes(AuthTerminalOperateScope);
-  const relayAdminSelected = selectedScopes.includes(AuthRelayConfigureScope);
   const [isCreatingPairingLink, setIsCreatingPairingLink] = useState(false);
 
   const handlePairingDialogOpenChange = (open: boolean) => {
@@ -703,7 +702,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             }
           />
         ) : null}
-        <DialogPopup className="max-w-md">
+        <DialogPopup className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>
               <T>Create pairing link</T>
@@ -744,82 +743,25 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                     <T>Limit what the paired client can do.</T>
                   </p>
                 </div>
-                <div className="flex gap-1">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={isCreatingPairingLink}
-                    onClick={() =>
-                      setPairingScopes(
-                        [
-                          AuthOrchestrationReadScope,
-                          AuthFilesystemReadScope,
-                          AuthDiagnosticsReadScope,
-                          AuthTerminalReadScope,
-                        ].filter((scope) => delegatableScopes.includes(scope)),
-                      )
-                    }
-                  >
-                    <T>Read only</T>
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={isCreatingPairingLink}
-                    onClick={() =>
-                      setPairingScopes(
-                        AuthStandardClientScopes.filter((scope) =>
-                          delegatableScopes.includes(scope),
-                        ),
-                      )
-                    }
-                  >
-                    {gt({ context: "standard permission preset" })`Standard`}
-                  </Button>
-                </div>
+                <FidePairingScopePresets
+                  delegatableScopes={delegatableScopes}
+                  selectedScopes={selectedScopes}
+                  disabled={isCreatingPairingLink}
+                  onSelectScopes={setPairingScopes}
+                  resolveMessage={m}
+                />
               </div>
-              <div className="divide-y divide-border/60 rounded-lg border border-input bg-muted/25">
-                {PAIRING_SCOPE_OPTIONS.filter(({ scope }) => delegatableScopes.includes(scope)).map(
-                  ({ scope, title, description }) => (
-                    <label
-                      key={scope}
-                      className="flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors hover:bg-muted/40"
-                    >
-                      <Checkbox
-                        className="mt-0.5"
-                        checked={pairingScopes.includes(scope)}
-                        disabled={isCreatingPairingLink}
-                        onCheckedChange={(checked) => togglePairingScope(scope, checked === true)}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-medium text-foreground">
-                          {m(title)}
-                        </span>
-                        <span className="block text-xs leading-snug text-muted-foreground">
-                          {m(description)}
-                        </span>
-                        {terminalSelected && scope === AuthTerminalOperateScope ? (
-                          <span className="block text-xs text-warning">
-                            {gt`Terminal commands can read or change files within the server account’s permissions.`}
-                          </span>
-                        ) : null}
-                        {relayAdminSelected && scope === AuthRelayConfigureScope ? (
-                          <span className="block text-xs text-warning">
-                            {gt`This client can change who can issue pairing credentials.`}
-                          </span>
-                        ) : null}
-                      </span>
-                    </label>
-                  ),
-                )}
-              </div>
+              <FidePairingScopePicker
+                delegatableScopes={delegatableScopes}
+                pairingScopes={pairingScopes}
+                selectedScopes={selectedScopes}
+                disabled={isCreatingPairingLink}
+                onToggle={togglePairingScope}
+                resolveMessage={m}
+              />
               {selectedScopes.length === 0 ? (
                 <p className="text-xs text-destructive">
                   <T>Select at least one permission.</T>
-                </p>
-              ) : selectedScopes.includes(AuthAccessWriteScope) ? (
-                <p className="text-xs text-warning">
-                  <T>This client can create or revoke access for other devices.</T>
                 </p>
               ) : null}
             </section>
@@ -846,6 +788,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
 });
 
 type PairingClientsListProps = {
+  environmentId: EnvironmentId | null;
   servedByEnvironment: boolean;
   endpointUrl: string | null | undefined;
   endpoints: ReadonlyArray<AdvertisedEndpoint>;
@@ -863,6 +806,7 @@ type PairingClientsListProps = {
 };
 
 export const PairingClientsList = memo(function PairingClientsList({
+  environmentId,
   servedByEnvironment,
   endpointUrl,
   endpoints,
@@ -899,6 +843,7 @@ export const PairingClientsList = memo(function PairingClientsList({
       {clientSessions.map((clientSession) => (
         <ConnectedClientListRow
           key={clientSession.sessionId}
+          environmentId={environmentId}
           clientSession={clientSession}
           revokingClientSessionId={revokingClientSessionId}
           onRevokeSession={onRevokeClientSession}

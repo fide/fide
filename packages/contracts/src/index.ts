@@ -8,6 +8,7 @@ export * from "./auth.ts";
 export * from "./environment.ts";
 export * from "./fidePlugins.ts";
 export * from "./fideClient.ts";
+export * from "./fideAuth.ts";
 export * from "./fideProviderEligibility.ts";
 export * from "./environmentHttp.ts";
 export * from "./relayClient.ts";

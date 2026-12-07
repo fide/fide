@@ -261,6 +261,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.fideClientConfigure]: "server",
   [WS_METHODS.fideClientCreateKey]: "server",
   [WS_METHODS.fideClientRevokeKey]: "server",
+  [WS_METHODS.fideAuthUpdateClientSessionScopes]: "server",
   [WS_METHODS.fideProvidersEligibility]: "server",
   [WS_METHODS.fidePluginsSetToolOverride]: "server",
   [WS_METHODS.fidePluginsInspectMcpServer]: "server",

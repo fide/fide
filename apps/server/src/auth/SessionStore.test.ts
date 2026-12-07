@@ -116,6 +116,52 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect("closes a session's sockets when its scopes change and persists the new scopes", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const owner = yield* sessions.issue({ subject: "owner" });
+      const client = yield* sessions.issue({
+        ...relaySessionInput,
+        scopes: ["orchestration:read", "orchestration:operate"],
+      });
+      yield* sessions.markConnected(client.sessionId);
+      const ownerInvalidated = yield* Deferred.make<void>();
+      yield* sessions
+        .awaitInvalidation(owner.sessionId)
+        .pipe(
+          Effect.andThen(Deferred.succeed(ownerInvalidated, undefined)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+      const watcher = yield* sessions
+        .awaitInvalidation(client.sessionId, relaySessionInput.proofKeyThumbprint)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+
+      const updated = yield* sessions.setScopes(client.sessionId, ["orchestration:read"]);
+      expect(Option.map(updated, (session) => session.scopes)).toEqual(
+        Option.some(["orchestration:read"]),
+      );
+      yield* Fiber.join(watcher);
+      expect(yield* Deferred.isDone(ownerInvalidated)).toBe(false);
+      expect((yield* sessions.verify(client.token)).scopes).toEqual(["orchestration:read"]);
+      // A reconnect with the new scopes stays open until they change again.
+      const reconnected = yield* Deferred.make<void>();
+      yield* sessions
+        .awaitInvalidation(client.sessionId, relaySessionInput.proofKeyThumbprint)
+        .pipe(
+          Effect.andThen(Deferred.succeed(reconnected, undefined)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+      yield* sessions.markDisconnected(client.sessionId);
+      yield* sessions.markConnected(client.sessionId);
+      expect(yield* Deferred.isDone(reconnected)).toBe(false);
+
+      yield* sessions.revoke(client.sessionId);
+      expect(yield* sessions.setScopes(client.sessionId, ["orchestration:read"])).toEqual(
+        Option.none(),
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
   it.effect("expires a connected session at its credential deadline", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

@@ -355,6 +355,18 @@ export class SessionRevocationError extends Schema.TaggedError<SessionRevocation
   }
 }
 
+export class SessionScopesUpdateError extends Schema.TaggedError<SessionScopesUpdateError>()(
+  "SessionScopesUpdateError",
+  {
+    sessionId: AuthSessionId,
+    ...sessionCredentialInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return "Failed to update session scopes.";
+  }
+}
+
 export class OtherSessionsRevocationError extends Schema.TaggedError<OtherSessionsRevocationError>()(
   "OtherSessionsRevocationError",
   {
@@ -387,6 +399,7 @@ export const SessionCredentialInternalError = Schema.Union([
   WebSocketTokenVerificationError,
   ActiveSessionsListError,
   SessionRevocationError,
+  SessionScopesUpdateError,
   OtherSessionsRevocationError,
   ProofKeySessionsError,
 ]);
@@ -473,6 +486,14 @@ export class SessionStore extends Context.Service<
     readonly revoke: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<boolean, SessionCredentialInternalError>;
+    /**
+     * Replaces a live session's scopes. Its live sockets close, so they reconnect with the new
+     * scopes. None when the session is revoked, expired or missing.
+     */
+    readonly setScopes: (
+      sessionId: AuthSessionId,
+      scopes: ReadonlyArray<AuthEnvironmentScope>,
+    ) => Effect.Effect<Option.Option<AuthClientSession>, SessionCredentialInternalError>;
     readonly revokeAllExcept: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
@@ -487,6 +508,8 @@ export class SessionStore extends Context.Service<
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
   }
 >()("t3/auth/SessionStore") {}
+
+const scopeSetKey = (scopes: ReadonlyArray<AuthEnvironmentScope>) => scopes.toSorted().join(" ");
 
 const SIGNING_SECRET_NAME = "server-signing-key";
 const DEFAULT_SESSION_TTL = Duration.days(30);
@@ -1202,6 +1225,18 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const setScopes: SessionStore["Service"]["setScopes"] = Effect.fn("SessionStore.setScopes")(
+    function* (sessionId, scopes) {
+      const updated = yield* authSessions.setScopes({ sessionId, scopes });
+      if (!updated) return Option.none<AuthClientSession>();
+      const session = yield* loadActiveSession(sessionId);
+      if (Option.isSome(session)) yield* emitUpsert(session.value);
+      return session;
+    },
+    (effect, sessionId) =>
+      Effect.mapError(effect, (cause) => new SessionScopesUpdateError({ sessionId, cause })),
+  );
+
   const proofKeyThumbprintOf: SessionStore["Service"]["proofKeyThumbprintOf"] = (sessionId) =>
     authSessions
       .getProofKeyThumbprint({ sessionId })
@@ -1287,20 +1322,33 @@ const make = Effect.gen(function* () {
                 ),
               ),
           );
-        // Revoking any session the socket has used closes it. Events only wake this loop
-        // and the rows decide: revocations are written before they are published, and
-        // clientRemoved also reports an expired session losing its last socket.
+        // Revoking any session the socket has used, or changing its scopes, closes it. Events
+        // only wake this loop and the rows decide: revocations and scope changes are written
+        // before they are published, and clientRemoved also reports an expired session losing
+        // its last socket.
         const chain = [sessionId];
+        const chainScopes = new Map([[sessionId, scopeSetKey(original.value.scopes)]]);
         const nextRemoval = Effect.gen(function* () {
           while (true) {
             const change = yield* PubSub.take(subscription);
-            if (change.type === "clientRemoved" && chain.includes(change.sessionId)) return;
+            const changedId =
+              change.type === "clientRemoved" ? change.sessionId : change.clientSession.sessionId;
+            if (chain.includes(changedId)) return;
           }
         });
         let current = original.value;
         while (true) {
           const rows = yield* Effect.forEach(chain, readRow);
-          if (rows.some((row) => Option.isNone(row) || row.value.revokedAt !== null)) return;
+          if (
+            rows.some(
+              (row) =>
+                Option.isNone(row) ||
+                row.value.revokedAt !== null ||
+                chainScopes.get(row.value.sessionId) !== scopeSetKey(row.value.scopes),
+            )
+          ) {
+            return;
+          }
           // Renewal moves a session's expiry in place, so the snapshot can be stale.
           const currentRow = rows.at(-1);
           if (currentRow !== undefined && Option.isSome(currentRow)) current = currentRow.value;
@@ -1332,6 +1380,7 @@ const make = Effect.gen(function* () {
             return;
           }
           chain.push(successorId);
+          chainScopes.set(successorId, scopeSetKey(successor.value.scopes));
           current = successor.value;
         }
       }),
@@ -1353,6 +1402,7 @@ const make = Effect.gen(function* () {
       return Stream.fromPubSub(changesPubSub);
     },
     revoke,
+    setScopes,
     revokeAllExcept,
     proofKeyThumbprintOf,
     revokeByProofKey,

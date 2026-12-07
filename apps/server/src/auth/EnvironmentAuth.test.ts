@@ -1,6 +1,10 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthAdministrativeClientScopes, connectDeviceVerificationCode } from "@t3tools/contracts";
+import {
+  AuthAdministrativeClientScopes,
+  AuthSessionId,
+  connectDeviceVerificationCode,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -430,6 +434,93 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         yield* TestClock.adjust("30 days");
         expect(yield* use(used)).toBe("refused");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("updates another client session's scopes within the caller's own grants", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const caller = yield* serverAuth.issueSession({
+          label: "Manager",
+          scopes: ["orchestration:read", "orchestration:operate", "access:read", "access:write"],
+        });
+        const target = yield* serverAuth.issueSession({
+          label: "Phone",
+          scopes: ["orchestration:read"],
+        });
+        const update = (sessionId: AuthSessionId, scopes: ReadonlyArray<"orchestration:read">) =>
+          serverAuth.updateClientSessionScopes({ callerSession: caller, sessionId, scopes });
+        const rejection = (
+          effect: Effect.Effect<unknown, { readonly _tag: string; readonly message: string }>,
+        ) =>
+          effect.pipe(
+            Effect.flip,
+            Effect.map((error) => [error._tag, error.message] as const),
+          );
+        const targetScopes = () =>
+          serverAuth
+            .authenticateHttpRequest(makeBearerRequest(target.token))
+            .pipe(Effect.map((session) => session.scopes));
+
+        const granted = yield* serverAuth.updateClientSessionScopes({
+          callerSession: caller,
+          sessionId: target.sessionId,
+          scopes: ["orchestration:read", "orchestration:operate", "orchestration:read"],
+        });
+        expect(granted).toMatchObject({
+          sessionId: target.sessionId,
+          permissions: ["orchestration:read", "orchestration:operate"],
+          current: false,
+        });
+        expect(yield* targetScopes()).toEqual(["orchestration:read", "orchestration:operate"]);
+
+        yield* update(target.sessionId, ["orchestration:read"]);
+        expect(yield* targetScopes()).toEqual(["orchestration:read"]);
+        const listed = (yield* serverAuth.listClientSessions(caller.sessionId)).find(
+          (session) => session.sessionId === target.sessionId,
+        );
+        expect(listed?.permissions).toEqual(["orchestration:read"]);
+
+        const escalation = yield* rejection(
+          serverAuth.updateClientSessionScopes({
+            callerSession: caller,
+            sessionId: target.sessionId,
+            scopes: ["orchestration:read", "settings:write"],
+          }),
+        );
+        expect(escalation[0]).toBe("ServerAuthClientSessionScopesRejectedError");
+        expect(escalation[1]).toContain("settings:write");
+        expect(yield* targetScopes()).toEqual(["orchestration:read"]);
+
+        expect(
+          (yield* rejection(
+            serverAuth.updateClientSessionScopes({
+              callerSession: caller,
+              sessionId: target.sessionId,
+              scopes: [],
+            }),
+          ))[0],
+        ).toBe("ServerAuthClientSessionScopesRejectedError");
+
+        const ownRejection = yield* rejection(
+          serverAuth.updateClientSessionScopes({
+            callerSession: caller,
+            sessionId: caller.sessionId,
+            scopes: ["orchestration:read", "access:write"],
+          }),
+        );
+        expect(ownRejection[0]).toBe("ServerAuthClientSessionScopesRejectedError");
+        expect(ownRejection[1]).toContain("current session");
+
+        expect(
+          (yield* rejection(
+            update(AuthSessionId.make("missing-session"), ["orchestration:read"]),
+          ))[1],
+        ).toContain("unknown, revoked, or expired");
+        yield* serverAuth.revokeSession(target.sessionId);
+        expect((yield* rejection(update(target.sessionId, ["orchestration:read"])))[1]).toContain(
+          "unknown, revoked, or expired",
+        );
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
     it.effect("preserves pairing grants after rejecting scopes they do not grant", () =>

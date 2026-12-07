@@ -12,6 +12,7 @@ import {
   type AuthConnectDevice,
   type AuthCreatePairingCredentialInput,
   type AuthEnvironmentScope,
+  type AuthGrantScope,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
   type AuthSessionId,
@@ -24,6 +25,7 @@ import {
   DpopFailureReason,
   type DpopFailureReason as DpopFailureReasonType,
   mcpClientScopes,
+  sessionGrantsScope,
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
@@ -235,6 +237,17 @@ export class ServerAuthSessionRevocationError extends Schema.TaggedError<ServerA
   }
 }
 
+export class ServerAuthSessionScopesUpdateError extends Schema.TaggedError<ServerAuthSessionScopesUpdateError>()(
+  "ServerAuthSessionScopesUpdateError",
+  {
+    ...serverAuthInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return "Failed to update session scopes.";
+  }
+}
+
 export class ServerAuthOtherSessionsRevocationError extends Schema.TaggedError<ServerAuthOtherSessionsRevocationError>()(
   "ServerAuthOtherSessionsRevocationError",
   {
@@ -383,6 +396,7 @@ export const ServerAuthInternalError = Schema.Union([
   ServerAuthSessionTokenIssueError,
   ServerAuthSessionsListError,
   ServerAuthSessionRevocationError,
+  ServerAuthSessionScopesUpdateError,
   ServerAuthOtherSessionsRevocationError,
   ServerAuthWebSocketTokenIssueError,
   ServerAuthDpopReplayStateRecordError,
@@ -498,6 +512,12 @@ export class ServerAuthForbiddenOperationError extends Schema.TaggedError<Server
     return "The current authentication session cannot revoke itself.";
   }
 }
+
+/** A client session scope change the caller may not make; the message says why. */
+export class ServerAuthClientSessionScopesRejectedError extends Schema.TaggedError<ServerAuthClientSessionScopesRejectedError>()(
+  "ServerAuthClientSessionScopesRejectedError",
+  { message: Schema.String },
+) {}
 
 export class EnvironmentAuth extends Context.Service<
   EnvironmentAuth,
@@ -625,6 +645,18 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeOtherClientSessions: (
       currentSessionId: AuthSessionId,
     ) => Effect.Effect<number, ServerAuthInternalError>;
+    /**
+     * Replaces a client session's scopes with ones the caller holds. Its live sockets close, so
+     * they reconnect with the new scopes.
+     */
+    readonly updateClientSessionScopes: (input: {
+      readonly callerSession: Pick<AuthenticatedSession, "sessionId" | "scopes">;
+      readonly sessionId: AuthSessionId;
+      readonly scopes: ReadonlyArray<AuthGrantScope>;
+    }) => Effect.Effect<
+      AuthClientSession,
+      ServerAuthClientSessionScopesRejectedError | ServerAuthInternalError
+    >;
     readonly authenticateHttpRequest: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError>;
@@ -1520,6 +1552,33 @@ export const make = Effect.gen(function* () {
     return yield* revokeClient(targetSessionId);
   });
 
+  const updateClientSessionScopes: EnvironmentAuth["Service"]["updateClientSessionScopes"] =
+    Effect.fn("EnvironmentAuth.updateClientSessionScopes")(function* (input) {
+      const reject = (message: string) =>
+        Effect.fail(new ServerAuthClientSessionScopesRejectedError({ message }));
+      if (input.callerSession.sessionId === input.sessionId) {
+        return yield* reject("You cannot edit the permissions of your current session.");
+      }
+      const scopes = [...new Set(input.scopes)];
+      if (scopes.length === 0) {
+        return yield* reject("Choose at least one permission, or revoke the session instead.");
+      }
+      const caller = { authenticated: true, permissions: input.callerSession.scopes };
+      const notHeld = scopes.filter((scope) => !sessionGrantsScope(caller, scope));
+      if (notHeld.length > 0) {
+        return yield* reject(
+          `You can only grant permissions your own session has. Missing: ${notHeld.join(", ")}.`,
+        );
+      }
+      const updated = yield* sessions
+        .setScopes(input.sessionId, scopes)
+        .pipe(Effect.mapError((cause) => new ServerAuthSessionScopesUpdateError({ cause })));
+      if (Option.isNone(updated)) {
+        return yield* reject("That session is unknown, revoked, or expired.");
+      }
+      return { ...updated.value, ...authScopeResponse(updated.value.scopes), current: false };
+    });
+
   const revokeOtherClientSessions: EnvironmentAuth["Service"]["revokeOtherClientSessions"] =
     Effect.fn("EnvironmentAuth.revokeOtherClientSessions")(function* (currentSessionId) {
       const currentProofKey = yield* sessions
@@ -1789,6 +1848,7 @@ export const make = Effect.gen(function* () {
     listClientSessions,
     revokeClient,
     revokeClientSession,
+    updateClientSessionScopes,
     revokeOtherClientSessions,
     authenticateHttpRequest,
     authenticateWebSocketUpgrade,

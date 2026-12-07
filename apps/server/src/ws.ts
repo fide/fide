@@ -1696,6 +1696,7 @@ export const layerWsRpc = (
       const fideTurnGuard = yield* makeConnectionProviderTurnGuard(fideCaller);
       const fideTurnGate = turnGateFor(fideTurnGuard);
       const fideRpcHandlers = yield* makeFideRpcHandlers({
+        currentSession,
         projectStore,
         providerRegistry,
         turnGuard: fideTurnGuard,

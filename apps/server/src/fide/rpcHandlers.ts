@@ -1,4 +1,10 @@
-import { FideProviderEligibilityError, FidePluginError, WS_METHODS } from "@t3tools/contracts";
+import {
+  FideAuthError,
+  type FideAuthUpdateClientSessionScopesInput,
+  FideProviderEligibilityError,
+  FidePluginError,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -7,6 +13,7 @@ import * as Path from "effect/Path";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import type * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerConfig from "../config.ts";
@@ -48,11 +55,13 @@ const registeredWorkspacesError = () =>
 
 /** Handlers for the `fide.*` RPCs; ws.ts spreads them into its map. */
 export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(function* (input: {
+  readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly projectStore: ProjectStore.ProjectStoreV2["Service"];
   readonly providerRegistry: ProviderRegistry.ProviderRegistry["Service"];
   readonly turnGuard: ProviderTurnGuard;
 }) {
-  const { projectStore, providerRegistry, turnGuard } = input;
+  const { currentSession, projectStore, providerRegistry, turnGuard } = input;
+  const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
   const config = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const hostEnvironment = yield* HostProcess.Environment;
@@ -101,6 +110,25 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       getProviders: providerRegistry.getProviders,
       managedPolicy: serverSettings.managedPolicy,
     }),
+    [WS_METHODS.fideAuthUpdateClientSessionScopes]: (
+      update: FideAuthUpdateClientSessionScopesInput,
+    ) =>
+      environmentAuth.updateClientSessionScopes({ ...update, callerSession: currentSession }).pipe(
+        Effect.tapError((error) =>
+          error._tag === "ServerAuthClientSessionScopesRejectedError"
+            ? Effect.void
+            : Effect.logError("Failed to update client session scopes.", error),
+        ),
+        Effect.mapError(
+          (error) =>
+            new FideAuthError({
+              message:
+                error._tag === "ServerAuthClientSessionScopesRejectedError"
+                  ? error.message
+                  : "Fide couldn't update this session's permissions.",
+            }),
+        ),
+      ),
     [WS_METHODS.fideProvidersEligibility]: () =>
       turnGuard.eligibility().pipe(
         Effect.mapError(

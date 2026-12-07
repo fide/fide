@@ -102,6 +102,12 @@ export const RevokeAuthSessionsByProofKeyInput = Schema.Struct({
 });
 export type RevokeAuthSessionsByProofKeyInput = typeof RevokeAuthSessionsByProofKeyInput.Type;
 
+export const SetAuthSessionScopesInput = Schema.Struct({
+  sessionId: AuthSessionId,
+  scopes: AuthEnvironmentScopes,
+});
+export type SetAuthSessionScopesInput = typeof SetAuthSessionScopesInput.Type;
+
 export const SetAuthSessionLastConnectedAtInput = Schema.Struct({
   sessionId: AuthSessionId,
   lastConnectedAt: Schema.DateTimeUtcFromString,
@@ -136,6 +142,10 @@ export class AuthSessionRepository extends Context.Service<
     readonly revokeAllExcept: (
       input: RevokeOtherAuthSessionsInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    /** Replaces a live session's scopes; false when it is revoked or missing. */
+    readonly setScopes: (
+      input: SetAuthSessionScopesInput,
+    ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
     readonly setLastConnectedAt: (
       input: SetAuthSessionLastConnectedAtInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
@@ -349,6 +359,19 @@ export const make = Effect.gen(function* () {
       `,
   });
 
+  const setScopesRows = SqlSchema.findAll({
+    Request: SetAuthSessionScopesInput,
+    Result: Schema.Struct({ sessionId: AuthSessionId }),
+    execute: ({ sessionId, scopes }) =>
+      sql`
+        UPDATE auth_sessions
+        SET scopes = ${JSON.stringify(scopes)}
+        WHERE session_id = ${sessionId}
+          AND revoked_at IS NULL
+        RETURNING session_id AS "sessionId"
+      `,
+  });
+
   const revokeSessionRows = SqlSchema.findAll({
     Request: RevokeAuthSessionInput,
     Result: Schema.Struct({ sessionId: AuthSessionId }),
@@ -525,6 +548,18 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows.length > 0),
     );
 
+  const setScopes: AuthSessionRepository["Service"]["setScopes"] = (input) =>
+    setScopesRows(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.setScopes:query",
+          "AuthSessionRepository.setScopes:decodeRows",
+          { sessionId: input.sessionId },
+        ),
+      ),
+      Effect.map((rows) => rows.length > 0),
+    );
+
   const extend: AuthSessionRepository["Service"]["extend"] = (input) =>
     extendSessionRows(input).pipe(
       Effect.mapError(
@@ -595,6 +630,7 @@ export const make = Effect.gen(function* () {
     revoke,
     extend,
     revokeAllExcept,
+    setScopes,
     setLastConnectedAt,
     getProofKeyThumbprint,
     revokeByProofKey,

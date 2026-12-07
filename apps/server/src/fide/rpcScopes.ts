@@ -52,6 +52,8 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fideClientConfigure]: AuthAccessWriteScope,
   [WS_METHODS.fideClientCreateKey]: AuthAccessWriteScope,
   [WS_METHODS.fideClientRevokeKey]: AuthAccessWriteScope,
+  // The handler also limits the new scopes to the caller's own.
+  [WS_METHODS.fideAuthUpdateClientSessionScopes]: AuthAccessWriteScope,
   // The caller's own provider eligibility, which the model picker and provider setup show.
   [WS_METHODS.fideProvidersEligibility]: AuthOrchestrationReadScope,
 } as const;
