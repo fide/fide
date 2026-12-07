@@ -93,8 +93,6 @@ describe("isClientConfigDirty", () => {
   it("detects clean and dirty SDK drafts", () => {
     const cleanDraft = {
       surface: "sdk" as const,
-      enabled: true,
-      a2aEnabled: false,
       runtimeMode: "auto-accept-edits" as const,
       turnLimitSeconds: "300",
       modelSelection: undefined,
@@ -107,15 +105,13 @@ describe("isClientConfigDirty", () => {
     expect(isClientConfigDirty(savedEntry, { ...cleanDraft, modelSelection: customModel })).toBe(
       true,
     );
-    expect(isClientConfigDirty(undefined, { ...cleanDraft, enabled: false })).toBe(false);
+    expect(isClientConfigDirty({ ...savedEntry, enabled: false }, cleanDraft)).toBe(true);
     expect(isClientConfigDirty(undefined, cleanDraft)).toBe(true);
   });
 
   it("detects clean and dirty A2A drafts", () => {
     const cleanA2a = {
       surface: "a2a" as const,
-      enabled: true,
-      a2aEnabled: true,
       runtimeMode: "auto-accept-edits" as const,
       turnLimitSeconds: "300",
       modelSelection: undefined,
@@ -133,8 +129,7 @@ describe("isClientConfigDirty", () => {
         { ...cleanA2a, modelSelection: customModel },
       ),
     ).toBe(false);
-    expect(isClientConfigDirty(savedEntry, { ...cleanA2a, a2aEnabled: false })).toBe(true);
-    expect(isClientConfigDirty(undefined, { ...cleanA2a, a2aEnabled: false })).toBe(false);
+    expect(isClientConfigDirty({ ...savedEntry, enabled: false }, cleanA2a)).toBe(true);
     expect(isClientConfigDirty(undefined, cleanA2a)).toBe(true);
   });
 });

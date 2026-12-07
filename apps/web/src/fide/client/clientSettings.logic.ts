@@ -86,8 +86,6 @@ export function normalizeAllowedOrigins(text: string): ReadonlyArray<string> {
 
 export interface ClientConfigDraft {
   readonly surface: "sdk" | "a2a";
-  readonly enabled: boolean;
-  readonly a2aEnabled: boolean;
   readonly runtimeMode: RuntimeMode | null;
   readonly turnLimitSeconds: string;
   readonly modelSelection: ModelSelection | undefined;
@@ -111,10 +109,7 @@ export function isClientConfigDirty(
   draft: ClientConfigDraft,
 ): boolean {
   if (draft.surface === "a2a") {
-    const savedA2aOn = entry?.enabled === true && entry.a2a !== undefined;
-    if (draft.a2aEnabled !== savedA2aOn) return true;
-    if (!draft.a2aEnabled) return false;
-    if (entry === undefined || entry.a2a === undefined) return true;
+    if (entry === undefined || !entry.enabled || entry.a2a === undefined) return true;
     return (
       draft.runtimeMode !== entry.runtimeMode ||
       Number(draft.turnLimitSeconds) !== entry.turnLimitSeconds ||
@@ -124,10 +119,7 @@ export function isClientConfigDirty(
     );
   }
 
-  const savedSdkOn = entry?.enabled === true;
-  if (draft.enabled !== savedSdkOn) return true;
-  if (!draft.enabled && entry === undefined) return false;
-  if (entry === undefined) return true;
+  if (entry === undefined || !entry.enabled) return true;
   const nextOrigins = normalizeAllowedOrigins(draft.allowedOriginsText);
   const originsChanged =
     nextOrigins.length !== entry.allowedOrigins.length ||
