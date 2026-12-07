@@ -108,6 +108,7 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
     ...makeClientAccessRpcHandlers(clientAccessStore, {
       activeProjects: projectStore.listShells(),
       getProviders: providerRegistry.getProviders,
+      getSettings: serverSettings.getSettings,
       managedPolicy: serverSettings.managedPolicy,
     }),
     [WS_METHODS.fideAuthUpdateClientSessionScopes]: (

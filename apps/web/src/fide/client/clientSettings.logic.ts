@@ -1,9 +1,11 @@
-import type {
-  EnvironmentId,
-  FideClientProjectEntry,
-  ModelSelection,
-  ProjectId,
-  RuntimeMode,
+import {
+  FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS,
+  FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS,
+  type EnvironmentId,
+  type FideClientProjectEntry,
+  type ModelSelection,
+  type ProjectId,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 
@@ -101,6 +103,35 @@ function optionalModelSelectionsEqual(
   if (left === undefined && right === undefined) return true;
   if (left === undefined || right === undefined) return false;
   return modelSelectionsEqual(left, right);
+}
+
+export const A2A_TITLE_MAX_LENGTH = 200;
+export const A2A_DESCRIPTION_MAX_LENGTH = 2000;
+
+/** True when all required Configure fields have valid values so Save & continue can run. */
+export function isClientConfigReady(
+  draft: ClientConfigDraft,
+  options?: { readonly hasProjectDefaultModel?: boolean },
+): boolean {
+  if (draft.runtimeMode === null) return false;
+  if (options?.hasProjectDefaultModel === false && draft.modelSelection === undefined) {
+    return false;
+  }
+  const turnLimit = Number(draft.turnLimitSeconds);
+  if (
+    draft.turnLimitSeconds.trim() === "" ||
+    !Number.isInteger(turnLimit) ||
+    turnLimit < FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS ||
+    turnLimit > FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS
+  ) {
+    return false;
+  }
+  if (draft.surface === "a2a") {
+    const title = draft.a2aTitle.trim();
+    if (title === "" || title.length > A2A_TITLE_MAX_LENGTH) return false;
+    if (draft.a2aDescription.trim().length > A2A_DESCRIPTION_MAX_LENGTH) return false;
+  }
+  return true;
 }
 
 /** True when the Configure step draft differs from the server's saved project entry. */

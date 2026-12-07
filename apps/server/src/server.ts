@@ -973,13 +973,13 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(SandboxActivity.layer),
     ),
     ClientApiServer.routeLayer.pipe(
-      Layer.provide(HeadlessTurnRunner.layer),
+      Layer.provide(HeadlessTurnRunner.layer.pipe(Layer.provide(FideRemoteMcpTurnGate.layer))),
       Layer.provide(ClientTokenService.layer),
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(SandboxActivity.layer),
     ),
     A2AServer.routeLayer.pipe(
-      Layer.provide(HeadlessTurnRunner.layer),
+      Layer.provide(HeadlessTurnRunner.layer.pipe(Layer.provide(FideRemoteMcpTurnGate.layer))),
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(SandboxActivity.layer),
     ),

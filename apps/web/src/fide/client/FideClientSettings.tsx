@@ -14,6 +14,7 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
@@ -69,13 +70,13 @@ import {
 } from "./clientCommands";
 import { a2aAgentCardUrl, a2aEndpointUrl, clientApiEndpoint } from "./clientEndpoint";
 import {
+  A2A_DESCRIPTION_MAX_LENGTH,
+  A2A_TITLE_MAX_LENGTH,
   isClientConfigDirty,
+  isClientConfigReady,
   normalizeAllowedOrigins,
   type ClientProjectTarget,
 } from "./clientSettings.logic";
-
-const A2A_TITLE_MAX_LENGTH = 200;
-const A2A_DESCRIPTION_MAX_LENGTH = 2000;
 
 export type ClientPanelSurface = "sdk" | "a2a";
 
@@ -241,7 +242,7 @@ export function FideClientConnectStep({
           <ConnectStepSkeleton />
         ) : (
           <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="truncate text-sm font-medium text-foreground">{target.title}</h3>
@@ -255,6 +256,14 @@ export function FideClientConnectStep({
                     : "Connect @fide-work/client from your backend using the endpoint and a Server API key below."}
                 </p>
               </div>
+              {isActive && entry !== undefined && canWrite ? (
+                <DisableSurfaceButton
+                  environmentId={environmentId}
+                  entry={entry}
+                  projectTitle={target.title}
+                  surface={surface}
+                />
+              ) : null}
             </div>
 
             <SettingsSection title={surface === "a2a" ? "Endpoints" : "Endpoint"}>
@@ -288,6 +297,11 @@ export function FideClientConnectStep({
                     Go back to Configure and save settings before creating keys.
                   </p>
                 )}
+                <p className="text-xs text-muted-foreground">
+                  External turns use {environment.label}’s provider account. For multi-user or
+                  customer-facing apps, use a provider API key or commercial account whose terms
+                  allow it.
+                </p>
               </div>
             </SettingsSection>
           </div>
@@ -393,23 +407,26 @@ function ConfigureStepForm({
   const runConfigure = useAtomCommand(configureClientAccessCommand, clientAccessCommandOptions);
   const reload = useReloadList(environmentId);
   const envSettings = useEnvironmentSettings(environmentId);
+  const resolvedProjectDefault = resolveProjectSettings(envSettings, projectId).settings
+    .defaultModelSelection;
+  const hasProjectDefault = resolvedProjectDefault !== null;
+  const projectSettings = {
+    ...envSettings,
+    defaultModelSelection: resolvedProjectDefault,
+  };
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const providerEntries = providerInstanceEntriesFor(providers, envSettings, projectId);
+  const providerEntries = providerInstanceEntriesFor(providers, projectSettings, projectId);
   const defaultModelPresentation = resolveDefaultModelSettingsPresentation(
     {
       entries: providerEntries,
       providers,
-      settings: envSettings,
+      settings: projectSettings,
       projectId,
     },
     messages,
   );
 
-  // Start toggled on for first-time setup so required settings are immediately visible; nothing
-  // persists until the user advances with Save & continue.
-  const [enabled, setEnabled] = useState(entry === undefined ? true : entry.enabled);
-  const [a2aEnabled, setA2aEnabled] = useState(entry?.a2a !== undefined ? entry.enabled : true);
   // No default: an operator picks the mode, so no endpoint silently gets Full access.
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode | null>(entry?.runtimeMode ?? null);
   const [turnLimitSeconds, setTurnLimitSeconds] = useState(
@@ -426,21 +443,18 @@ function ConfigureStepForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const dirty = isClientConfigDirty(entry, {
+  const draft = {
     surface,
-    enabled,
-    a2aEnabled,
     runtimeMode,
     turnLimitSeconds,
     modelSelection,
     allowedOriginsText,
     a2aTitle,
     a2aDescription,
-  });
-  const effectiveEnabled = a2aOnly ? (a2aEnabled ? true : (entry?.enabled ?? false)) : enabled;
-  const turningOff = a2aOnly ? !a2aEnabled : !enabled;
+  };
+  const dirty = isClientConfigDirty(entry, draft);
+  const ready = isClientConfigReady(draft, { hasProjectDefaultModel: hasProjectDefault });
   const disabled = !canWrite || busy;
-  const rowClassName = "flex flex-col gap-4 px-3 py-4 sm:px-4";
   const pickerSelection =
     modelSelection ??
     defaultModelPresentation.selection ??
@@ -454,7 +468,7 @@ function ConfigureStepForm({
     ? providerEntries.find((candidate) => candidate.instanceId === pickerSelection.instanceId)
     : undefined;
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
-    envSettings,
+    projectSettings,
     providers,
     pickerSelection?.instanceId,
     pickerSelection?.model,
@@ -487,7 +501,7 @@ function ConfigureStepForm({
     let a2a: FideClientA2ASettings | undefined;
     if (!a2aOnly) {
       a2a = entry?.a2a;
-    } else if (effectiveEnabled && a2aEnabled) {
+    } else {
       const title = a2aTitle.trim();
       const description = a2aDescription.trim();
       if (title === "") {
@@ -496,10 +510,6 @@ function ConfigureStepForm({
       }
       if (title.length > A2A_TITLE_MAX_LENGTH) {
         setError(`Agent name must be at most ${A2A_TITLE_MAX_LENGTH} characters.`);
-        return;
-      }
-      if (description === "") {
-        setError("Enter an agent description.");
         return;
       }
       if (description.length > A2A_DESCRIPTION_MAX_LENGTH) {
@@ -511,8 +521,6 @@ function ConfigureStepForm({
         description,
         requireAuthForCard: entry?.a2a?.requireAuthForCard ?? false,
       };
-    } else if (!effectiveEnabled && a2aEnabled) {
-      a2a = entry?.a2a;
     }
 
     setBusy(true);
@@ -521,7 +529,7 @@ function ConfigureStepForm({
       environmentId,
       input: {
         projectId,
-        enabled: effectiveEnabled,
+        enabled: true,
         runtimeMode,
         turnLimitSeconds: turnLimitRaw,
         allowedOrigins,
@@ -538,11 +546,22 @@ function ConfigureStepForm({
     onContinue();
   }
 
-  const runtimeFields = (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-muted-foreground">Permission mode</span>
+  const requiredMark = (
+    <span aria-hidden="true" className="text-destructive">
+      *
+    </span>
+  );
+
+  const runtimeRows = (
+    <>
+      <SettingsRow
+        title={<>Permission mode {requiredMark}</>}
+        description={
+          runtimeMode === "full-access"
+            ? "Runs commands and edits files without approval."
+            : "Runs unattended."
+        }
+        control={
           <Select
             value={runtimeMode}
             onValueChange={(value) => {
@@ -551,12 +570,12 @@ function ConfigureStepForm({
             }}
             disabled={disabled}
           >
-            <SelectTrigger aria-label="Permission mode" className="w-full">
+            <SelectTrigger size="sm" aria-label="Permission mode" className="min-w-44">
               <SelectValue>
                 {runtimeMode === null ? "Choose…" : messages(runtimeModeConfig[runtimeMode].label)}
               </SelectValue>
             </SelectTrigger>
-            <SelectPopup>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
               {runtimeModeOptions.map((mode) => (
                 <SelectItem key={mode} value={mode}>
                   {messages(runtimeModeConfig[mode].label)}
@@ -564,111 +583,121 @@ function ConfigureStepForm({
               ))}
             </SelectPopup>
           </Select>
-          {runtimeMode === "full-access" ? (
-            <span className="text-xs text-muted-foreground">
-              Runs commands and edits files without approval.
-            </span>
-          ) : runtimeMode === null ? (
-            <span className="text-xs text-muted-foreground">Required. Runs unattended.</span>
-          ) : null}
-        </div>
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-          Turn limit (s)
-          <Input
-            name="turnLimitSeconds"
-            type="number"
-            min={FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS}
-            max={FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS}
-            value={turnLimitSeconds}
-            onChange={(event) => {
-              setTurnLimitSeconds(event.target.value);
-              setError(null);
-            }}
-            required
-            disabled={disabled}
-          />
-        </label>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium text-muted-foreground">Model</span>
-        {pickerSelection ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <ProviderModelPicker
-              environmentId={environmentId}
-              disabled={disabled}
-              activeInstanceId={pickerSelection.instanceId}
-              model={pickerSelection.model}
-              lockedProvider={null}
-              instanceEntries={providerEntries}
-              modelOptionsByInstance={modelOptionsByInstance}
-              isComposerOwned={false}
-              triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-              triggerAriaLabel="Model"
-              {...(modelSelection === undefined ? { triggerLabel: "Project default" } : {})}
-              onInstanceModelChange={(instanceId, model) => {
-                setModelSelection(pickModelSelection(modelSelection ?? null, instanceId, model));
+        }
+      />
+      <SettingsRow
+        title={hasProjectDefault ? "Model" : <>Model {requiredMark}</>}
+        description={
+          modelSelection !== undefined
+            ? "Custom model for external turns."
+            : hasProjectDefault
+              ? "Using this project’s default model."
+              : "No project default model is set. Choose a model for external turns."
+        }
+        resetAction={
+          hasProjectDefault && modelSelection !== undefined && !disabled ? (
+            <SettingResetButton
+              ariaLabel="Reset model to project default"
+              tooltip="Use project default"
+              onClick={() => {
+                setModelSelection(undefined);
                 setError(null);
               }}
             />
-            {modelSelection !== undefined && activeProviderEntry ? (
-              <TraitsPicker
-                provider={activeProviderEntry.driverKind}
-                models={activeProviderEntry.models}
-                model={modelSelection.model}
-                modelOptions={modelSelection.options ?? []}
-                allowPromptInjectedEffort={false}
+          ) : null
+        }
+        control={
+          pickerSelection ? (
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+              {hasProjectDefault && modelSelection === undefined ? (
+                <Badge size="sm" variant="outline">
+                  Project default
+                </Badge>
+              ) : null}
+              <ProviderModelPicker
+                environmentId={environmentId}
                 disabled={disabled}
+                activeInstanceId={pickerSelection.instanceId}
+                model={pickerSelection.model}
+                lockedProvider={null}
+                instanceEntries={providerEntries}
+                modelOptionsByInstance={modelOptionsByInstance}
+                isComposerOwned={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                onModelOptionsChange={(options) => {
-                  setModelSelection(
-                    createModelSelection(modelSelection.instanceId, modelSelection.model, options),
-                  );
+                triggerAriaLabel="Model"
+                {...(!hasProjectDefault && modelSelection === undefined
+                  ? { triggerLabel: "Choose…" }
+                  : {})}
+                onInstanceModelChange={(instanceId, model) => {
+                  setModelSelection(pickModelSelection(modelSelection ?? null, instanceId, model));
                   setError(null);
                 }}
               />
-            ) : null}
-            {modelSelection !== undefined && !disabled ? (
-              <SettingResetButton
-                ariaLabel="Reset model to project default"
-                tooltip="Use project default"
-                onClick={() => {
-                  setModelSelection(undefined);
-                  setError(null);
-                }}
-              />
-            ) : null}
+              {modelSelection !== undefined && activeProviderEntry ? (
+                <TraitsPicker
+                  provider={activeProviderEntry.driverKind}
+                  models={activeProviderEntry.models}
+                  model={modelSelection.model}
+                  modelOptions={modelSelection.options ?? []}
+                  allowPromptInjectedEffort={false}
+                  disabled={disabled}
+                  triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  onModelOptionsChange={(options) => {
+                    setModelSelection(
+                      createModelSelection(
+                        modelSelection.instanceId,
+                        modelSelection.model,
+                        options,
+                      ),
+                    );
+                    setError(null);
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : (
+            <span className="text-xs text-muted-foreground">No providers available</span>
+          )
+        }
+      />
+      <SettingsRow
+        title={<>Turn limit {requiredMark}</>}
+        description="Seconds before an unattended turn is interrupted."
+        control={
+          <div className="flex items-center gap-1.5">
+            <Input
+              name="turnLimitSeconds"
+              aria-label="Turn limit in seconds"
+              type="number"
+              min={FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS}
+              max={FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS}
+              value={turnLimitSeconds}
+              onChange={(event) => {
+                setTurnLimitSeconds(event.target.value);
+                setError(null);
+              }}
+              required
+              disabled={disabled}
+              className="w-24 text-right"
+            />
+            <span className="text-xs text-muted-foreground">s</span>
           </div>
-        ) : (
-          <span className="text-xs text-muted-foreground">No providers available</span>
-        )}
-      </div>
-    </div>
+        }
+      />
+    </>
   );
 
-  const primaryLabel = busy
-    ? "Saving…"
-    : !canWrite || !dirty
-      ? "Next"
-      : turningOff
-        ? "Save & disable"
-        : "Save & continue";
+  const primaryLabel = busy ? "Saving…" : !canWrite || !dirty ? "Next" : "Save & continue";
 
   return (
     <>
       <FixedStepPanel>
         <div className="space-y-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-medium text-foreground">
-              {a2aOnly
-                ? `Configure A2A v1.0 for ${projectTitle}`
-                : `Configure Client SDK for ${projectTitle}`}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              External turns use {environmentLabel}’s signed-in provider account. For multi-user or
-              customer-facing apps, use a provider API key or commercial account whose terms allow
-              it.
-            </p>
-          </div>
+          <h3 className="text-sm font-medium text-foreground">
+            {a2aOnly
+              ? `Configure A2A v1.0 for ${projectTitle}`
+              : `Configure Client SDK for ${projectTitle}`}
+          </h3>
 
           {!canWrite ? (
             <p className="text-xs text-muted-foreground">
@@ -687,92 +716,70 @@ function ConfigureStepForm({
           >
             {a2aOnly ? (
               <SettingsSection title="A2A settings">
-                <div className={rowClassName}>
-                  <label className="flex items-center justify-between gap-3 text-sm font-medium">
-                    <span>Enable A2A v1.0</span>
-                    <Switch
-                      checked={a2aEnabled}
-                      onCheckedChange={(checked) => {
-                        setA2aEnabled(checked);
-                        if (checked) setEnabled(true);
+                {runtimeRows}
+                <SettingsRow
+                  title={<>Agent name {requiredMark}</>}
+                  description="Published in the Agent Card."
+                  control={
+                    <Input
+                      name="a2aTitle"
+                      aria-label="Agent name"
+                      value={a2aTitle}
+                      onChange={(event) => {
+                        setA2aTitle(event.target.value);
                         setError(null);
                       }}
+                      placeholder={projectTitle}
+                      maxLength={A2A_TITLE_MAX_LENGTH}
+                      required
                       disabled={disabled}
+                      className="w-56 sm:w-64"
                     />
+                  }
+                />
+                <div className="flex flex-col gap-2 px-3 py-3.5 sm:px-4">
+                  <label htmlFor="a2a-description" className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium text-foreground">Description</span>
+                    <span className="text-xs text-muted-foreground">
+                      What this agent does, published in the Agent Card.
+                    </span>
                   </label>
-                  {a2aEnabled ? (
-                    <>
-                      {runtimeFields}
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                          Agent name
-                          <Input
-                            name="a2aTitle"
-                            value={a2aTitle}
-                            onChange={(event) => {
-                              setA2aTitle(event.target.value);
-                              setError(null);
-                            }}
-                            placeholder={projectTitle}
-                            maxLength={A2A_TITLE_MAX_LENGTH}
-                            required
-                            disabled={disabled}
-                          />
-                        </label>
-                        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                          Description
-                          <Textarea
-                            name="a2aDescription"
-                            rows={2}
-                            value={a2aDescription}
-                            onChange={(event) => {
-                              setA2aDescription(event.target.value);
-                              setError(null);
-                            }}
-                            placeholder="What this agent does"
-                            maxLength={A2A_DESCRIPTION_MAX_LENGTH}
-                            required
-                            disabled={disabled}
-                          />
-                        </label>
-                      </div>
-                    </>
-                  ) : null}
+                  <Textarea
+                    id="a2a-description"
+                    name="a2aDescription"
+                    rows={2}
+                    value={a2aDescription}
+                    onChange={(event) => {
+                      setA2aDescription(event.target.value);
+                      setError(null);
+                    }}
+                    placeholder="Optional: what this agent does"
+                    maxLength={A2A_DESCRIPTION_MAX_LENGTH}
+                    disabled={disabled}
+                  />
                 </div>
               </SettingsSection>
             ) : (
               <SettingsSection title="Client API settings">
-                <div className={rowClassName}>
-                  <label className="flex items-center justify-between gap-3 text-sm font-medium">
-                    <span>Enable Client API</span>
-                    <Switch
-                      checked={enabled}
-                      onCheckedChange={(checked) => {
-                        setEnabled(checked);
-                        setError(null);
-                      }}
-                      disabled={disabled}
-                    />
+                {runtimeRows}
+                <div className="flex flex-col gap-2 px-3 py-3.5 sm:px-4">
+                  <label htmlFor="sdk-allowed-origins" className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium text-foreground">
+                      Allowed browser origins (CORS)
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      One origin per line for browser SSE.
+                    </span>
                   </label>
-                  {enabled ? (
-                    <>
-                      {runtimeFields}
-                      <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-                        Allowed browser origins (CORS)
-                        <Textarea
-                          name="allowedOrigins"
-                          rows={2}
-                          value={allowedOriginsText}
-                          onChange={(event) => setAllowedOriginsText(event.target.value)}
-                          placeholder={"https://app.example.com\nhttp://localhost:5173"}
-                          disabled={disabled}
-                        />
-                        <span className="font-normal text-muted-foreground">
-                          One origin per line for browser SSE.
-                        </span>
-                      </label>
-                    </>
-                  ) : null}
+                  <Textarea
+                    id="sdk-allowed-origins"
+                    name="allowedOrigins"
+                    rows={2}
+                    value={allowedOriginsText}
+                    onChange={(event) => setAllowedOriginsText(event.target.value)}
+                    placeholder={"https://app.example.com\nhttp://localhost:5173"}
+                    disabled={disabled}
+                  />
                 </div>
               </SettingsSection>
             )}
@@ -796,7 +803,11 @@ function ConfigureStepForm({
         <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="button" disabled={busy} onClick={() => void saveAndContinue()}>
+        <Button
+          type="button"
+          disabled={busy || (canWrite && dirty && !ready)}
+          onClick={() => void saveAndContinue()}
+        >
           {primaryLabel}
         </Button>
       </WizardFooter>
@@ -891,6 +902,71 @@ function A2AEndpointRows({
     <div className="flex flex-col gap-2">
       <CopyableUrlRow label="A2A endpoint" url={endpointUrl} copyLabel="Copy A2A endpoint URL" />
       <CopyableUrlRow label="Agent Card" url={agentCardUrl} copyLabel="Copy Agent Card URL" />
+    </div>
+  );
+}
+
+function DisableSurfaceButton({
+  environmentId,
+  entry,
+  projectTitle,
+  surface,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly entry: FideClientProjectEntry;
+  readonly projectTitle: string;
+  readonly surface: ClientPanelSurface;
+}) {
+  const runConfigure = useAtomCommand(configureClientAccessCommand, clientAccessCommandOptions);
+  const reload = useReloadList(environmentId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function turnOff() {
+    const label = surface === "a2a" ? "A2A v1.0" : "the Client API";
+    const confirmed = await requestConfirmDialog(
+      `Turn off ${label} for "${projectTitle}"? New requests will be rejected and active streams will close immediately.`,
+      { variant: "destructive" },
+    );
+    if (confirmed !== true) return;
+    setBusy(true);
+    setError(null);
+    const outcome = await runConfigure({
+      environmentId,
+      input: {
+        projectId: entry.projectId,
+        enabled: surface === "a2a" ? entry.enabled : false,
+        runtimeMode: entry.runtimeMode,
+        turnLimitSeconds: entry.turnLimitSeconds,
+        allowedOrigins: entry.allowedOrigins,
+        ...(entry.modelSelection === undefined ? {} : { modelSelection: entry.modelSelection }),
+        ...(surface === "a2a" || entry.a2a === undefined ? {} : { a2a: entry.a2a }),
+      },
+    });
+    setBusy(false);
+    if (outcome._tag === "Failure") {
+      setError(failureText(outcome));
+      return;
+    }
+    reload();
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={busy}
+        onClick={() => void turnOff()}
+      >
+        {busy ? "Turning off…" : surface === "a2a" ? "Turn off A2A" : "Turn off Client API"}
+      </Button>
+      {error !== null ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

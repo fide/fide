@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -33,6 +34,8 @@ import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { FideProviderTurnRejectedError, FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
+import type { FideTurnGateShape } from "../turnGate.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
 import * as ClientApiServer from "./ClientApiServer.ts";
 import { ClientTokenService } from "./ClientTokenService.ts";
@@ -115,7 +118,10 @@ interface FakeRuntimeState {
   mode: "complete" | "waiting" | "busy" | "stream-error";
 }
 
-const makeIntegrationHarness = (initialMode: FakeRuntimeState["mode"] = "complete") =>
+const makeIntegrationHarness = (
+  initialMode: FakeRuntimeState["mode"] = "complete",
+  turnGate?: FideTurnGateShape,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const base = yield* fs.makeTempDirectoryScoped();
@@ -246,6 +252,10 @@ const makeIntegrationHarness = (initialMode: FakeRuntimeState["mode"] = "complet
         getProviders: Effect.succeed([replayProvider]),
       } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
       Layer.succeed(ServerSettings.ServerSettingsService, {
+        getSettings: Effect.succeed({
+          ...DEFAULT_SERVER_SETTINGS,
+          defaultModelSelection: projectShell.defaultModelSelection,
+        }),
         managedPolicy: undefined,
       } as unknown as ServerSettings.ServerSettingsService["Service"]),
       Layer.mock(ThreadLaunchService.ThreadLaunchService)({
@@ -258,7 +268,13 @@ const makeIntegrationHarness = (initialMode: FakeRuntimeState["mode"] = "complet
       Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(NodeCrypto.layer))),
       Layer.provideMerge(storeLayer),
     );
-    const runnerLayer = HeadlessTurnRunner.layer.pipe(Layer.provideMerge(tokenLayer));
+    const baseRunnerLayer =
+      turnGate === undefined
+        ? HeadlessTurnRunner.layer
+        : HeadlessTurnRunner.layer.pipe(
+            Layer.provide(Layer.succeed(FideRemoteMcpTurnGate, turnGate)),
+          );
+    const runnerLayer = baseRunnerLayer.pipe(Layer.provideMerge(tokenLayer));
 
     const ctx = yield* Layer.build(runnerLayer);
     const store = Context.get(ctx, ClientAccessStore);
@@ -471,6 +487,38 @@ it.effect("ends the SSE stream with STREAM_FAILED when the run's events cannot b
         types.map((event) => event.code ?? event.type),
         ["run.started", "STREAM_FAILED"],
       );
+    }),
+  ),
+);
+
+it.effect("enforces FideRemoteMcpTurnGate on shared environments", () =>
+  run(
+    Effect.gen(function* () {
+      const rejectError = new FideProviderTurnRejectedError({
+        reason: "seat-oauth",
+        message: "Shared environments require a commercial API key for external callers.",
+      });
+      const { store, handler } = yield* makeIntegrationHarness("complete", {
+        checkCommand: () => Effect.fail(rejectError),
+        checkTarget: () => Effect.fail(rejectError),
+      });
+      yield* store.configure({ ...enabledSettings, projectId });
+      const { secret } = yield* store.createKey({ projectId, name: "Shared caller" });
+
+      const mintRes = yield* Effect.promise(() =>
+        handler(
+          new Request(`http://localhost/api/client/${projectId}/tokens`, {
+            method: "POST",
+            headers: { "x-api-key": secret },
+          }),
+        ),
+      );
+      assert.strictEqual(mintRes.status, 422);
+      const body = (yield* Effect.promise(() => mintRes.json())) as {
+        error: { code: string; message: string };
+      };
+      assert.strictEqual(body.error.code, "MODEL_NOT_CONFIGURED");
+      assert.strictEqual(body.error.message, rejectError.message);
     }),
   ),
 );

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isClientConfigDirty,
+  isClientConfigReady,
   normalizeAllowedOrigins,
   resolveSelectedEnvironmentId,
   resolveSelectedProjectId,
@@ -131,5 +132,45 @@ describe("isClientConfigDirty", () => {
     ).toBe(false);
     expect(isClientConfigDirty({ ...savedEntry, enabled: false }, cleanA2a)).toBe(true);
     expect(isClientConfigDirty(undefined, cleanA2a)).toBe(true);
+  });
+});
+
+describe("isClientConfigReady", () => {
+  const validA2a = {
+    surface: "a2a" as const,
+    runtimeMode: "auto-accept-edits" as const,
+    turnLimitSeconds: "600",
+    modelSelection: undefined,
+    allowedOriginsText: "",
+    a2aTitle: "Alpha agent",
+    a2aDescription: "",
+  };
+
+  it("allows empty A2A description and requires mode, turn limit, and agent name", () => {
+    expect(isClientConfigReady(validA2a)).toBe(true);
+    expect(isClientConfigReady({ ...validA2a, runtimeMode: null })).toBe(false);
+    expect(isClientConfigReady({ ...validA2a, turnLimitSeconds: "" })).toBe(false);
+    expect(isClientConfigReady({ ...validA2a, turnLimitSeconds: "10" })).toBe(false);
+    expect(isClientConfigReady({ ...validA2a, a2aTitle: "   " })).toBe(false);
+  });
+
+  it("does not require agent name for SDK drafts", () => {
+    expect(isClientConfigReady({ ...validA2a, surface: "sdk", a2aTitle: "" })).toBe(true);
+    expect(isClientConfigReady({ ...validA2a, surface: "sdk", runtimeMode: null })).toBe(false);
+  });
+
+  it("requires an explicit model when the project has no saved default model", () => {
+    const customModel = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5-codex",
+    };
+    expect(isClientConfigReady(validA2a, { hasProjectDefaultModel: false })).toBe(false);
+    expect(
+      isClientConfigReady(
+        { ...validA2a, modelSelection: customModel },
+        { hasProjectDefaultModel: false },
+      ),
+    ).toBe(true);
+    expect(isClientConfigReady(validA2a, { hasProjectDefaultModel: true })).toBe(true);
   });
 });

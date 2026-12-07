@@ -4,6 +4,7 @@
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  DEFAULT_SERVER_SETTINGS,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -356,6 +357,10 @@ export const makeA2ARuntime = Effect.gen(function* () {
       getProviders: Effect.succeed([replayProvider]),
     } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
     Layer.succeed(ServerSettings.ServerSettingsService, {
+      getSettings: Effect.succeed({
+        ...DEFAULT_SERVER_SETTINGS,
+        defaultModelSelection: { instanceId: providerInstanceId, model: "replay-1" },
+      }),
       managedPolicy: undefined,
     } as unknown as ServerSettings.ServerSettingsService["Service"]),
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({

@@ -12,6 +12,7 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -26,6 +27,8 @@ import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
+import { FideTurnGate } from "../turnGate.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
 import {
   buildHistoryTurns,
@@ -142,6 +145,11 @@ export class HeadlessTurnRunner extends Context.Service<
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const threadManagement = yield* ThreadManagement.ThreadManagementService;
+      const remoteTurnGate = yield* Effect.serviceOption(FideRemoteMcpTurnGate);
+      const resolveTurnGate = Effect.gen(function* () {
+        if (Option.isSome(remoteTurnGate)) return remoteTurnGate.value;
+        return yield* FideTurnGate;
+      });
 
       const resolveEnabledProject = Effect.fn("HeadlessTurnRunner.resolveEnabledProject")(
         function* (projectId: ProjectId) {
@@ -177,8 +185,18 @@ export class HeadlessTurnRunner extends Context.Service<
             });
           }
           const project = projectOpt.value;
+          const settings = yield* serverSettings.getSettings.pipe(
+            Effect.mapError(
+              () =>
+                new HeadlessTurnError({
+                  code: "PROJECT_NOT_ENABLED",
+                  message: "Could not read server settings.",
+                }),
+            ),
+          );
           const modelSelection: ModelSelection | null =
-            entry.modelSelection ?? project.defaultModelSelection;
+            entry.modelSelection ??
+            resolveProjectSettings(settings, project.id, project).settings.defaultModelSelection;
           if (modelSelection === null) {
             return yield* new HeadlessTurnError({
               code: "MODEL_NOT_CONFIGURED",
@@ -377,6 +395,16 @@ export class HeadlessTurnRunner extends Context.Service<
             }
             return input.threadId;
           }
+          const gate = yield* resolveTurnGate;
+          yield* gate.checkTarget({ instanceId: modelSelection.instanceId }).pipe(
+            Effect.mapError(
+              (err) =>
+                new HeadlessTurnError({
+                  code: "MODEL_NOT_CONFIGURED",
+                  message: err.message,
+                }),
+            ),
+          );
           const launched = yield* threadLaunch
             .launch({
               commandId: CommandId.make(
@@ -395,6 +423,7 @@ export class HeadlessTurnRunner extends Context.Service<
               creationSource: "server",
             })
             .pipe(
+              Effect.provideService(FideTurnGate, gate),
               Effect.mapError(
                 () =>
                   new HeadlessTurnError({
@@ -456,6 +485,17 @@ export class HeadlessTurnRunner extends Context.Service<
               : `fcli:${input.projectId}:${input.threadId}:${clientMessageId}`,
           );
 
+          const gate = yield* resolveTurnGate;
+          yield* gate.checkTarget({ threadId: input.threadId }).pipe(
+            Effect.mapError(
+              (err) =>
+                new HeadlessTurnError({
+                  code: "MODEL_NOT_CONFIGURED",
+                  message: err.message,
+                }),
+            ),
+          );
+
           const sent = yield* threadManagement
             .sendToThread({
               projectId: input.projectId,
@@ -469,6 +509,7 @@ export class HeadlessTurnRunner extends Context.Service<
               creationSource: "server",
             })
             .pipe(
+              Effect.provideService(FideTurnGate, gate),
               Effect.mapError(
                 () =>
                   new HeadlessTurnError({

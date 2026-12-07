@@ -14,7 +14,7 @@ A2A reuses the project's **Client API** permission mode, model, turn limit, and 
 
 1. Open **Settings → Sharing & access** (or run **Use Fide in another app** from the command palette) and click **Use in another app (MCP, A2A, SDK)**.
 2. Choose the target environment, pick **A2A**, choose a project, and click **Next**.
-3. Switch on **Enable A2A v1.0** and configure:
+3. Configure:
    - **Permission mode:** Required; there is no default. Choices are constrained by your managed policy and provider support. Use **Full access** only on a dedicated sandbox environment that holds nothing else.
    - **Model:** Optional project-level override. When left unset, turns use the project's default model (if neither is configured, turns fail loudly).
    - **Turn limit (seconds):** Automatically interrupts stalled unattended turns (whole number from `30` to `3600`).
@@ -33,7 +33,7 @@ A2A reuses the project's **Client API** permission mode, model, turn limit, and 
 - **No browser requests:** Requests carrying a browser `Origin` header—including `OPTIONS` preflights—are rejected with `403 BROWSER_ORIGIN_FORBIDDEN` and no CORS headers.
 - **`A2A-Version: 1.0` required on JSON-RPC:** Every `POST /api/a2a/<projectId>` request must specify `A2A-Version: 1.0` in an HTTP header or query parameter (`?A2A-Version=1.0`). Missing or unsupported versions (such as `0.3`) return JSON-RPC error `-32009` (`VersionNotSupportedError`).
 - **Agent Card discovery:** `GET /api/a2a/<projectId>/.well-known/agent-card.json` does not require `A2A-Version`. It returns a v1.0 Agent Card advertising `supportedInterfaces` (`protocolBinding: "JSONRPC"`, `protocolVersion: "1.0"`), `capabilities.streaming: true`, and both API-key and Bearer `securitySchemes`.
-- **Immediate revocation:** Revoking a Server API key, turning off **Enable A2A v1.0**, or disabling the project immediately rejects new requests and terminates any open SSE streams.
+- **Immediate revocation:** Revoking a Server API key, clicking **Turn off A2A**, or disabling the project immediately rejects new requests and terminates any open SSE streams.
 
 ## JSON-RPC methods
 

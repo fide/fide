@@ -9,7 +9,9 @@ import {
   type OrchestrationProjectShell,
   type ProjectId,
   type ServerProvider,
+  type ServerSettings,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -23,6 +25,7 @@ export interface ClientAccessRpcContext {
     ProjectStoreV2Error
   >;
   readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
+  readonly getSettings: Effect.Effect<ServerSettings, { readonly message: string }>;
   readonly managedPolicy: ManagedPolicySummary | undefined;
 }
 
@@ -80,11 +83,15 @@ const settingsProblem = (input: {
   readonly settings: FideClientConfigureInput;
   readonly project: OrchestrationProjectShell;
   readonly providers: ReadonlyArray<ServerProvider>;
+  readonly serverSettings: ServerSettings;
   readonly managedPolicy: ManagedPolicySummary | undefined;
 }): string | undefined => {
   const { settings, project } = input;
   if (!settings.enabled) return undefined;
-  const model = settings.modelSelection ?? project.defaultModelSelection;
+  const model =
+    settings.modelSelection ??
+    resolveProjectSettings(input.serverSettings, project.id, project).settings
+      .defaultModelSelection;
   if (model === null) {
     return `Project "${project.title}" has no default model; set one on the project or choose a model for the Client API.`;
   }
@@ -158,6 +165,14 @@ export const makeClientAccessRpcHandlers = (
         settings: normalizedInput,
         project,
         providers: yield* context.getProviders,
+        serverSettings: yield* context.getSettings.pipe(
+          Effect.mapError(
+            (cause) =>
+              new FideClientError({
+                message: `Could not read server settings: ${cause.message}`,
+              }),
+          ),
+        ),
         managedPolicy: context.managedPolicy,
       });
       if (problem !== undefined) return yield* new FideClientError({ message: problem });
