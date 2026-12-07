@@ -24,7 +24,7 @@ Run `fide up` on any computer or server to connect via [Fide Connect](./remote-a
 
 ## Why does Fide Connect keep disconnecting?
 
-Open **Settings → Environments**, select the machine, and choose **Details**—the first failed check identifies the cause. See [Fide Connect troubleshooting](./t3-connect-troubleshooting.md). Tailscale also works as a direct fallback.
+Open **Settings → Environments**, select the machine, and choose **Details**—the first failed check identifies the cause. See [Fide Connect troubleshooting](./fide-connect-troubleshooting.md). Tailscale also works as a direct fallback.
 
 ## Can I add multiple accounts for one provider?
 

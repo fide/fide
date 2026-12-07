@@ -26,7 +26,7 @@ Fide Connect could not reach the host's tunnel (host is asleep/offline, Fide isn
 
 ## The tunnel works, but Fide does not answer
 
-The tunnel is up, but Fide didn't respond on `127.0.0.1` (crashed, starting up, port changed, or `T3CODE_HOST` bound only a non-loopback IP).
+The tunnel is up, but Fide didn't respond on `127.0.0.1` (crashed, starting up, port changed, or `FIDE_HOST` bound only a non-loopback IP).
 
 Restart Fide on the host (`fide service restart` for a background service) and run `fide connect status`.
 
@@ -81,4 +81,4 @@ Open an issue on [GitHub](https://github.com/fide/fide/issues) with:
 - **Copy diagnostics** from the environment's **Details**
 - Output of `fide connect status` on the host
 - Trace ID (if shown)
-- `~/.t3/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)
+- `~/.fide/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)

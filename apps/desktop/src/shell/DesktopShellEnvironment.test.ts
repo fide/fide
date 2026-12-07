@@ -939,6 +939,40 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
+  it.effect("normalizes FIDE_TELEMETRY_ENABLED and FIDE_FEATURE_FLAGS from login shell and Windows profile", () =>
+    Effect.gen(function* () {
+      const posixEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin", SHELL: "/bin/zsh" };
+      yield* runShellEnvironment({
+        env: posixEnv,
+        platform: "darwin",
+        handler: () =>
+          envOutput({
+            PATH: "/opt/homebrew/bin:/usr/bin",
+            T3CODE_TELEMETRY_ENABLED: "true",
+            FIDE_TELEMETRY_ENABLED: "false",
+            FIDE_FEATURE_FLAGS: "flag-a",
+          }),
+      });
+      assert.equal(posixEnv.T3CODE_TELEMETRY_ENABLED, "false");
+      assert.equal(posixEnv.T3CODE_FEATURE_FLAGS, "flag-a");
+
+      const winEnv: NodeJS.ProcessEnv = { PATH: "C:\\Windows\\System32" };
+      yield* runShellEnvironment({
+        env: winEnv,
+        platform: "win32",
+        handler: (command) =>
+          command._tag === "StandardCommand" &&
+          String(command.args.at(-1)).includes("FIDE_TELEMETRY_ENABLED")
+            ? envOutput({
+                PATH: "C:\\Windows\\System32",
+                FIDE_TELEMETRY_ENABLED: "false",
+              })
+            : envOutput({ PATH: "C:\\Windows\\System32" }),
+      });
+      assert.equal(winEnv.T3CODE_TELEMETRY_ENABLED, "false");
+    }),
+  );
+
   it.effect("replaces a Path-spelled Windows PATH instead of adding a second key", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { Path: "C:\\Windows\\System32" };

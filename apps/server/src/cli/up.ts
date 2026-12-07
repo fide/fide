@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { applyFideEnvOverrides } from "@t3tools/shared/fide/env";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Console from "effect/Console";
@@ -69,10 +70,12 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const service = yield* (yield* BootService.BootService).status;
   const { entries } = yield* CliService.readServiceEnv(baseDir);
+  const effectiveEntries = { ...entries };
+  applyFideEnvOverrides(effectiveEntries, { includeHome: false });
   // Parsed as the server parses it.
   const lan = yield* Config.Boolean("T3CODE_LAN")
     .pipe(Config.option)
-    .parse(ConfigProvider.fromEnv({ env: entries }));
+    .parse(ConfigProvider.fromEnv({ env: effectiveEntries }));
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const connectRevoked =
     hasCloudPublicConfig && Option.isSome(yield* secrets.get(CLOUD_LINK_REVOKED));
@@ -91,8 +94,9 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
     connect,
     connectRevoked,
     lan: Option.getOrElse(lan, () => servesThisHome),
-    lanFromOldDefault: Option.isNone(lan) && servesThisHome && entries.T3CODE_HOST === undefined,
-    host: entries.T3CODE_HOST,
+    lanFromOldDefault:
+      Option.isNone(lan) && servesThisHome && effectiveEntries.T3CODE_HOST === undefined,
+    host: effectiveEntries.T3CODE_HOST,
   } satisfies Setup;
 });
 
@@ -298,7 +302,9 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     if (current.connect || before.connectRevoked) {
       yield* disconnectCloud({ clearAuthorization: false });
     }
-    if (current.lan) yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: "false" });
+    if (current.lan) {
+      yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: "false", FIDE_LAN: undefined });
+    }
     return yield* Console.log(formatNextSteps(routes, false, hints));
   }
   const { installedVersion } = before.service;
@@ -343,15 +349,23 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     !routes.connect && (current.connect || before.connectRevoked)
       ? (yield* disconnectCloud({ clearAuthorization: false })).status === "failed"
       : false;
-  const previousLan = (yield* CliService.readServiceEnv(baseDir)).entries.T3CODE_LAN;
+  const previousEntries = (yield* CliService.readServiceEnv(baseDir)).entries;
+  const previousLan = previousEntries.T3CODE_LAN;
+  const previousFideLan = previousEntries.FIDE_LAN;
   // Also with no service manager: the file records the choice that `t3 status` shows.
-  yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: String(routes.lan) });
+  yield* CliService.writeServiceEnv(baseDir, {
+    T3CODE_LAN: String(routes.lan),
+    FIDE_LAN: undefined,
+  });
   // When the service step fails, an installed service still runs with the old
   // value, so the file goes back to match it.
   // A new T3 Connect link is undone too, with any tunnel the failed start saved, so a
   // rerun sees it as a change and restarts. The sign-in stays.
   const restoreServiceEnv = before.service.installed
-    ? CliService.writeServiceEnv(baseDir, { T3CODE_LAN: previousLan }).pipe(
+    ? CliService.writeServiceEnv(baseDir, {
+        T3CODE_LAN: previousLan,
+        FIDE_LAN: previousFideLan,
+      }).pipe(
         Effect.andThen(
           !routes.connect || current.connect
             ? Effect.void
@@ -380,7 +394,8 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     ]);
     yield* Console.log(`${reason} Keep this command running:\n  ${command}`);
     // A host wins over --lan and --no-lan, as it does in service.env.
-    const shellHost = (yield* HostProcess.Environment).T3CODE_HOST;
+    const shellEnv = yield* HostProcess.Environment;
+    const shellHost = shellEnv.FIDE_HOST?.trim() || shellEnv.T3CODE_HOST;
     if (shellHost !== undefined) {
       yield* Console.warn(
         `T3CODE_HOST=${shellHost} in this shell overrides that choice. Unset it before you run the command.`,

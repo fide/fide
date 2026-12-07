@@ -1,7 +1,7 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { IsoDateTime, ProjectId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
+import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 
@@ -23,8 +23,8 @@ export type FideClientKey = typeof FideClientKey.Type;
 export const FideClientA2ASettings = Schema.Struct({
   /** The Agent Card `name`. */
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  /** The Agent Card `description`. */
-  description: TrimmedString.check(Schema.isMaxLength(2000)),
+  /** The Agent Card `description`, which A2A requires; also the single skill's description. */
+  description: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
   /** When true, the Agent Card needs a project key like JSON-RPC calls do. */
   requireAuthForCard: Schema.Boolean,
 });

@@ -216,11 +216,7 @@ import * as WorkspaceFileSystem from "../src/workspace/WorkspaceFileSystem.ts";
 import * as WorkspaceFolders from "../src/workspace/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../src/workspace/WorkspacePaths.ts";
 import * as Ws from "../src/ws.ts";
-import { ClientAccessStore } from "../src/fide/client/ClientAccessStore.ts";
-import { FideProviderCredentials } from "../src/fide/providerTurnGuard.ts";
-import * as PluginRecord from "../src/fide/plugins/PluginRecord.ts";
-import * as PluginSource from "../src/fide/plugins/PluginSource.ts";
-import { PluginToolCatalog } from "../src/fide/plugins/PluginToolCatalog.ts";
+import { layerFideWsTest } from "../src/fide/wsTestLayers.ts";
 import {
   diffWebSocketTransferTotals,
   measureHttpGet,
@@ -1570,13 +1566,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
           Layer.provide(layerHttpAuth),
         ),
         layerSseRoute,
-        Ws.layer.pipe(
-          Layer.provide(Layer.mock(ClientAccessStore)({ onAccessRevoked: () => () => undefined })),
-          Layer.provide(FideProviderCredentials.layer),
-          Layer.provide(Layer.mock(PluginRecord.PluginRecord)({})),
-          Layer.provide(Layer.mock(PluginSource.PluginSource)({})),
-          Layer.provide(PluginToolCatalog.layer),
-        ),
+        Ws.layer.pipe(Layer.provide(layerFideWsTest)),
       ).pipe(Layer.provide(ServerHttp.layerHttpCompression), Layer.provide(NodeHttpPlatform.layer));
 
       const serviceContext = yield* Layer.build(layerAllServices);

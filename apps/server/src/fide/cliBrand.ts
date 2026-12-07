@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Runtime from "effect/Runtime";
 import * as Terminal from "effect/Terminal";
 import { CliOutput } from "effect/cli";
+import { rebrandT3CodeEnvNames } from "@t3tools/shared/fide/env";
 
 // ANSI SGR codes end in `m` (a word char), so match left boundaries after them explicitly.
 const L = String.raw`(^|\x1b\[[0-9;]*m|[^\w])`;
@@ -20,7 +21,6 @@ const BRAND_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(`${L}your T3 account\\b`, "g"), "$1your Fide account"],
   [new RegExp(`${L}(Start|Restart|do not run) T3\\b`, "g"), "$1$2 Fide"],
   [new RegExp(`${L}T3's\\b`, "g"), "$1Fide's"],
-  [/\bequivalent to T3CODE_HOME\b/g, "equivalent to FIDE_HOME"],
   [
     /https:\/\/t3\.codes\/install\.sh \| T3CODE_VERSION=/g,
     "https://fide.work/install.sh | FIDE_VERSION=",
@@ -81,7 +81,7 @@ export function rebrandCliText(text: string): string {
   for (const [pattern, replacement] of BRAND_RULES) {
     result = result.replace(pattern, replacement);
   }
-  return result;
+  return rebrandT3CodeEnvNames(result);
 }
 
 export function shouldRebrandConsoleOutput(args: ReadonlyArray<string>): boolean {

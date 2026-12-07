@@ -116,6 +116,39 @@ describe("fide CLI defaults", () => {
     expect(env.T3CODE_HOST).toBe("0.0.0.0");
   });
 
+  it("maps documented FIDE_* settings with FIDE_* winning over T3CODE_* while leaving launcher keys unmapped", () => {
+    const fideOnly: Record<string, string | undefined> = {
+      FIDE_GROK_PROBE_TIMEOUT_MS: "15000",
+      FIDE_WORKFLOWS: "true",
+      FIDE_OTLP_TRACES_URL: "http://collector:4318/v1/traces",
+    };
+    applyFideCliDefaults(fideOnly, "/home/tester");
+    expect(fideOnly.T3CODE_CURSOR_PROBE_TIMEOUT_MS).toBe("15000");
+    expect(fideOnly.T3CODE_WORKFLOWS).toBe("true");
+    expect(fideOnly.T3CODE_OTLP_TRACES_URL).toBe("http://collector:4318/v1/traces");
+
+    const t3Only: Record<string, string | undefined> = {
+      T3CODE_CURSOR_PROBE_TIMEOUT_MS: "9000",
+      T3CODE_PORT_DISCOVERY: "false",
+    };
+    applyFideCliDefaults(t3Only, "/home/tester");
+    expect(t3Only.T3CODE_CURSOR_PROBE_TIMEOUT_MS).toBe("9000");
+    expect(t3Only.T3CODE_PORT_DISCOVERY).toBe("false");
+
+    const both: Record<string, string | undefined> = {
+      FIDE_GROK_PROBE_TIMEOUT_MS: "20000",
+      T3CODE_CURSOR_PROBE_TIMEOUT_MS: "5000",
+      FIDE_BOOTSTRAP_FD: "99",
+      FIDE_MODE: "desktop",
+      FIDE_DESKTOP_WS_URL: "ws://bad",
+    };
+    applyFideCliDefaults(both, "/home/tester");
+    expect(both.T3CODE_CURSOR_PROBE_TIMEOUT_MS).toBe("20000");
+    expect(both.T3CODE_BOOTSTRAP_FD).toBeUndefined();
+    expect(both.T3CODE_MODE).toBeUndefined();
+    expect(both.T3CODE_DESKTOP_WS_URL).toBeUndefined();
+  });
+
   it("keeps upstream port and binary defaults until the program entry applies Fide defaults", () => {
     expect(resolveDefaultPort(3773)).toBe(3773);
     expect(cliBinaryName()).toBe("t3");
@@ -169,7 +202,7 @@ describe("fide CLI defaults", () => {
 });
 
 describe("fide CLI output rebranding", () => {
-  it("rebrands upstream T3 copy while preserving env vars, paths, and URLs", () => {
+  it("rebrands upstream T3 copy and mapped env vars while preserving unmapped env vars, paths, and URLs", () => {
     expect(
       rebrandCliText(
         [
@@ -179,7 +212,7 @@ describe("fide CLI output rebranding", () => {
           "  T3 Connect     on · your T3 account",
           "  t3 status --json",
           "  installed · t3@0.1.11",
-          "Equivalent to T3CODE_HOME and T3CODE_PORT (equivalent to T3CODE_HOME).",
+          "Equivalent to T3CODE_HOME, T3CODE_PORT, T3CODE_HOST=0.0.0.0, T3CODE_LAN, and T3CODE_BOOTSTRAP_FD.",
           "Manage T3's headless browser. Download a newer t3 or Remove t3 from this machine.",
           "The T3 relay client is required for T3 Connect. Download and install version 2026.10.4?",
           "Start T3 to provision the link. \u001b[31mT3 Connect\u001b[0m is ready.",
@@ -193,7 +226,7 @@ describe("fide CLI output rebranding", () => {
         "  Fide           on · your Fide account",
         "  fide status --json",
         "  installed · fide@0.1.11",
-        "Equivalent to T3CODE_HOME and T3CODE_PORT (equivalent to FIDE_HOME).",
+        "Equivalent to FIDE_HOME, FIDE_PORT, FIDE_HOST=0.0.0.0, FIDE_LAN, and T3CODE_BOOTSTRAP_FD.",
         "Manage Fide's headless browser. Download a newer fide or Remove fide from this machine.",
         "The Fide relay client is required for Fide. Download and install version 2026.10.4?",
         "Start Fide to provision the link. \u001b[31mFide\u001b[0m is ready.",

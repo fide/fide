@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- CLI entrypoint boundary.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { applyFideEnvOverrides } from "@t3tools/shared/fide/env";
 
 // T3's CLI finds its OAuth host by decoding a Clerk-format publishable key (base64 of `<host>$`).
 const FIDE_OAUTH_HOST = "auth.fide.work";
@@ -90,16 +91,6 @@ const FIDE_ENV_DEFAULTS: Readonly<Record<string, string>> = {
   T3CODE_TELEMETRY_ENABLED: "false",
 };
 
-// The names a `fide` user may set, and the T3 name each one replaces.
-const FIDE_ENV_OVERRIDES: Readonly<Record<string, string>> = {
-  FIDE_HOST: "T3CODE_HOST",
-  FIDE_PORT: "T3CODE_PORT",
-  FIDE_RELAY_URL: "T3CODE_RELAY_URL",
-  FIDE_HOSTED_APP_URL: "T3CODE_HOSTED_APP_URL",
-  FIDE_TELEMETRY_ENABLED: "T3CODE_TELEMETRY_ENABLED",
-  FIDE_ENVIRONMENT_LABEL: "T3CODE_ENVIRONMENT_LABEL",
-};
-
 /**
  * Points every invocation at Fide instead of stock T3 Code: `~/.fide` state, the Fide relay and
  * sign-in, and no upstream telemetry. `FIDE_HOME` wins. A `T3CODE_HOME` inside `~/.t3` is ignored,
@@ -120,10 +111,7 @@ export function applyFideCliDefaults(
   env.T3CODE_HOME =
     env.FIDE_HOME?.trim() ||
     (inherited && !isStockHome ? inherited : NodePath.join(homeDir, ".fide"));
-  for (const [fideName, t3Name] of Object.entries(FIDE_ENV_OVERRIDES)) {
-    const value = env[fideName]?.trim();
-    if (value) env[t3Name] = value;
-  }
+  applyFideEnvOverrides(env, { includeHome: false });
   for (const [name, value] of Object.entries(FIDE_ENV_DEFAULTS)) {
     if (!env[name]?.trim()) env[name] = value;
   }

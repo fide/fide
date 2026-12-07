@@ -63,21 +63,23 @@ Open **Settings → Providers**, select the environment, and enable the provider
 If a working CLI times out during Fide's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
 
 ```bash
-T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 fide serve
+FIDE_CODEX_PROBE_TIMEOUT_MS=60000 FIDE_CLAUDE_PROBE_TIMEOUT_MS=60000 fide serve
 ```
 
-| Provider     | Environment variable                   |
-| ------------ | -------------------------------------- |
-| Codex        | `T3CODE_CODEX_PROBE_TIMEOUT_MS`        |
-| Claude       | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Grok Build   | `T3CODE_CURSOR_PROBE_TIMEOUT_MS`       |
-| Antigravity  | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Kiro         | `T3CODE_KIRO_PROBE_TIMEOUT_MS`         |
-| fx           | `T3CODE_FX_PROBE_TIMEOUT_MS`           |
-| Pi           | `T3CODE_PI_PROBE_TIMEOUT_MS`           |
-| Muse Code    | `T3CODE_MUSE_PROBE_TIMEOUT_MS`         |
-| OpenCode     | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`     |
-| ACP Registry | `T3CODE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
+| Provider     | Environment variable                 |
+| ------------ | ------------------------------------ |
+| Codex        | `FIDE_CODEX_PROBE_TIMEOUT_MS`        |
+| Claude       | `FIDE_CLAUDE_PROBE_TIMEOUT_MS`       |
+| Grok Build   | `FIDE_GROK_PROBE_TIMEOUT_MS`         |
+| Antigravity  | `FIDE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
+| Kiro         | `FIDE_KIRO_PROBE_TIMEOUT_MS`         |
+| fx           | `FIDE_FX_PROBE_TIMEOUT_MS`           |
+| Pi           | `FIDE_PI_PROBE_TIMEOUT_MS`           |
+| Muse Code    | `FIDE_MUSE_PROBE_TIMEOUT_MS`         |
+| OpenCode     | `FIDE_OPENCODE_PROBE_TIMEOUT_MS`     |
+| ACP Registry | `FIDE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
+
+Existing `T3CODE_*` environment variable names still work for compatibility; when both are set, `FIDE_*` wins.
 
 ## Next steps
 

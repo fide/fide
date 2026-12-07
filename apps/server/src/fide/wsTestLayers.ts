@@ -1,0 +1,19 @@
+import * as Layer from "effect/Layer";
+
+import { ClientAccessStore } from "./client/ClientAccessStore.ts";
+import * as PluginRecord from "./plugins/PluginRecord.ts";
+import * as PluginSource from "./plugins/PluginSource.ts";
+import { PluginToolCatalog } from "./plugins/PluginToolCatalog.ts";
+import { FideProviderCredentials } from "./providerTurnGuard.ts";
+
+/**
+ * Minimal Fide service layer for upstream tests that mount `Ws.layer` directly.
+ * Keeps upstream test harnesses to a single import and `Layer.provide` line.
+ */
+export const layerFideWsTest = Layer.mergeAll(
+  Layer.mock(ClientAccessStore)({ onAccessRevoked: () => () => undefined }),
+  FideProviderCredentials.layer,
+  Layer.mock(PluginRecord.PluginRecord)({}),
+  Layer.mock(PluginSource.PluginSource)({}),
+  PluginToolCatalog.layer,
+);

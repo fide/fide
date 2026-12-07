@@ -129,7 +129,8 @@ export function isClientConfigReady(
   if (draft.surface === "a2a") {
     const title = draft.a2aTitle.trim();
     if (title === "" || title.length > A2A_TITLE_MAX_LENGTH) return false;
-    if (draft.a2aDescription.trim().length > A2A_DESCRIPTION_MAX_LENGTH) return false;
+    const description = draft.a2aDescription.trim();
+    if (description === "" || description.length > A2A_DESCRIPTION_MAX_LENGTH) return false;
   }
   return true;
 }

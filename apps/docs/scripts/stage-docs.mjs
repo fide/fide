@@ -16,6 +16,8 @@ const STAGED_DIR = NodePath.join(DOCS_APP_ROOT, ".staged");
  */
 export const SKIPPED_UPSTREAM_DOCS = {
   "cursor.md": "Legacy T3 Code redirect stub pointing to providers-grok.md",
+  "t3-connect-troubleshooting.md":
+    "Replaced by Fide overlay docs/fide/fide-connect-troubleshooting.md",
   "thread-migration.md": "T3 Code V1-to-V2 SQLite migration guide; Fide started on V2",
 };
 

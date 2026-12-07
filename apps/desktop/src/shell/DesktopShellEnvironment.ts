@@ -9,6 +9,7 @@ import {
   setWindowsPath,
   windowsEnvironmentValueCommand,
 } from "@t3tools/shared/shell";
+import { applyFideEnvOverrides, withFideEnvAliases } from "@t3tools/shared/fide/env";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -100,7 +101,7 @@ export class DesktopShellEnvironment extends Context.Service<
   }
 >()("@t3tools/desktop/shell/DesktopShellEnvironment") {}
 
-const LOGIN_SHELL_ENV_NAMES = [
+const LOGIN_SHELL_ENV_NAMES = withFideEnvAliases([
   "PATH",
   "ANDROID_HOME",
   "ANDROID_SDK_ROOT",
@@ -133,14 +134,14 @@ const LOGIN_SHELL_ENV_NAMES = [
   "AZURE_CONFIG_DIR",
   "GH_CONFIG_DIR",
   "GLAB_CONFIG_DIR",
-] as const;
-const WINDOWS_PROFILE_ENV_NAMES = [
+]);
+const WINDOWS_PROFILE_ENV_NAMES = withFideEnvAliases([
   "PATH",
   "FNM_DIR",
   "FNM_MULTISHELL_PATH",
   "T3CODE_TELEMETRY_ENABLED",
   "DO_NOT_TRACK",
-] as const;
+]);
 const LOCALE_ENV_NAMES = ["LANG", "LC_ALL", "LC_CTYPE"] as const;
 const ANDROID_SDK_ENV_NAMES = ["ANDROID_HOME", "ANDROID_SDK_ROOT"] as const;
 const FALLBACK_LC_CTYPE = "en_US.UTF-8";
@@ -507,7 +508,8 @@ const installWindowsEnvironment = Effect.fn("desktop.shellEnvironment.installWin
     if (!config.env.FNM_MULTISHELL_PATH && profile.FNM_MULTISHELL_PATH) {
       config.env.FNM_MULTISHELL_PATH = profile.FNM_MULTISHELL_PATH;
     }
-    for (const name of ["T3CODE_TELEMETRY_ENABLED", "DO_NOT_TRACK"] as const) {
+    applyFideEnvOverrides(profile, { includeHome: false });
+    for (const name of withFideEnvAliases(["T3CODE_TELEMETRY_ENABLED", "DO_NOT_TRACK"])) {
       if (!config.env[name] && profile[name]) {
         config.env[name] = profile[name];
       }
@@ -601,7 +603,8 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       }
     }
 
-    for (const name of [
+    applyFideEnvOverrides(shellEnvironment, { includeHome: false });
+    for (const name of withFideEnvAliases([
       "DISPLAY",
       "HOMEBREW_PREFIX",
       "HOMEBREW_CELLAR",
@@ -624,7 +627,7 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       "DO_NOT_TRACK",
       "T3CODE_FEATURE_FLAGS",
       "T3CODE_RELEASE_BASE_URL",
-    ] as const) {
+    ])) {
       if (!config.env[name] && shellEnvironment[name]) {
         config.env[name] = shellEnvironment[name];
       }

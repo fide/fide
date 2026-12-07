@@ -512,6 +512,10 @@ function ConfigureStepForm({
         setError(`Agent name must be at most ${A2A_TITLE_MAX_LENGTH} characters.`);
         return;
       }
+      if (description === "") {
+        setError("Enter a description of what this agent does.");
+        return;
+      }
       if (description.length > A2A_DESCRIPTION_MAX_LENGTH) {
         setError(`Agent description must be at most ${A2A_DESCRIPTION_MAX_LENGTH} characters.`);
         return;
@@ -739,7 +743,9 @@ function ConfigureStepForm({
                 />
                 <div className="flex flex-col gap-2 px-3 py-3.5 sm:px-4">
                   <label htmlFor="a2a-description" className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium text-foreground">Description</span>
+                    <span className="text-sm font-medium text-foreground">
+                      Description {requiredMark}
+                    </span>
                     <span className="text-xs text-muted-foreground">
                       What this agent does, published in the Agent Card.
                     </span>
@@ -753,7 +759,7 @@ function ConfigureStepForm({
                       setA2aDescription(event.target.value);
                       setError(null);
                     }}
-                    placeholder="Optional: what this agent does"
+                    placeholder="What this agent does"
                     maxLength={A2A_DESCRIPTION_MAX_LENGTH}
                     disabled={disabled}
                   />
@@ -784,17 +790,17 @@ function ConfigureStepForm({
               </SettingsSection>
             )}
           </form>
-
-          {error !== null ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive"
-            >
-              {error}
-            </div>
-          ) : null}
         </div>
       </FixedStepPanel>
+
+      {error !== null ? (
+        <div
+          role="alert"
+          className="border-t border-destructive/30 bg-destructive/5 px-6 py-2.5 text-xs text-destructive"
+        >
+          {error}
+        </div>
+      ) : null}
 
       <WizardFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={onBack}>

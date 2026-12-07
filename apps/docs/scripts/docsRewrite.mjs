@@ -1,6 +1,9 @@
+import { rebrandT3CodeEnvNames } from "../../../packages/shared/src/fide/env.ts";
+
 /**
  * Mirrors `packages/shared/src/fide/uiText.ts` for staging `docs/user/` into `apps/docs/.staged/`.
- * Internal identifiers (`t3.json`, `T3CODE_*`, `~/.t3`, `@t3tools/*`, `t3-thread://`) stay upstream's.
+ * Mapped `T3CODE_*` settings rewrite to `FIDE_*` from `packages/shared/src/fide/env.ts`; internal
+ * identifiers (`t3.json`, `~/.t3/runtime`, `@t3tools/*`, `t3-thread://`, `T3_*`) stay upstream's.
  */
 
 const KEPT_PHRASES = [
@@ -42,13 +45,22 @@ const DOCS_REWRITES = [
   [/\bt3\.codes\b/g, "fide.work"],
   [/https:\/\/github\.com\/pingdotgg\/t3code/g, "https://github.com/fide/fide"],
 
-  // Example paths & URLs in docs snippets (not hardcoded runtime paths)
+  // Example paths, local state paths, service names, MCP tools, and slug links
   [/"\.t3\/sparse-checkout"/g, '".fide/sparse-checkout"'],
+  [/~\/\.t3\/(?!runtime\b)/g, "~/.fide/"],
+  [/<t3-home>/g, "<fide-home>"],
+  [/\bcom\.t3tools\.t3code\.service\.plist\b/g, "work.fide.code.service.plist"],
+  [/\bt3code-<domain>-<user>/g, "fide-<domain>-<user>"],
+  [/\bt3code\.service\b/g, "fide.service"],
+  [/\bT3CODE_PORT=3773\b/g, "FIDE_PORT=3774"],
+  [/\bT3CODE_OTLP_\*_URL\b/g, "FIDE_OTLP_*_URL"],
+  [/\bt3_(thread|worktree)_([a-z_]+)\b/g, "fide_$1_$2"],
+  [/\(\.\/t3-connect-troubleshooting\.md\b/g, "(./fide-connect-troubleshooting.md"],
   [/https:\/\/it\.example\.com\/t3\b/g, "https://it.example.com/fide"],
   [/https:\/\/updates\.example\.com\/t3code\//g, "https://updates.example.com/fide/"],
   [/\b(claude mcp (?:add --transport http|login)|codex mcp (?:add|login)) t3\b/g, "$1 fide"],
 
-  // CLI commands (preserves `t3.json`, `T3CODE_*`, `~/.t3`, `t3-thread://`, `@t3tools/*`)
+  // CLI commands (preserves `t3.json`, `~/.t3/runtime`, `t3-thread://`, `@t3tools/*`, `T3_*`)
   [/#host-scripts-t3-thread\b/g, "#host-scripts-fide-thread"],
   [/\bnpx t3@([A-Za-z0-9._<>-]+)/g, "npx fide@$1"],
   [/\b(sudo )?npx t3(?= )/g, "$1npx fide"],
@@ -60,10 +72,11 @@ const DOCS_REWRITES = [
 ];
 
 function applyRewrites(text) {
-  return DOCS_REWRITES.reduce(
+  const rewritten = DOCS_REWRITES.reduce(
     (result, [pattern, replacement]) => result.replace(pattern, replacement),
     text,
   );
+  return rebrandT3CodeEnvNames(rewritten);
 }
 
 /**

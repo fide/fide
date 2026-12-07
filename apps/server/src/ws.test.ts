@@ -214,11 +214,7 @@ import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
-import * as PluginRecord from "./fide/plugins/PluginRecord.ts";
-import { ClientAccessStore } from "./fide/client/ClientAccessStore.ts";
-import { FideProviderCredentials } from "./fide/providerTurnGuard.ts";
-import * as PluginSource from "./fide/plugins/PluginSource.ts";
-import { PluginToolCatalog } from "./fide/plugins/PluginTools.ts";
+import { layerFideWsTest } from "./fide/wsTestLayers.ts";
 import * as ServerConfigModule from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
@@ -1610,11 +1606,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
-  Layer.mock(PluginRecord.PluginRecord)({}),
-  Layer.mock(ClientAccessStore)({ onAccessRevoked: () => () => undefined }),
-  FideProviderCredentials.layer,
-  Layer.mock(PluginSource.PluginSource)({}),
-  PluginToolCatalog.layer,
+  layerFideWsTest,
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SecretCheck.SecretCheck)({}),

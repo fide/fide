@@ -250,6 +250,9 @@ describe("DesktopBackendConfiguration", () => {
         assert.equal(first.env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING, "1");
         assert.equal(first.env.FIDE_HOME, environment.baseDir);
         assert.isUndefined(first.env.T3CODE_PORT);
+        assert.isUndefined(first.env.FIDE_PORT);
+        assert.isUndefined(first.env.T3CODE_HOST);
+        assert.isUndefined(first.env.FIDE_HOST);
         assert.isUndefined(first.env.T3CODE_MODE);
         assert.isUndefined(first.env.T3CODE_DESKTOP_LAN_HOST);
 
@@ -612,9 +615,13 @@ describe("DesktopBackendConfiguration", () => {
         assert.equal(config.env.OPENAI_API_KEY, "openai-key");
         assert.equal(config.env.ANTHROPIC_API_KEY, "anthropic-key");
         assert.equal(config.env.T3CODE_OTLP_PROTOCOL, "http/protobuf");
+        assert.equal(config.env.FIDE_TELEMETRY_ENABLED, "false");
+        assert.isUndefined(config.env.FIDE_HOME);
+        assert.isUndefined(config.env.FIDE_PORT);
+        assert.isUndefined(config.env.FIDE_HOST);
         assert.equal(
           config.env.WSLENV,
-          "GOPATH/p:OPENAI_API_KEY/u:EMPTY::AZURE_DEVOPS_EXT_PAT/u:T3CODE_DESKTOP_HOST_SCOPE:ANTHROPIC_API_KEY:T3CODE_OTLP_HEADERS:T3CODE_OTLP_PROTOCOL",
+          "GOPATH/p:OPENAI_API_KEY/u:EMPTY::AZURE_DEVOPS_EXT_PAT/u:T3CODE_DESKTOP_HOST_SCOPE:ANTHROPIC_API_KEY:FIDE_TELEMETRY_ENABLED:T3CODE_OTLP_HEADERS:T3CODE_OTLP_PROTOCOL",
         );
       }).pipe(
         Effect.provide(
@@ -636,6 +643,10 @@ describe("DesktopBackendConfiguration", () => {
           WSLENV: "GOPATH/p:OPENAI_API_KEY/u:EMPTY::AZURE_DEVOPS_EXT_PAT/u",
           OPENAI_API_KEY: "openai-key",
           ANTHROPIC_API_KEY: "anthropic-key",
+          FIDE_HOME: "C:\\Users\\tester\\.fide",
+          FIDE_PORT: "9999",
+          FIDE_HOST: "0.0.0.0",
+          FIDE_TELEMETRY_ENABLED: "false",
           T3CODE_OTLP_HEADERS: 'authorization="Bearer%20my-token"',
           T3CODE_OTLP_PROTOCOL: "http/protobuf",
         }),

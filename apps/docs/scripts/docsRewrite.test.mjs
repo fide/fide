@@ -22,8 +22,32 @@ NodeTest.test(
       '"worktreeSparsePatternsPath": ".fide/sparse-checkout"',
     );
     NodeAssert.equal(
-      toFideDocsText("Keep `t3.json`, `T3CODE_HOST`, `~/.t3`, and `@t3tools/shared` untouched."),
-      "Keep `t3.json`, `T3CODE_HOST`, `~/.t3`, and `@t3tools/shared` untouched.",
+      toFideDocsText(
+        "Keep `t3.json`, `T3CODE_BOOTSTRAP_FD`, `~/.t3/runtime`, `T3_WORKTREE_ROOT`, and `@t3tools/shared` untouched.",
+      ),
+      "Keep `t3.json`, `T3CODE_BOOTSTRAP_FD`, `~/.t3/runtime`, `T3_WORKTREE_ROOT`, and `@t3tools/shared` untouched.",
+    );
+    NodeAssert.equal(
+      toFideDocsText(
+        "Set `T3CODE_HOST`, `T3CODE_CURSOR_PROBE_TIMEOUT_MS`, and `T3CODE_OTLP_*_URL`.",
+      ),
+      "Set `FIDE_HOST`, `FIDE_GROK_PROBE_TIMEOUT_MS`, and `FIDE_OTLP_*_URL`.",
+    );
+    NodeAssert.equal(
+      toFideDocsText("Edit `~/.t3/userdata/settings.json` or `<t3-home>/tools/`."),
+      "Edit `~/.fide/userdata/settings.json` or `<fide-home>/tools/`.",
+    );
+    NodeAssert.equal(
+      toFideDocsText(
+        "Check `com.t3tools.t3code.service.plist`, `t3code-<domain>-<user>`, `t3code.service`, and `T3CODE_PORT=3773`.",
+      ),
+      "Check `work.fide.code.service.plist`, `fide-<domain>-<user>`, `fide.service`, and `FIDE_PORT=3774`.",
+    );
+    NodeAssert.equal(
+      toFideDocsText(
+        "Use `t3_thread_launch`, `t3_worktree_handoff`, and [troubleshooting](./t3-connect-troubleshooting.md).",
+      ),
+      "Use `fide_thread_launch`, `fide_worktree_handoff`, and [troubleshooting](./fide-connect-troubleshooting.md).",
     );
     NodeAssert.equal(
       toFideDocsText('Schema: "https://t3.codes/schema/t3.json"'),
@@ -64,6 +88,8 @@ NodeTest.test(
       .sort();
     NodeAssert.ok(stagedFiles.includes("project-configuration.md"));
     NodeAssert.ok(!stagedFiles.includes("t3-json.md"));
+    NodeAssert.ok(stagedFiles.includes("fide-connect-troubleshooting.md"));
+    NodeAssert.ok(!stagedFiles.includes("t3-connect-troubleshooting.md"));
     NodeAssert.match(
       NodeFS.readFileSync(NodePath.join(stagedDir, "project-configuration.md"), "utf8"),
       /^# Project configuration and actions\r?\n\r?\n[^\r\n]+Fide reads the same `t3\.json` as T3 Code, so one checked-in file works in both\./,
@@ -80,6 +106,7 @@ NodeTest.test(
     const forkCredit = /Fide is a proud fork of \[T3 Code\]\(https:\/\/github\.com\/pingdotgg\/t3code\)/;
     const ALLOWED_LEAKS = {
       "README.md": [forkCredit],
+      "install.md": [/Existing `T3CODE_\*` environment variable names still work/],
       "faq.md": [/How does Fide relate to T3 Code\?/, forkCredit],
       "environments.md": [/Fide or T3 Code/],
       "plugins.md": [/Environments running T3 Code can’t install plugins\./],
@@ -90,11 +117,10 @@ NodeTest.test(
         /https:\/\/t3\.codes\/schema\/t3\.json/,
       ],
       "managed-policy.md": [/com\.t3tools\.t3code/],
-      "background-service.md": [/com\.t3tools\.t3code\.service\.plist/],
     };
 
     const LEAK_PATTERN =
-      /\bT3\b|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"/;
+      /\bT3\b|\bT3CODE_[A-Z0-9_*]+|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"|~\/\.t3\/(?!runtime\b)|<t3-home>|\bt3code\.service\b|\bt3code-<domain>-<user>|\bt3_(?:thread|worktree)_[a-z_]+\b|t3-connect-troubleshooting/;
     const leaks = [];
     for (const name of stagedFiles) {
       const lines = NodeFS.readFileSync(NodePath.join(stagedDir, name), "utf8").split("\n");

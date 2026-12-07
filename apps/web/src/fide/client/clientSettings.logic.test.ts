@@ -143,19 +143,22 @@ describe("isClientConfigReady", () => {
     modelSelection: undefined,
     allowedOriginsText: "",
     a2aTitle: "Alpha agent",
-    a2aDescription: "",
+    a2aDescription: "Plans trips.",
   };
 
-  it("allows empty A2A description and requires mode, turn limit, and agent name", () => {
+  it("requires mode, turn limit, agent name, and description for A2A", () => {
     expect(isClientConfigReady(validA2a)).toBe(true);
     expect(isClientConfigReady({ ...validA2a, runtimeMode: null })).toBe(false);
     expect(isClientConfigReady({ ...validA2a, turnLimitSeconds: "" })).toBe(false);
     expect(isClientConfigReady({ ...validA2a, turnLimitSeconds: "10" })).toBe(false);
     expect(isClientConfigReady({ ...validA2a, a2aTitle: "   " })).toBe(false);
+    expect(isClientConfigReady({ ...validA2a, a2aDescription: "  " })).toBe(false);
   });
 
-  it("does not require agent name for SDK drafts", () => {
-    expect(isClientConfigReady({ ...validA2a, surface: "sdk", a2aTitle: "" })).toBe(true);
+  it("does not require agent name or description for SDK drafts", () => {
+    expect(
+      isClientConfigReady({ ...validA2a, surface: "sdk", a2aTitle: "", a2aDescription: "" }),
+    ).toBe(true);
     expect(isClientConfigReady({ ...validA2a, surface: "sdk", runtimeMode: null })).toBe(false);
   });
 

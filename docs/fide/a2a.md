@@ -19,7 +19,7 @@ A2A reuses the project's **Client API** permission mode, model, turn limit, and 
    - **Model:** Optional project-level override. When left unset, turns use the project's default model (if neither is configured, turns fail loudly).
    - **Turn limit (seconds):** Automatically interrupts stalled unattended turns (whole number from `30` to `3600`).
    - **Agent name:** Published as the Agent Card `name`.
-   - **Description:** Published as the Agent Card `description`.
+   - **Description:** Required. Published as the Agent Card `description`, which A2A requires.
 4. Click **Save & continue**. On the **Connect** step, when connected directly to the environment, Fide displays copyable URLs for:
    - **A2A endpoint:** `https://<host>/api/a2a/<projectId>`
    - **Agent Card:** `https://<host>/api/a2a/<projectId>/.well-known/agent-card.json`
