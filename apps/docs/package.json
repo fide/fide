@@ -4,11 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "blume dev",
-    "build": "blume build",
-    "check": "blume validate"
+    "prepare-docs": "node scripts/stage-docs.mjs",
+    "dev": "node scripts/stage-docs.mjs && blume dev --port=5181",
+    "build": "node scripts/stage-docs.mjs && blume build",
+    "check": "node scripts/stage-docs.mjs && blume validate",
+    "test": "node --test scripts/docsRewrite.test.mjs"
   },
   "dependencies": {
+    "@fide-work/ui": "workspace:*",
     "blume": "2.2.7"
   }
 }

@@ -3,11 +3,17 @@ import * as NodePath from "node:path";
 
 import { defineConfig } from "blume";
 
-const DOCS_ROOT = NodePath.resolve(import.meta.dirname, "../../docs/user");
+const STAGED_ROOT = NodePath.resolve(import.meta.dirname, ".staged");
 
-// The sidebar follows the "Documentation index" section of README.md.
+// The sidebar follows the "Documentation index" section of `.staged/README.md`.
 function sidebarFromReadme() {
-  const readme = NodeFS.readFileSync(NodePath.join(DOCS_ROOT, "README.md"), "utf8");
+  const readmePath = NodePath.join(STAGED_ROOT, "README.md");
+  if (!NodeFS.existsSync(readmePath)) {
+    throw new Error(
+      `Missing staged docs at ${readmePath}. Run \`pnpm --filter @t3tools/docs prepare-docs\` first.`,
+    );
+  }
+  const readme = NodeFS.readFileSync(readmePath, "utf8");
   const groups: { label: string; items: string[] }[] = [];
   let inIndex = false;
   for (const rawLine of readme.split(/\r?\n/)) {
@@ -30,20 +36,49 @@ function sidebarFromReadme() {
 }
 
 export default defineConfig({
-  title: "T3 Code Docs",
+  title: "Fide Docs",
   description:
-    "How to install, use, and run T3 Code, the open-source control plane for coding agents.",
-  logo: { image: "/logo.svg", text: "Code", href: "https://t3.codes" },
-  github: { owner: "pingdotgg", repo: "t3code", dir: "apps/docs" },
-  theme: { mode: "dark", toggle: false },
-  content: { root: DOCS_ROOT },
+    "How to install, use, and run Fide — the shared workspace and control plane for coding agents.",
+  logo: { image: "/logo.svg", text: "Fide", href: "https://fide.work" },
+  theme: { mode: "system", toggle: true },
+  content: { root: STAGED_ROOT },
   navigation: {
     sidebar: sidebarFromReadme(),
-    actions: [{ href: "https://t3.codes/download", label: "Download" }],
   },
   feedback: false,
-  // apps/marketing serves the site-wide robots.txt.
+  integrations: [
+    {
+      name: "fide-theme-favicons",
+      hooks: {
+        "astro:config:setup": ({ updateConfig }) => {
+          updateConfig({
+            vite: {
+              plugins: [
+                {
+                  name: "fide-theme-favicons",
+                  enforce: "pre",
+                  load(id) {
+                    if (!id.endsWith("/blume/src/components/layout/Favicon.astro")) return;
+                    const source = NodeFS.readFileSync(id, "utf8");
+                    // Blume emits an unconditional light icon before the two theme-specific links.
+                    const defaultLink =
+                      '{favicon && <link href={withBase(favicon.href)} rel="icon" type={favicon.type} />}';
+                    if (!source.includes(defaultLink)) {
+                      throw new Error(
+                        "Blume's favicon markup changed. Recheck the theme-specific links.",
+                      );
+                    }
+                    return source.replace(defaultLink, "");
+                  },
+                },
+              ],
+            },
+          });
+        },
+      },
+    },
+  ],
   seo: { robots: false },
-  // Served from apps/marketing's output at t3.codes/docs.
-  deployment: { site: "https://t3.codes", base: "/docs" },
+  // Served from fide.work/docs.
+  deployment: { site: "https://fide.work", base: "/docs" },
 });
