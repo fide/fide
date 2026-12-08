@@ -305,7 +305,7 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
   if (
     shell === null ||
     shell.deletedAt !== null ||
-    (yield* ProjectBoundaryGuard.isOutsideScope(shell.projectId))
+    !(yield* ProjectBoundaryGuard.isThreadInBoundary(shell.projectId, shell.id))
   ) {
     return yield* ProjectBoundaryGuard.threadMissing(
       threadNotFound(context.threads, context.scope, targetId, "The thread was not found."),

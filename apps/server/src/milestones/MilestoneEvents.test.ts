@@ -30,6 +30,12 @@ import {
 } from "effect/http";
 
 import * as SessionStore from "../auth/SessionStore.ts";
+import { ClientAccessStore } from "../fide/client/ClientAccessStore.ts";
+import { ExternalTurnRegistry } from "../fide/client/ExternalTurnRegistry.ts";
+import { BuiltinToolPolicyStore } from "../fide/mcp/BuiltinToolPolicyStore.ts";
+import { ExternalThreadScopeStore } from "../fide/mcp/ExternalThreadScopeStore.ts";
+import { UNRESTRICTED_TURN_GATE } from "../fide/turnGate.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -41,6 +47,7 @@ const environmentId = EnvironmentId.make("environment-milestone-events-test");
 const clientToken = "clientTokenWithoutDots";
 const threadToken = "threadTokenWithoutDots";
 const hostToken = "hostTokenWithoutDots";
+const keyToken = "keyTokenWithoutDots";
 const scopes: Record<string, McpInvocationContext.McpInvocationScope> = {
   [clientToken]: {
     environmentId,
@@ -61,6 +68,18 @@ const scopes: Record<string, McpInvocationContext.McpInvocationScope> = {
     client: undefined,
     capabilities: new Set(["orchestration"]),
     issuedAt: 1,
+  },
+  // A Server API key limited to project:a and the threads it started.
+  [keyToken]: {
+    environmentId,
+    requestNamespace: "client:key-1",
+    thread: undefined,
+    client: { sessionId: "key-1", label: "Key", access: "read-only" },
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+    keyId: "k1",
+    projectScope: new Set([ProjectId.make("project:a")]),
+    ownThreadsOnly: true,
   },
   // A script on the host: signed in as no outside client.
   [hostToken]: {
@@ -128,7 +147,31 @@ type JsonRpcResponse = {
   readonly error?: { readonly code: number; readonly data?: unknown };
 };
 
-const serveWith = Effect.fnUntraced(function* (settings: { readonly workflowsEnabled: boolean }) {
+/**
+ * Fide's project boundary stores, so `/mcp` resolves each caller's boundary. `ownedByKey` lists
+ * the threads key `k1` started.
+ */
+const layerFideBoundary = (ownedByKey: ReadonlyArray<string>) =>
+  Layer.mergeAll(
+    Layer.mock(BuiltinToolPolicyStore)({
+      get: () => Effect.succeed({ environment: {}, projects: {} }),
+    }),
+    Layer.mock(ExternalThreadScopeStore)({
+      isOwnedBy: (threadId, credentialId) =>
+        Effect.succeed(credentialId === "key:k1" && ownedByKey.includes(threadId)),
+    }),
+    Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+    Layer.mock(ClientAccessStore)({
+      onAccessRevoked: () => () => {},
+      isKeyActiveAny: () => Effect.succeed(true),
+    }),
+    Layer.mock(ExternalTurnRegistry)({ activePersonalOAuthCount: () => 0 }),
+  );
+
+const serveWith = Effect.fnUntraced(function* (settings: {
+  readonly workflowsEnabled: boolean;
+  readonly ownedByKey?: ReadonlyArray<string>;
+}) {
   const revoked = yield* Deferred.make<void>();
   const deliveries = yield* Queue.unbounded<Delivery>();
   const replies = new Set<Delivery["reply"]>();
@@ -164,7 +207,17 @@ const serveWith = Effect.fnUntraced(function* (settings: { readonly workflowsEna
           }),
         ),
       ),
-      Layer.provide(ServerSettings.layerTest(settings)),
+      Layer.provide(ServerSettings.layerTest({ workflowsEnabled: settings.workflowsEnabled })),
+      Layer.provide(
+        settings.ownedByKey === undefined ? Layer.empty : layerFideBoundary(settings.ownedByKey),
+      ),
+      // Outside clients are admitted only alongside the authenticator that holds their turn gate.
+      Layer.provide(
+        Layer.succeed(McpHttpServer.McpClientAuthenticator, {
+          turnGate: UNRESTRICTED_TURN_GATE,
+          authenticate: () => Effect.undefined,
+        }),
+      ),
       Layer.provide(
         Layer.mock(SessionStore.SessionStore)({
           cookieName: "t3-session",
@@ -222,8 +275,12 @@ const serveWith = Effect.fnUntraced(function* (settings: { readonly workflowsEna
       Effect.flatMap((response) => response.json),
       Effect.map((body) => body as JsonRpcResponse),
     );
-  const poll = (args: Record<string, unknown>) =>
-    call("events/poll", { name: "thread.run_settled", ...args }).pipe(
+  const poll = (args: Record<string, unknown>, token?: string) =>
+    call(
+      "events/poll",
+      { name: "thread.run_settled", ...args },
+      token === undefined ? {} : { token },
+    ).pipe(
       Effect.map(({ result }) => ({
         cursor: result!.cursor as string,
         truncated: result!.truncated as boolean,
@@ -584,5 +641,31 @@ it.effect("ends a webhook subscription with terminated when the client's session
     expect(terminated.headers["webhook-id"]).toMatch(/^msg_terminated_/);
     expect(terminated.body).toMatchObject({ type: "terminated", error: { code: -32024 } });
     yield* answer(terminated, 200);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("shows a project-limited key only its projects' milestones on threads it started", () =>
+  Effect.gen(function* () {
+    const hub = yield* MilestoneHub.MilestoneHub;
+    const { poll } = yield* serveWith({
+      workflowsEnabled: true,
+      ownedByKey: ["thread:own", "thread:elsewhere"],
+    });
+
+    const bootstrap = yield* poll({ cursor: null });
+    yield* hub.publish(settled("own"));
+    yield* hub.publish(settled("other"));
+    yield* hub.publish(settled("elsewhere", { project: "project:b" }));
+
+    // An unlimited client sees every milestone.
+    expect(yield* poll({ cursor: bootstrap.cursor })).toMatchObject({
+      ids: ["own", "other", "elsewhere"],
+    });
+    // The key sees neither another credential's thread nor its own thread in another project,
+    // even when it asks for that project by name.
+    expect(yield* poll({ cursor: bootstrap.cursor }, keyToken)).toMatchObject({ ids: ["own"] });
+    expect(
+      yield* poll({ cursor: bootstrap.cursor, arguments: { projectIds: ["project:b"] } }, keyToken),
+    ).toMatchObject({ ids: [] });
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );

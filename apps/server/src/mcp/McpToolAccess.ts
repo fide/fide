@@ -213,6 +213,7 @@ export const writesOwnerWork = <P, A, E, R>(
   const check = orchestratingCaller.pipe(
     Effect.tap((caller) => assertNotLinked(caller, what)),
     Effect.tap((caller) => assertBroadestAccess(caller, what)),
+    Effect.tap(() => ProjectBoundaryGuard.refuseDetachedWork(what)),
   );
   return declare(
     (params: P) => check.pipe(Effect.flatMap(() => handle(params))),
@@ -245,7 +246,7 @@ export const writesThreads = <P, A, E, R>(
             .getThreadShell(threadId)
             .pipe(Effect.mapError(unavailable));
           if (target !== null && target.deletedAt === null) {
-            yield* ProjectBoundaryGuard.requireThreadInScope(target.projectId);
+            yield* ProjectBoundaryGuard.requireThreadInScope(target.projectId, target.id);
             yield* assertTargetWithinLimits(caller.limits, target);
             yield* assertSameLink(caller, target);
           }

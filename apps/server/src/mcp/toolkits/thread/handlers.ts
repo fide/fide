@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
+import * as McpExternalRunGuard from "../../../fide/client/McpExternalRunGuard.ts";
 import * as ProjectBoundaryGuard from "../../../fide/mcp/ProjectBoundaryGuard.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -118,7 +119,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
       const found = tasks.find((candidate) => candidate.id === input.taskId);
-      if (found === undefined || (yield* ProjectBoundaryGuard.isOutsideScope(found.projectId)))
+      if (
+        found === undefined ||
+        !(yield* ProjectBoundaryGuard.isTaskInBoundary(found.projectId, found.threadId))
+      )
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: "The scheduled task was not found.",
@@ -152,14 +156,22 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const { caller } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
-      const { matches } = yield* threadSearch
-        .searchThreads({
-          ...input,
-          projectId: yield* ProjectBoundaryGuard.narrowProjectFilter(
-            input.projectId ?? caller?.projectId,
-          ),
-        })
-        .pipe(Effect.mapError(unavailable));
+      const boundary = yield* ProjectBoundaryGuard.currentBoundary;
+      const narrowedProjectId = yield* ProjectBoundaryGuard.narrowProjectFilter(
+        input.projectId ?? caller?.projectId,
+      );
+      const rawMatches =
+        boundary.projectScope !== null && boundary.projectScope.size === 0
+          ? []
+          : (yield* threadSearch
+              .searchThreads({
+                ...input,
+                projectId: narrowedProjectId,
+              })
+              .pipe(Effect.mapError(unavailable))).matches;
+      const matches = yield* Effect.filter(rawMatches, (match) =>
+        ProjectBoundaryGuard.isThreadInBoundary(match.projectId, match.threadId),
+      );
       return {
         currentThreadId: scope.thread?.threadId ?? null,
         matches: matches.map((match) => ({
@@ -369,6 +381,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     writesThread((input) =>
       Effect.gen(function* () {
         const runId = yield* required(input.queuedRunId, "queuedRunId");
+        // Rewriting a queued message or steering with it sends it, so it meets a send's ceiling.
+        if (input.action === "edit" || input.action === "promote_to_steer") {
+          const { projection } = yield* readThread(input.threadId);
+          yield* McpExternalRunGuard.checkMcpProjectRuntimeCeiling({
+            scope: yield* McpInvocationContext.McpInvocationContext,
+            projectId: projection.thread.projectId,
+            targetRuntimeMode: projection.thread.runtimeMode,
+          });
+        }
         switch (input.action) {
           case "edit": {
             const text = yield* required(input.text, "text");

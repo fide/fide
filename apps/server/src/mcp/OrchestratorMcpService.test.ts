@@ -73,6 +73,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { ProjectBoundaryContext, unrestrictedPolicy } from "../fide/mcp/ProjectBoundaryGuard.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -3626,6 +3627,39 @@ describe("OrchestratorMcpService provider resolution", () => {
           (yield* Ref.get(inputs)).map((input) => input.modelSelection),
           [environmentDefault],
         );
+      }),
+    );
+
+    it.effect("lists only the scheduled tasks inside the caller's project boundary", () =>
+      Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              masterRepository,
+              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
+            ),
+          ),
+        );
+        const limitedTo = (projectScope: ReadonlySet<ProjectId>) =>
+          Effect.provideService(ProjectBoundaryContext, {
+            projectScope,
+            externallyScoped: false,
+            refusesDetachedWork: false,
+            policy: unrestrictedPolicy,
+            callerProjectId: null,
+            inheritExternalScope: () => Effect.void,
+          });
+        const inScope = yield* mcp
+          .listScheduledTasks(client, {})
+          .pipe(limitedTo(new Set([projectId])));
+        assert.deepEqual(
+          inScope.tasks.map((summary) => summary.scheduledTaskId),
+          [existing.id],
+        );
+        const elsewhere = yield* mcp
+          .listScheduledTasks(client, {})
+          .pipe(limitedTo(new Set([ProjectId.make("project:elsewhere")])));
+        assert.deepEqual(elsewhere.tasks, []);
       }),
     );
 

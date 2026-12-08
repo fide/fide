@@ -46,6 +46,7 @@ import {
   refuseAgentModePick,
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
+import * as McpExternalRunGuard from "../../../fide/client/McpExternalRunGuard.ts";
 import * as ProjectBoundaryGuard from "../../../fide/mcp/ProjectBoundaryGuard.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -486,8 +487,15 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             )?.supportedRuntimeModes,
           });
         }
+        yield* ProjectBoundaryGuard.assertToolAllowedForProject("t3_thread_launch", projectId);
+        yield* McpExternalRunGuard.checkMcpProjectRuntimeCeiling({
+          scope,
+          projectId,
+          targetRuntimeMode: startedRuntimeMode,
+        });
         yield* ProjectBoundaryGuard.inheritExternalScope(threadId);
-        const result = yield* ThreadMessageIntake.launchThread({
+        const hasInitialMessage = Boolean(input.message?.trim()) || attachments.length > 0;
+        const launchEffect = ThreadMessageIntake.launchThread({
           commandId,
           threadId,
           projectId,
@@ -501,7 +509,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),
           workspaceStrategy: strategy ?? { type: "root" },
           // A blank message is no message: clients that fill every optional field send "".
-          ...(!input.message?.trim() && attachments.length === 0
+          ...(!hasInitialMessage
             ? {}
             : {
                 initialMessage: {
@@ -545,6 +553,22 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             return unavailable();
           }),
         );
+        const result = hasInitialMessage
+          ? yield* McpExternalRunGuard.withMcpExternalTurnTracking({
+              scope,
+              projectId,
+              instanceId: modelSelection.instanceId,
+              dispatch: launchEffect.pipe(
+                Effect.map((launched) => ({
+                  ...launched,
+                  threadId: launched.projection.thread.id,
+                  runId: launched.projection.runs.find(
+                    (candidate) => candidate.userMessageId === messageId,
+                  )?.id,
+                })),
+              ),
+            })
+          : yield* launchEffect;
         const thread = result.projection.thread;
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
         return {
@@ -664,13 +688,18 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const projects = yield* access;
       const { projectScope } = yield* ProjectBoundaryGuard.currentBoundary;
       if (projectScope !== null) {
-        const project = yield* projects.getById(projectScope).pipe(Effect.mapError(unavailable));
+        const matched = (yield* Effect.forEach([...projectScope], (id) =>
+          projects.getById(id).pipe(Effect.mapError(unavailable)),
+        ))
+          .filter(Option.isSome)
+          .map((item) => item.value);
+        const start = input.cursor ?? 0;
+        const limit = input.limit ?? 20;
+        const slice = matched.slice(start, start + limit);
+        const nextCursor = start + slice.length < matched.length ? start + slice.length : null;
         return {
-          projects:
-            (input.cursor ?? 0) === 0 && Option.isSome(project)
-              ? [(yield* withSavedProjectSettings)(project.value)]
-              : [],
-          nextCursor: null,
+          projects: slice.map(yield* withSavedProjectSettings),
+          nextCursor,
         };
       }
       // Identities are resolved: linked environments find this side's project by repository.

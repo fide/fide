@@ -57,10 +57,13 @@ import {
 } from "../telemetry/ProviderDimensions.ts";
 import { isUpstreamToolName } from "@t3tools/shared/fide/agentNames";
 import { withFideToolNames } from "../fide/McpToolNames.ts";
+import { ClientAccessStore } from "../fide/client/ClientAccessStore.ts";
+import { ExternalTurnRegistry } from "../fide/client/ExternalTurnRegistry.ts";
+import { awaitKeyRevocation, extractMcpPresentedSecret } from "../fide/client/McpKeyAuth.ts";
 import * as ProjectBoundaryGuard from "../fide/mcp/ProjectBoundaryGuard.ts";
 import * as ProjectBoundaryResolver from "../fide/mcp/ProjectBoundaryResolver.ts";
 import * as PluginAgentTools from "../fide/plugins/PluginAgentTools.ts";
-import * as PluginSkills from "../fide/plugins/PluginSkills.ts";
+import * as PluginSkillTool from "../fide/plugins/PluginSkillTool.ts";
 import * as PluginTools from "../fide/plugins/PluginTools.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
@@ -358,22 +361,41 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const clientAccessStore = yield* Effect.serviceOption(ClientAccessStore);
   // Fide: what each request may reach, read fresh rather than from `forgeOfThread`'s cache.
   const resolveBoundary = yield* ProjectBoundaryResolver.makeProjectBoundaryResolver;
+  // The external-run guards read these per call; a Fide server without them would run uncapped.
+  if (
+    resolveBoundary !== undefined &&
+    (Option.isNone(clientAccessStore) ||
+      Option.isNone(yield* Effect.serviceOption(ExternalTurnRegistry)))
+  ) {
+    return yield* Effect.die(
+      "A Fide MCP server needs ClientAccessStore and ExternalTurnRegistry alongside its project boundary stores.",
+    );
+  }
   // Auth runs once per request, so a response that streams on ends when the outside client's
-  // session is revoked or expires. `events/stream` ends itself first with
+  // session or Server API key is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
   const endWithSession = (
     response: HttpServerResponse.HttpServerResponse,
     request: HttpServerRequest.HttpServerRequest,
-    client: McpInvocationContext.McpClientCaller | undefined,
+    scope: Pick<McpInvocationContext.McpInvocationScope, "client" | "keyId">,
   ) => {
     const body = response.body;
-    if (client === undefined || Option.isNone(sessions) || body._tag !== "Stream") return response;
+    if (scope.client === undefined || body._tag !== "Stream") return response;
     if (request.headers["mcp-method"] === "events/stream") return response;
-    const invalidated = sessions.value
-      .awaitInvalidation(AuthSessionId.make(client.sessionId))
-      .pipe(Effect.ignore);
+    const invalidated =
+      scope.keyId !== undefined
+        ? Option.isSome(clientAccessStore)
+          ? awaitKeyRevocation(clientAccessStore.value, scope.keyId)
+          : undefined
+        : Option.isSome(sessions)
+          ? sessions.value
+              .awaitInvalidation(AuthSessionId.make(scope.client.sessionId))
+              .pipe(Effect.ignore)
+          : undefined;
+    if (invalidated === undefined) return response;
     return HttpServerResponse.setBody(
       response,
       HttpBody.stream(
@@ -411,26 +433,28 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   ) {
     const authorization = request.headers.authorization;
     const token = parseBearerToken(request) ?? "";
+    const presentedSecret = extractMcpPresentedSecret(request) ?? "";
     const invocation =
       (yield* registry.resolve(token)) ??
-      (Option.isSome(clients) && token.length > 0
+      (Option.isSome(clients) && presentedSecret.length > 0
         ? yield* clients.value.authenticate(request)
         : undefined);
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason:
-          authorization === undefined
+          authorization === undefined && request.headers["x-api-key"] === undefined
             ? "missing_authorization_header"
-            : authorization.split(" ", 1)[0]?.toLowerCase() !== "bearer"
+            : authorization !== undefined &&
+                authorization.split(" ", 1)[0]?.toLowerCase() !== "bearer"
               ? "unsupported_scheme"
-              : token.length === 0
+              : presentedSecret.length === 0
                 ? "missing_bearer_token"
                 : "unknown_or_expired_token",
       });
       return unauthorized({
         request,
-        presentedToken: token.length > 0,
-        offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
+        presentedToken: presentedSecret.length > 0,
+        offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(presentedSecret),
       });
     }
     const asked = withModeLimit(
@@ -511,7 +535,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     return yield* gated.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, scoped),
       Effect.map(normalizeMcpHttpResponse),
-      Effect.map((response) => endWithSession(response, request, admitted.client)),
+      Effect.map((response) => endWithSession(response, request, admitted)),
       Effect.map((response) =>
         linkExpiresAt === undefined
           ? response
@@ -2014,7 +2038,7 @@ export const layer = layerMcpTransport(
     layerToolSearch,
     layerMilestoneEvents,
     PluginTools.layer.pipe(Layer.provide(McpServer.McpServer.layer)),
-    PluginSkills.layerTool(toolkitRegistration).pipe(Layer.provide(McpServer.McpServer.layer)),
+    PluginSkillTool.layerTool(toolkitRegistration).pipe(Layer.provide(McpServer.McpServer.layer)),
     PluginAgentTools.layer(toolkitRegistration),
   ).pipe(Layer.provide(ToolFailures.layer)),
 );

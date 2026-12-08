@@ -1,5 +1,4 @@
 import {
-  OrchestratorMcpFailure,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -14,23 +13,16 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-// oxlint-disable-next-line t3code/no-raw-mcp-registration -- Only announces that the tool list changed.
-import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
-import type * as McpHttpServer from "../../mcp/McpHttpServer.ts";
-import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import type * as EventSink from "../../orchestration-v2/EventSink.ts";
 import type { PluginError } from "./PluginRecord.ts";
 import { overlapsForProject } from "./PluginOverlap.ts";
 import { PluginRecord } from "./PluginRecord.ts";
 import { claudeLoadedPlugins } from "./ClaudeLoadedPlugins.ts";
-import { callerProject, PluginToolCatalog } from "./PluginTools.ts";
+import { PluginToolCatalog } from "./PluginTools.ts";
 
 export class PluginSkillError extends Schema.TaggedError<PluginSkillError>()("PluginSkillError", {
   /** What is wrong and what to change. */
@@ -500,115 +492,3 @@ export const expandTypedSkill = Effect.fn("PluginSkills.expandTypedSkill")(funct
   });
   return undefined;
 });
-
-const failure = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message });
-
-const makeToolkit = (isOn: (projectId: ProjectId) => boolean) =>
-  Toolkit.make(
-    Tool.make(LOAD_SKILL_TOOL, {
-      failure: OrchestratorMcpFailure,
-      failureMode: "return",
-      dependencies: [McpInvocationContext, PluginSkills],
-      description:
-        "Load a plugin skill's instructions, then follow them. Call it when the user names a skill, or a request matches a skill's description in the plugin skills list.",
-      parameters: Schema.Struct({
-        skill: Schema.String.annotate({
-          description: 'The skill as listed, such as "/joke:tell".',
-        }),
-      }),
-      success: Schema.Struct({
-        skill: Schema.String,
-        /** Files the skill refers to are relative to this folder. */
-        directory: Schema.String,
-        instructions: Schema.String,
-      }),
-    })
-      .annotate(Tool.Readonly, true)
-      .annotate(Tool.Destructive, false)
-      // Listed only where a plugin with skills is on, so other threads carry no extra tool.
-      .annotate(McpSchema.EnabledWhen, () => {
-        const projectId = callerProject();
-        return projectId !== undefined && isOn(projectId);
-      }),
-  );
-
-export class PluginSkillTool extends Context.Service<
-  PluginSkillTool,
-  {
-    /** Brings the tool's listing in line with the plugin record; runs after each record change. */
-    readonly sync: Effect.Effect<void>;
-  }
->()("t3/fide/plugins/PluginSkills/PluginSkillTool") {}
-
-/**
- * Registers `fide_load_skill` with the MCP server's access checks through `register`
- * (`McpHttpServer.toolkitRegistration`, passed in because that module imports this one).
- * The tool is listed only in projects where a plugin with skills is on.
- */
-export const layerTool = (register: typeof McpHttpServer.toolkitRegistration) =>
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const record = yield* PluginRecord;
-      const server = yield* McpServer.McpServer;
-      let projectsWithSkills: ReadonlySet<ProjectId> = new Set();
-
-      const refresh = record.list().pipe(
-        Effect.map(
-          (plugins) =>
-            new Set(
-              plugins.flatMap((plugin) =>
-                Result.isSuccess(plugin.definition) && plugin.definition.success.skills.length > 0
-                  ? plugin.enabledProjectIds
-                  : [],
-              ),
-            ),
-        ),
-        Effect.catch((error) =>
-          Effect.as(
-            Effect.logError("Fide plugin record unreadable; listing no plugin skill tool", {
-              problem: error.message,
-            }),
-            new Set<ProjectId>(),
-          ),
-        ),
-        Effect.tap((projects) =>
-          Effect.sync(() => {
-            projectsWithSkills = projects;
-          }),
-        ),
-        Effect.andThen(server.notifications["notifications/tools/list_changed"]({})),
-      );
-      yield* Effect.forkScoped(record.changes.pipe(Stream.runForEach(() => refresh)));
-      yield* refresh;
-
-      const toolkit = makeToolkit((projectId) => projectsWithSkills.has(projectId));
-      return Layer.merge(
-        Layer.succeed(PluginSkillTool, PluginSkillTool.of({ sync: refresh })),
-        register(
-          toolkit,
-          McpToolAccess.toLayer(toolkit, {
-            [LOAD_SKILL_TOOL]: McpToolAccess.reads(({ skill }) =>
-              Effect.gen(function* () {
-                const { projectId } = yield* McpInvocationContext;
-                if (projectId === undefined) {
-                  return yield* failure(
-                    `${LOAD_SKILL_TOOL} loads a plugin skill for the calling thread's project, so call it from a thread.`,
-                  );
-                }
-                const skills = yield* PluginSkills;
-                const loaded = yield* skills
-                  .load(projectId, skill)
-                  .pipe(Effect.mapError((error) => failure(error.message)));
-                return {
-                  skill: loaded.command,
-                  directory: loaded.directory,
-                  instructions: loaded.instructions,
-                };
-              }),
-            ),
-          }),
-        ),
-      );
-    }),
-  );

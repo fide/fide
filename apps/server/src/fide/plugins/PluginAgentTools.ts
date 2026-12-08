@@ -130,7 +130,7 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
             ? entries
             : entries.map((entry) => ({
                 ...entry,
-                enabledProjectIds: entry.enabledProjectIds.filter((id) => id === projectScope),
+                enabledProjectIds: entry.enabledProjectIds.filter((id) => projectScope.has(id)),
               })),
       };
     }),

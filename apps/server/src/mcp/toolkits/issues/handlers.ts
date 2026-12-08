@@ -83,14 +83,17 @@ const make = Effect.gen(function* () {
       Effect.map(Option.fromNullishOr),
       Effect.mapError((cause) => new IssueLinkFailedError({ cause })),
     );
-    const boundary = yield* ProjectBoundaryGuard.currentBoundary;
     if (
       Option.isNone(thread) ||
       thread.value.deletedAt !== null ||
-      (boundary.projectScope !== null && thread.value.projectId !== boundary.projectScope)
+      !(yield* ProjectBoundaryGuard.isThreadInBoundary(thread.value.projectId, threadId))
     ) {
       return yield* new IssueThreadNotFoundError({ threadId });
     }
+    yield* ProjectBoundaryGuard.assertToolAllowedForProject(
+      "link_issue",
+      thread.value.projectId,
+    ).pipe(Effect.mapError((cause) => new IssueLinkFailedError({ cause })));
     return thread.value;
   });
 
@@ -104,9 +107,12 @@ const make = Effect.gen(function* () {
     const projectId = requested ?? (yield* callerThread())?.projectId;
     if (projectId === undefined) return yield* new IssueProjectRequiredError();
     const boundary = yield* ProjectBoundaryGuard.currentBoundary;
-    if (boundary.projectScope !== null && projectId !== boundary.projectScope) {
+    if (!ProjectBoundaryGuard.isProjectAllowed(boundary.projectScope, projectId)) {
       return yield* new IssueProjectNotFoundError({ projectId });
     }
+    yield* ProjectBoundaryGuard.assertToolAllowedForProject("link_issue", projectId).pipe(
+      Effect.mapError(() => new IssueProjectNotFoundError({ projectId })),
+    );
     return yield* issues.projectScope(projectId, select).pipe(
       Effect.catchTags({
         IssueUnavailableError: () => Effect.fail(new IssueProjectNotFoundError({ projectId })),

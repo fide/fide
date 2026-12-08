@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
+import { ProjectBoundaryContext, unrestrictedPolicy } from "../fide/mcp/ProjectBoundaryGuard.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -466,6 +467,32 @@ it.effect("runs two history reads at a time, so a burst leaves SQLite readers fo
   }).pipe(
     Effect.provideService(McpInvocationContext.McpInvocationContext, fullAccessClient),
     Effect.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+  ),
+);
+
+it.effect("refuses owner work to a caller whose limits would not carry over to it", () =>
+  Effect.gen(function* () {
+    const withBoundary = (refusesDetachedWork: boolean) =>
+      call("writes_owner_work", fullAccessClient, {}).pipe(
+        Effect.provideService(ProjectBoundaryContext, {
+          projectScope: null,
+          externallyScoped: false,
+          refusesDetachedWork,
+          policy: unrestrictedPolicy,
+          callerProjectId: null,
+          inheritExternalScope: () => Effect.void,
+        }),
+      );
+    expect(yield* withBoundary(false)).toBe("ran");
+    expect(yield* withBoundary(true)).toBe("capability_denied");
+  }).pipe(
+    Effect.provide(
+      probeServer(
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
+        }),
+      ),
+    ),
   ),
 );
 

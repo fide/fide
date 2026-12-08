@@ -40,10 +40,12 @@ import * as FideControlServer from "./fide/FideControlServer.ts";
 import { SandboxActivity } from "./fide/SandboxActivity.ts";
 import * as A2AServer from "./fide/a2a/A2AServer.ts";
 import * as ClientApiServer from "./fide/client/ClientApiServer.ts";
+import { OAuthAudienceStore } from "./fide/auth/OAuthAudienceStore.ts";
 import { ClientAccessStore } from "./fide/client/ClientAccessStore.ts";
 import { BuiltinToolPolicyStore } from "./fide/mcp/BuiltinToolPolicyStore.ts";
 import { ExternalThreadScopeStore } from "./fide/mcp/ExternalThreadScopeStore.ts";
 import { ClientTokenService } from "./fide/client/ClientTokenService.ts";
+import { ExternalTurnRegistry } from "./fide/client/ExternalTurnRegistry.ts";
 import { HeadlessTurnRunner } from "./fide/client/HeadlessTurnRunner.ts";
 import * as PluginHooks from "./fide/plugins/PluginHooks.ts";
 import * as PluginOAuth from "./fide/plugins/PluginOAuth.ts";
@@ -946,7 +948,11 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
       Layer.provide(AuthHttp.layer),
-      Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
+      Layer.provide(
+        McpOAuthHttp.layer.pipe(
+          Layer.provide(McpOAuth.layer.pipe(Layer.provide(OAuthAudienceStore.layer))),
+        ),
+      ),
       Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
       Layer.provide(CloudHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
@@ -990,10 +996,12 @@ const layerMakeRoutes = Layer.mergeAll(
           Layer.provide(FideRemoteMcpTurnGate.layer),
           // The same record `/mcp` reads; layers memoize by reference.
           Layer.provide(ExternalThreadScopeStore.layer),
+          Layer.provide(ExternalTurnRegistry.layer),
         ),
       ),
       Layer.provide(ClientTokenService.layer),
       Layer.provide(ClientAccessStore.layer),
+      Layer.provide(FideProviderCredentials.layer),
       Layer.provide(SandboxActivity.layer),
     ),
     A2AServer.routeLayer.pipe(
@@ -1002,9 +1010,12 @@ const layerMakeRoutes = Layer.mergeAll(
           Layer.provide(FideRemoteMcpTurnGate.layer),
           // The same record `/mcp` reads; layers memoize by reference.
           Layer.provide(ExternalThreadScopeStore.layer),
+          Layer.provide(ExternalTurnRegistry.layer),
         ),
       ),
       Layer.provide(ClientAccessStore.layer),
+      Layer.provide(OAuthAudienceStore.layer),
+      Layer.provide(FideProviderCredentials.layer),
       Layer.provide(SandboxActivity.layer),
     ),
     PluginOAuth.layerCallbackRoute,
@@ -1024,8 +1035,17 @@ const layerMakeRoutes = Layer.mergeAll(
   McpHttpServer.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(
-      McpOAuth.layerMcpClientAuthenticator.pipe(Layer.provide(FideRemoteMcpTurnGate.layer)),
+      McpOAuth.layerMcpClientAuthenticator.pipe(
+        Layer.provide(FideRemoteMcpTurnGate.layer),
+        Layer.provide(ClientAccessStore.layer),
+        Layer.provide(OAuthAudienceStore.layer),
+        Layer.provide(ProjectStore.layer),
+      ),
     ),
+    Layer.provide(OAuthAudienceStore.layer),
+    Layer.provide(ExternalTurnRegistry.layer.pipe(Layer.provide(ClientAccessStore.layer))),
+    Layer.provide(ClientAccessStore.layer),
+    Layer.provide(FideProviderCredentials.layer),
     Layer.provide(ProjectionStoreV2.layer),
     // The same record the fide.plugins RPCs change; layers memoize by reference.
     Layer.provide(PluginSource.PluginSource.layer),

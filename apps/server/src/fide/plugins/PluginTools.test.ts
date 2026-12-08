@@ -227,6 +227,72 @@ it.effect(
     ),
 );
 
+/** An outside MCP client (a key or OAuth sign-in) limited to `projectIds`. */
+const asOutsideClient = (
+  access: "read-only" | "full-access",
+  projectIds: ReadonlyArray<ProjectId>,
+) =>
+  ({
+    thread: undefined,
+    client: { sessionId: "outside", label: "Outside", access },
+    projectScope: new Set(projectIds),
+  }) as unknown as McpInvocationScope;
+
+const callAs = (
+  server: McpServer.McpServer["Service"],
+  name: string,
+  args: Record<string, unknown>,
+  scope: McpInvocationScope,
+) =>
+  server
+    .callTool({ name, arguments: args })
+    .pipe(
+      Effect.provideService(McpInvocationContext, scope),
+      Effect.provideService(McpSchema.McpServerClient, mcpClient),
+    );
+
+it.effect(
+  "refuses outside read-only credentials a plugin tool, and every project in a grant must enable it",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { server, record, tools } = yield* setup;
+        const root = yield* writePlugin;
+        yield* record.install({ root, inputs: { greeting: "Howdy" } });
+        yield* record.setProjectEnabled({ name: "greeter", projectId: projectA, enabled: true });
+        yield* tools.sync;
+
+        // `greet` does not declare itself read-only, so a read-only credential is not offered it.
+        yield* Effect.flip(
+          callAs(
+            server,
+            "greeter__greet",
+            { who: "Chris" },
+            asOutsideClient("read-only", [projectA]),
+          ),
+        );
+
+        const full = yield* callAs(
+          server,
+          "greeter__greet",
+          { who: "Chris" },
+          asOutsideClient("full-access", [projectA]),
+        );
+        assert.deepStrictEqual(full.content, [{ type: "text", text: "Howdy, Chris" }]);
+
+        // Project B has the plugin off, so a grant covering A and B cannot call it.
+        yield* Effect.flip(
+          callAs(
+            server,
+            "greeter__greet",
+            { who: "Chris" },
+            asOutsideClient("full-access", [projectA, projectB]),
+          ),
+        );
+      }),
+    ),
+);
+
 it.effect("calls a hook's tool on its server even though agents are not offered it", () =>
   run(
     Effect.gen(function* () {

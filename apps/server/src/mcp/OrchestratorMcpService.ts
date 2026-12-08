@@ -150,6 +150,7 @@ import {
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as McpExternalRunGuard from "../fide/client/McpExternalRunGuard.ts";
 import * as ProjectBoundaryGuard from "../fide/mcp/ProjectBoundaryGuard.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
@@ -1600,7 +1601,7 @@ const make = Effect.gen(function* () {
     if (
       shell === null ||
       shell.deletedAt !== null ||
-      (yield* ProjectBoundaryGuard.isOutsideScope(shell.projectId))
+      !(yield* ProjectBoundaryGuard.isThreadInBoundary(shell.projectId, shell.id))
     ) {
       return yield* ProjectBoundaryGuard.threadMissing(
         threadNotFound(threadManagement, scope, threadId, `Thread ${threadId} was not found.`),
@@ -1710,7 +1711,7 @@ const make = Effect.gen(function* () {
     if (
       shell === null ||
       shell.deletedAt !== null ||
-      (yield* ProjectBoundaryGuard.isOutsideScope(shell.projectId))
+      !(yield* ProjectBoundaryGuard.isThreadInBoundary(shell.projectId, shell.id))
     ) {
       return yield* ProjectBoundaryGuard.threadMissing(
         threadNotFound(
@@ -2595,7 +2596,10 @@ const make = Effect.gen(function* () {
         ),
       );
     const task = tasks.find((candidate) => candidate.id === scheduledTaskId);
-    if (task === undefined || (yield* ProjectBoundaryGuard.isOutsideScope(task.projectId))) {
+    if (
+      task === undefined ||
+      !(yield* ProjectBoundaryGuard.isTaskInBoundary(task.projectId, task.threadId))
+    ) {
       return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
     }
     yield* requireScheduledTaskWithinLimits(task, limits);
@@ -2688,15 +2692,15 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not list scheduled tasks: ${error.message}`),
             ),
           );
-        return {
-          tasks: tasks
-            .filter(
-              (task) =>
-                (projectId === undefined || task.projectId === projectId) &&
-                (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
-            )
-            .map((task) => scheduledTaskSummary(task, false)),
-        };
+        const requested = tasks.filter(
+          (task) =>
+            (projectId === undefined || task.projectId === projectId) &&
+            (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
+        );
+        const visible = yield* Effect.filter(requested, (task) =>
+          ProjectBoundaryGuard.isTaskInBoundary(task.projectId, task.threadId),
+        );
+        return { tasks: visible.map((task) => scheduledTaskSummary(task, false)) };
       },
     ),
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
@@ -3755,12 +3759,19 @@ const make = Effect.gen(function* () {
       }
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
-      const projectThreads = yield* threadManagement
-        .listProjectThreads({
-          projectId: projectId ?? undefined,
-          includeSubagents: input.includeSubagents !== false,
-        })
-        .pipe(Effect.mapError(listFailure));
+      const boundary = yield* ProjectBoundaryGuard.currentBoundary;
+      const rawThreads =
+        boundary.projectScope !== null && boundary.projectScope.size === 0
+          ? []
+          : yield* threadManagement
+              .listProjectThreads({
+                projectId: projectId ?? undefined,
+                includeSubagents: input.includeSubagents !== false,
+              })
+              .pipe(Effect.mapError(listFailure));
+      const projectThreads = yield* Effect.filter(rawThreads, (thread) =>
+        ProjectBoundaryGuard.isThreadInBoundary(thread.projectId, thread.id),
+      );
       const nowMs = yield* Clock.currentTimeMillis;
       // An empty list is no filter: clients that fill every optional field send `[]`.
       const statuses =
@@ -3971,6 +3982,15 @@ const make = Effect.gen(function* () {
     }),
     sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
+      yield* ProjectBoundaryGuard.assertToolAllowedForProject(
+        "t3_thread_send",
+        target.thread.projectId,
+      );
+      yield* McpExternalRunGuard.checkMcpProjectRuntimeCeiling({
+        scope,
+        projectId: target.thread.projectId,
+        targetRuntimeMode: target.thread.runtimeMode,
+      });
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread);
 
@@ -3981,39 +4001,49 @@ const make = Effect.gen(function* () {
         requestKey: key,
         operation: "thread-send",
       });
-      const result = yield* threadManagement
-        .sendToThread({
-          projectId: target.thread.projectId,
-          commandId: stableCommandId({
-            scope,
-            requestKey: key,
-            operation: "thread-send",
-          }),
-          threadId: input.threadId,
-          ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
-          // A linked environment's agent has no thread here; the link names it.
-          ...(parent === undefined && scope.client?.senderThread !== undefined
-            ? { linkedSender: scope.client.senderThread }
-            : {}),
-          messageId,
-          text: input.message,
-          attachments: [],
-          mode,
-          ...(input.freshContext ? { freshContext: true } : {}),
-          ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
-          createdBy: "agent",
-          creationSource: "mcp",
-        })
-        .pipe(
-          Effect.mapError((error) =>
-            isThreadManagementError(error)
-              ? threadManagementFailure(error)
-              : failure(
-                  "orchestration_error",
-                  `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                ),
+      const result = yield* McpExternalRunGuard.withMcpExternalTurnTracking({
+        scope,
+        projectId: target.thread.projectId,
+        instanceId: target.thread.modelSelection.instanceId,
+        dispatch: threadManagement
+          .sendToThread({
+            projectId: target.thread.projectId,
+            commandId: stableCommandId({
+              scope,
+              requestKey: key,
+              operation: "thread-send",
+            }),
+            threadId: input.threadId,
+            ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
+            // A linked environment's agent has no thread here; the link names it.
+            ...(parent === undefined && scope.client?.senderThread !== undefined
+              ? { linkedSender: scope.client.senderThread }
+              : {}),
+            messageId,
+            text: input.message,
+            attachments: [],
+            mode,
+            ...(input.freshContext ? { freshContext: true } : {}),
+            ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+            createdBy: "agent",
+            creationSource: "mcp",
+          })
+          .pipe(
+            Effect.map((sent) => ({
+              ...sent,
+              threadId: input.threadId,
+              runId: sent.run.id,
+            })),
+            Effect.mapError((error) =>
+              isThreadManagementError(error)
+                ? threadManagementFailure(error)
+                : failure(
+                    "orchestration_error",
+                    `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
+            ),
           ),
-        );
+      });
       return {
         threadId: input.threadId,
         link: threadLinkFor(scope, input.threadId, target.thread.title),

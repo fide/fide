@@ -21,10 +21,12 @@ import {
 
 /** What one `/mcp` request may reach, resolved fresh for that request. */
 export interface ProjectBoundary {
-  /** The project the caller is limited to, or null when it may reach other projects. */
-  readonly projectScope: ProjectId | null;
+  /** The projects the caller is limited to, or null when it may reach any project. Empty set fails closed. */
+  readonly projectScope: ReadonlySet<ProjectId> | null;
   /** An A2A or Client SDK thread, or a thread one of them started. */
   readonly externallyScoped: boolean;
+  /** Whether the caller's limits would be lost on work that runs later on its own. */
+  readonly refusesDetachedWork: boolean;
   readonly policy: EffectiveBuiltinPolicy;
   /** The calling thread's project as stored now, never a cached copy. */
   readonly callerProjectId: ProjectId | null;
@@ -32,7 +34,21 @@ export interface ProjectBoundary {
   readonly inheritExternalScope: (
     childThreadId: ThreadId,
   ) => Effect.Effect<void, OrchestratorMcpFailure>;
+  /** True for Server API keys with `threadVisibility: "own-threads"`. */
+  readonly ownThreadsOnly?: boolean | undefined;
+  /** Checks whether `threadId` is visible to this caller (always true unless `ownThreadsOnly`). */
+  readonly isThreadVisible?: ((threadId: ThreadId) => Effect.Effect<boolean>) | undefined;
+  /** Resolves the destination project's built-in tool policy (for multi-project per-call checks). */
+  readonly policyForProject?: ((projectId: ProjectId) => EffectiveBuiltinPolicy) | undefined;
+  /** Owning credential ID (`key:<id>` or `session:<id>`) for external callers, if any. */
+  readonly credentialId?: string | undefined;
 }
+
+/** True when `projectScope` allows `projectId` (`null` = whole environment; empty set = none). */
+export const isProjectAllowed = (
+  projectScope: ReadonlySet<ProjectId> | null,
+  projectId: ProjectId,
+): boolean => projectScope === null || projectScope.has(projectId);
 
 export class ProjectBoundaryContext extends Context.Service<
   ProjectBoundaryContext,
@@ -40,24 +56,45 @@ export class ProjectBoundaryContext extends Context.Service<
 >()("t3/fide/mcp/ProjectBoundaryGuard/ProjectBoundaryContext") {}
 
 export const unrestrictedPolicy: EffectiveBuiltinPolicy = {
+  enabled: true,
   restrictToProject: false,
   disabledGroups: new Set(),
+  disabledTools: new Set(),
 };
 
 /** In force only where no boundary was resolved: in-process calls and unit tests without the stores. */
 const unrestricted: ProjectBoundary = {
   projectScope: null,
   externallyScoped: false,
+  refusesDetachedWork: false,
   policy: unrestrictedPolicy,
   callerProjectId: null,
   inheritExternalScope: () => Effect.void,
 };
 
-// Work that runs later without the thread, so an external thread cannot pass its limits on.
-const DETACHED_WORK_TOOLS: ReadonlySet<string> = new Set([
+// Scheduled work runs later on its own, which cannot carry a credential's project ceiling, run
+// tracking, or revocation. A caller that cannot create it owns none to list or delete.
+const SCHEDULED_WORK_TOOLS: ReadonlySet<string> = new Set([
   "schedule_task",
   "run_scheduled_task_now",
+  "list_scheduled_tasks",
+  "delete_scheduled_task",
 ]);
+const DETACHED_WORK_CALLERS =
+  "A2A and Client SDK threads, Server API keys, and project-limited OAuth clients";
+
+/** Refuses a caller whose limits would not carry over to work that runs later on its own. */
+export const refuseDetachedWork = (what: string): Effect.Effect<void, OrchestratorMcpFailure> =>
+  Effect.flatMap(currentBoundary, (boundary) =>
+    boundary.refusesDetachedWork
+      ? Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: `${DETACHED_WORK_CALLERS} cannot ${what}: that work runs later on its own.`,
+          }),
+        )
+      : Effect.void,
+  );
 
 /**
  * Whether the request may list or call `toolName`. A `t3_*` alias resolves to its `fide_*`
@@ -66,13 +103,16 @@ const DETACHED_WORK_TOOLS: ReadonlySet<string> = new Set([
  */
 export const checkBuiltinToolCall = (
   toolName: string,
-  boundary: Pick<ProjectBoundary, "policy" | "projectScope" | "externallyScoped">,
+  boundary: Pick<
+    ProjectBoundary,
+    "policy" | "projectScope" | "externallyScoped" | "refusesDetachedWork"
+  >,
 ): BuiltinToolAccess => {
   if (isPluginToolName(toolName)) return { allowed: true };
-  if (boundary.externallyScoped && DETACHED_WORK_TOOLS.has(toUpstreamToolName(toolName))) {
+  if (boundary.refusesDetachedWork && SCHEDULED_WORK_TOOLS.has(toUpstreamToolName(toolName))) {
     return {
       allowed: false,
-      reason: `${toolName} starts work that runs later on its own, which A2A and Client SDK threads cannot do.`,
+      reason: `${toolName} manages work that runs later on its own, which ${DETACHED_WORK_CALLERS} cannot do.`,
     };
   }
   return evaluateBuiltinToolAccess({
@@ -122,7 +162,7 @@ export const assertProjectInScope = (
   targetProjectId: ProjectId,
   boundary: Pick<ProjectBoundary, "projectScope">,
 ): Effect.Effect<void, OrchestratorMcpFailure> =>
-  boundary.projectScope !== null && targetProjectId !== boundary.projectScope
+  !isProjectAllowed(boundary.projectScope, targetProjectId)
     ? Effect.fail(projectNotFound())
     : Effect.void;
 
@@ -152,11 +192,11 @@ export const assertPluginTargetAllowed = (
     );
   }
   const scope = boundary.projectScope;
-  return scope !== null && targetProjectIds.some((projectId) => projectId !== scope)
+  return scope !== null && targetProjectIds.some((projectId) => !scope.has(projectId))
     ? Effect.fail(
         new OrchestratorMcpFailure({
           code: "capability_denied",
-          message: "This thread can only turn plugins on or off for its own project.",
+          message: "This caller can only turn plugins on or off for projects in its scope.",
         }),
       )
     : Effect.void;
@@ -190,10 +230,7 @@ export const refuseScratchLaunch = Effect.flatMap(currentBoundary, (boundary) =>
 
 /** Whether `projectId` lies outside the current request's boundary. */
 export const isOutsideScope = (projectId: ProjectId) =>
-  Effect.map(
-    currentBoundary,
-    (boundary) => boundary.projectScope !== null && projectId !== boundary.projectScope,
-  );
+  Effect.map(currentBoundary, (boundary) => !isProjectAllowed(boundary.projectScope, projectId));
 
 /**
  * A missing thread: `notFound` explains it to an unlimited caller, while a project-limited one
@@ -206,28 +243,71 @@ export const threadMissing = <A, E, R>(
     boundary.projectScope === null ? notFound : Effect.fail(threadNotFound()),
   );
 
-/** Fails for a thread outside the boundary exactly as for a missing one. */
-export const requireThreadInScope = (projectId: ProjectId) =>
+/** Fails for a thread outside the boundary (or hidden by `own-threads`) as for a missing one. */
+export const requireThreadInScope = (projectId: ProjectId, threadId?: ThreadId) =>
   Effect.flatMap(currentBoundary, (boundary) =>
-    boundary.projectScope !== null && projectId !== boundary.projectScope
+    !isProjectAllowed(boundary.projectScope, projectId)
       ? Effect.fail(threadNotFound())
-      : Effect.void,
+      : threadId !== undefined &&
+          boundary.ownThreadsOnly === true &&
+          boundary.isThreadVisible !== undefined
+        ? Effect.flatMap(boundary.isThreadVisible(threadId), (visible) =>
+            visible ? Effect.void : Effect.fail(threadNotFound()),
+          )
+        : Effect.void,
   );
 
+/** True when `threadId` in `projectId` is visible to the current request's boundary. */
+export const isThreadInBoundary = (projectId: ProjectId, threadId: ThreadId) =>
+  Effect.flatMap(currentBoundary, (boundary) =>
+    !isProjectAllowed(boundary.projectScope, projectId)
+      ? Effect.succeed(false)
+      : boundary.ownThreadsOnly === true && boundary.isThreadVisible !== undefined
+        ? boundary.isThreadVisible(threadId)
+        : Effect.succeed(true),
+  );
+
+/** Whether a scheduled task's project, and the thread it is bound to if any, are in the boundary. */
+export const isTaskInBoundary = (projectId: ProjectId, threadId: ThreadId | null) =>
+  threadId === null
+    ? Effect.map(isOutsideScope(projectId), (outside) => !outside)
+    : isThreadInBoundary(projectId, threadId);
+
 /**
- * The project a list or search covers: the boundary's when the caller is limited (refusing any
- * other it named), otherwise `projectId` as given (`null`/`undefined` for every project).
+ * Narrows a list/search `projectId` to the active `projectScope`: rejects out-of-scope IDs,
+ * substitutes the sole allowed project when omitted and `size === 1`, or leaves unset for filtering.
  */
 export const narrowProjectFilter = <P extends ProjectId | null | undefined>(projectId: P) =>
   Effect.flatMap(
     currentBoundary,
-    (boundary): Effect.Effect<P | ProjectId, OrchestratorMcpFailure> =>
-      boundary.projectScope === null
-        ? Effect.succeed(projectId)
-        : projectId !== null && projectId !== undefined && projectId !== boundary.projectScope
-          ? Effect.fail(projectNotFound())
-          : Effect.succeed(boundary.projectScope),
+    (boundary): Effect.Effect<P | ProjectId, OrchestratorMcpFailure> => {
+      const scope = boundary.projectScope;
+      if (scope === null) return Effect.succeed(projectId);
+      if (projectId !== null && projectId !== undefined) {
+        return scope.has(projectId) ? Effect.succeed(projectId) : Effect.fail(projectNotFound());
+      }
+      if (scope.size === 1) {
+        const [only] = scope;
+        return Effect.succeed(only!);
+      }
+      return Effect.succeed(projectId);
+    },
   );
+
+/** Enforces the destination project's built-in tool policy on execution (for multi-project scopes). */
+export const assertToolAllowedForProject = (toolName: string, targetProjectId: ProjectId) =>
+  Effect.flatMap(currentBoundary, (boundary) => {
+    if (boundary.policyForProject === undefined) return Effect.void;
+    const access = checkBuiltinToolCall(toolName, {
+      ...boundary,
+      policy: boundary.policyForProject(targetProjectId),
+    });
+    return access.allowed
+      ? Effect.void
+      : Effect.fail(
+          new OrchestratorMcpFailure({ code: "capability_denied", message: access.reason }),
+        );
+  });
 
 /** Marks a thread the caller is starting as external when the caller is; before it runs. */
 export const inheritExternalScope = (childThreadId: ThreadId) =>

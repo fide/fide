@@ -27,6 +27,7 @@ import { makePluginRpcHandlers } from "./PluginRpc.ts";
 import type { PluginSource } from "./PluginSource.ts";
 import { PluginRecord } from "./PluginRecord.ts";
 import * as PluginSkills from "./PluginSkills.ts";
+import * as PluginSkillTool from "./PluginSkillTool.ts";
 
 const projectA = ProjectId.make("project-a");
 const projectB = ProjectId.make("project-b");
@@ -65,7 +66,7 @@ const setupWithSettings = Effect.fnUntraced(function* (
   const fs = yield* FileSystem.FileSystem;
   const base = yield* fs.makeTempDirectoryScoped();
   const context = yield* Layer.build(
-    PluginSkills.layerTool(McpHttpServer.toolkitRegistration).pipe(
+    PluginSkillTool.layerTool(McpHttpServer.toolkitRegistration).pipe(
       Layer.provideMerge(PluginSkills.layer),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(PluginRecord.layer),
@@ -80,7 +81,7 @@ const setupWithSettings = Effect.fnUntraced(function* (
     stateDir: Context.get(context, ServerConfig.ServerConfig).stateDir,
     record: Context.get(context, PluginRecord),
     skills: Context.get(context, PluginSkills.PluginSkills),
-    tool: Context.get(context, PluginSkills.PluginSkillTool),
+    tool: Context.get(context, PluginSkillTool.PluginSkillTool),
   };
 });
 

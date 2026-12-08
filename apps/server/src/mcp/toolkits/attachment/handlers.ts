@@ -1,6 +1,8 @@
 import { type ChatAttachment, MessageId, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as AssetSigner from "../../../assets/AssetSigner.ts";
+import * as McpExternalRunGuard from "../../../fide/client/McpExternalRunGuard.ts";
+import * as ProjectBoundaryGuard from "../../../fide/mcp/ProjectBoundaryGuard.ts";
 import * as PendingUploadOwners from "../../../assets/PendingUploadOwners.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as Upload from "../../../assets/AttachmentUpload.ts";
@@ -92,14 +94,26 @@ export const layer = McpToolAccess.toLayer(
                 code: "invalid_request",
                 message: "Unarchive the target thread before sending attachments.",
               });
+            const { projectId } = projection.thread;
+            const scope = yield* McpInvocationContext.McpInvocationContext;
+            // The same guards as a plain send: tool policy, project ceiling, and run tracking.
+            yield* ProjectBoundaryGuard.assertToolAllowedForProject(
+              "t3_thread_send_attachments",
+              projectId,
+            );
+            yield* McpExternalRunGuard.checkMcpProjectRuntimeCeiling({
+              scope,
+              projectId,
+              targetRuntimeMode: projection.thread.runtimeMode,
+            });
             const attachments = yield* resolveAttachmentReferences(
               input.attachments,
               projection.messages.flatMap((message) => message.attachments),
             );
             const commandId = yield* newCommandId();
             const messageId = MessageId.make(commandId);
-            const result = yield* ThreadMessageIntake.sendToThread({
-              projectId: projection.thread.projectId,
+            const send = ThreadMessageIntake.sendToThread({
+              projectId,
               threadId: projection.thread.id,
               commandId,
               messageId,
@@ -120,7 +134,18 @@ export const layer = McpToolAccess.toLayer(
                     ? threadManagementFailure(error)
                     : dispatchFailure(error),
               ),
+              Effect.map((sent) => ({
+                ...sent,
+                threadId: projection.thread.id,
+                runId: sent.run.id,
+              })),
             );
+            const result = yield* McpExternalRunGuard.withMcpExternalTurnTracking({
+              scope,
+              projectId,
+              instanceId: projection.thread.modelSelection.instanceId,
+              dispatch: send,
+            });
             return {
               threadId: projection.thread.id,
               messageId,

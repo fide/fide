@@ -413,14 +413,17 @@ const make = Effect.gen(function* () {
       Effect.map(Option.fromNullishOr),
       Effect.mapError((cause) => new Failure({ cause })),
     );
-    const boundary = yield* ProjectBoundaryGuard.currentBoundary;
     if (
       Option.isNone(thread) ||
       thread.value.deletedAt !== null ||
-      (boundary.projectScope !== null && thread.value.projectId !== boundary.projectScope)
+      !(yield* ProjectBoundaryGuard.isThreadInBoundary(thread.value.projectId, threadId))
     ) {
       return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
     }
+    yield* ProjectBoundaryGuard.assertToolAllowedForProject(
+      "link_pull_request",
+      thread.value.projectId,
+    ).pipe(Effect.mapError((cause) => new Failure({ cause })));
     return thread.value;
   });
 
@@ -478,11 +481,19 @@ const make = Effect.gen(function* () {
     const threadId = input.threadId ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new PullRequestThreadRequiredError();
     const boundary = yield* ProjectBoundaryGuard.currentBoundary;
-    if (boundary.projectScope !== null) {
+    if (boundary.projectScope !== null || boundary.ownThreadsOnly === true) {
       const shell = yield* engine.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
-      if (shell === null || shell.deletedAt !== null || shell.projectId !== boundary.projectScope) {
+      if (
+        shell === null ||
+        shell.deletedAt !== null ||
+        !(yield* ProjectBoundaryGuard.isThreadInBoundary(shell.projectId, threadId))
+      ) {
         return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
       }
+      yield* ProjectBoundaryGuard.assertToolAllowedForProject(
+        "watch_pull_request",
+        shell.projectId,
+      ).pipe(Effect.mapError((cause) => new PullRequestForgeError({ detail: cause.message })));
     }
     return yield* watches
       .setWatching({ threadId, target: input, watching, until: input.until })

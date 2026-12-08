@@ -16,6 +16,9 @@ import * as Stream from "effect/Stream";
 import { McpSchema, type McpServer } from "effect/ai";
 
 import * as SessionStore from "../auth/SessionStore.ts";
+import { ClientAccessStore } from "../fide/client/ClientAccessStore.ts";
+import { awaitKeyRevocation } from "../fide/client/McpKeyAuth.ts";
+import * as ProjectBoundaryGuard from "../fide/mcp/ProjectBoundaryGuard.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as MilestoneHub from "./MilestoneHub.ts";
 
@@ -74,13 +77,24 @@ const DESCRIPTIONS: Record<MilestoneEventValue["type"], string> = {
 export const make = Effect.gen(function* () {
   const hub = yield* MilestoneHub.MilestoneHub;
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
-  // A webhook subscription outlives its request, so it ends itself when the client's session does.
+  const clientAccessStore = yield* Effect.serviceOption(ClientAccessStore);
+  // A webhook subscription outlives its request, so it ends itself when the client's session or API key does.
   const untilRevoked = Effect.fnUntraced(function* <A>(items: Stream.Stream<A>) {
-    const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-    const sessionId = Option.getOrUndefined(scope)?.client?.sessionId;
-    if (sessionId === undefined || Option.isNone(sessions)) return items;
-    const revoked = sessions.value.awaitInvalidation(AuthSessionId.make(sessionId)).pipe(
-      Effect.ignore,
+    const scope = Option.getOrUndefined(
+      yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+    );
+    const sessionId = scope?.client?.sessionId;
+    if (sessionId === undefined) return items;
+    const waitRevoked =
+      scope?.keyId !== undefined
+        ? Option.isSome(clientAccessStore)
+          ? awaitKeyRevocation(clientAccessStore.value, scope.keyId)
+          : undefined
+        : Option.isSome(sessions)
+          ? sessions.value.awaitInvalidation(AuthSessionId.make(sessionId)).pipe(Effect.ignore)
+          : undefined;
+    if (waitRevoked === undefined) return items;
+    const revoked = waitRevoked.pipe(
       Effect.andThen(
         Effect.fail(
           new McpSchema.Forbidden({
@@ -135,42 +149,104 @@ const eventOf = <P extends typeof Parameters | typeof WorkflowParameters>(
   parameters: P,
 ) => {
   const type = payload.fields.type.literal;
-  const filterOf = (args: P["Type"]): MilestoneFilter => ({ ...args, types: [type] });
+  const isWorkflowType = type.startsWith("workflow.");
+  const scopeFilter = Effect.fnUntraced(function* (args: P["Type"]) {
+    const boundary = yield* ProjectBoundaryGuard.currentBoundary;
+    const base: MilestoneFilter = { ...args, types: [type] };
+    if (boundary.projectScope === null) {
+      if (isWorkflowType && boundary.ownThreadsOnly === true) {
+        return { empty: true as const, filter: base, boundary };
+      }
+      return { empty: false as const, filter: base, boundary };
+    }
+    // Projectless workflow events are excluded for project-scoped callers.
+    if (isWorkflowType) {
+      return { empty: true as const, filter: base, boundary };
+    }
+    const requested = args != null && "projectIds" in args ? args.projectIds : undefined;
+    const allowed =
+      requested !== undefined && requested.length > 0
+        ? requested.filter((id) => boundary.projectScope!.has(id))
+        : [...boundary.projectScope];
+    if (allowed.length === 0) {
+      return { empty: true as const, filter: base, boundary };
+    }
+    return {
+      empty: false as const,
+      filter: { ...base, projectIds: allowed },
+      boundary,
+    };
+  });
+  const isEventVisible = (
+    boundary: ProjectBoundaryGuard.ProjectBoundary,
+    event: MilestoneEventValue,
+  ): Effect.Effect<boolean> => {
+    if (boundary.projectScope !== null) {
+      if (
+        !("projectId" in event) ||
+        event.projectId === null ||
+        !boundary.projectScope.has(event.projectId)
+      ) {
+        return Effect.succeed(false);
+      }
+    }
+    if (boundary.ownThreadsOnly === true && boundary.isThreadVisible !== undefined) {
+      if (!("threadId" in event) || event.threadId === undefined || event.threadId === null) {
+        return Effect.succeed(false);
+      }
+      return boundary.isThreadVisible(event.threadId);
+    }
+    return Effect.succeed(true);
+  };
   return {
     name: type,
     description: DESCRIPTIONS[type],
     parameters,
     payload,
-    poll: (args, request) =>
-      hub
-        .read({
-          cursor: request.cursor,
-          maxAgeMs: request.maxAgeMs,
-          filter: filterOf(args),
-          limit: Math.min(request.maxEvents ?? DEFAULT_EVENTS, MAX_EVENTS),
-        })
-        .pipe(
-          Effect.flatMap((page) =>
-            Effect.map(Effect.forEach(page.events, occurrence), (events) => ({
-              ...page,
-              events,
-            })),
-          ),
-        ),
+    poll: Effect.fn("MilestoneEvents.poll")(function* (args, request) {
+      const scoped = yield* scopeFilter(args);
+      if (scoped.empty) {
+        return { events: [], cursor: request.cursor ?? "0", hasMore: false, truncated: false };
+      }
+      const page = yield* hub.read({
+        cursor: request.cursor,
+        maxAgeMs: request.maxAgeMs,
+        filter: scoped.filter,
+        limit: Math.min(request.maxEvents ?? DEFAULT_EVENTS, MAX_EVENTS),
+      });
+      const visible = yield* Effect.filter(page.events, (item) =>
+        isEventVisible(scoped.boundary, item.event),
+      );
+      const events = yield* Effect.forEach(visible, occurrence);
+      return { ...page, events };
+    }),
     stream: Effect.fn("MilestoneEvents.stream")(function* (
       args: P["Type"],
       request: McpServer.EventStreamRequest,
     ) {
+      const scoped = yield* scopeFilter(args);
+      if (scoped.empty) {
+        return {
+          cursor: request.cursor ?? "0",
+          truncated: false,
+          items: yield* untilRevoked(Stream.empty),
+        };
+      }
       const { cursor, truncated, items } = yield* hub.follow({
         cursor: request.cursor,
         maxAgeMs: request.maxAgeMs,
-        filter: filterOf(args),
+        filter: scoped.filter,
       });
       return {
         cursor,
         truncated,
         items: yield* untilRevoked(
           items.pipe(
+            Stream.filterEffect((item) =>
+              item._tag !== "Milestone"
+                ? Effect.succeed(true)
+                : isEventVisible(scoped.boundary, item.event),
+            ),
             Stream.mapEffect(
               (item): Effect.Effect<McpServer.EventStreamItem<MilestoneEventValue>> =>
                 item._tag === "Milestone"

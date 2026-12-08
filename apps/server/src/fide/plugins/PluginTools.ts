@@ -422,12 +422,29 @@ export const layer = Layer.effect(
     let enabledProjects = new Map<string, ReadonlySet<ProjectId>>();
 
     const isOnHere = (plugin: string | undefined) => {
+      if (plugin === undefined) return false;
+      const enabled = enabledProjects.get(plugin);
+      if (enabled === undefined) return false;
       const projectId = callerProject();
-      return (
-        plugin !== undefined &&
-        projectId !== undefined &&
-        enabledProjects.get(plugin)?.has(projectId) === true
-      );
+      if (projectId !== undefined) return enabled.has(projectId);
+      const fiber = Fiber.getCurrent();
+      const invocation = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+      const projectScope = invocation?.projectScope;
+      if (projectScope === undefined || projectScope.size === 0) return false;
+      // Require the plugin to be enabled on every project in the grant so a multi-project grant
+      // cannot invoke a plugin that one of its projects disabled.
+      for (const id of projectScope) {
+        if (!enabled.has(id)) return false;
+      }
+      return true;
+    };
+
+    const isReadOnlyDenied = (binding: Binding | undefined): boolean => {
+      const fiber = Fiber.getCurrent();
+      const invocation = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+      if (invocation?.thread !== undefined) return false;
+      if (invocation?.client?.access !== "read-only") return false;
+      return binding?.tool.annotations?.readOnlyHint !== true;
     };
 
     const isToolEnabled = (pluginName: string | undefined, toolName: string | undefined) =>
@@ -1101,7 +1118,7 @@ export const layer = Layer.effect(
           }),
           annotations: Context.make(McpSchema.EnabledWhen, () => {
             const binding = bindings.get(name);
-            return isToolEnabled(binding?.plugin, binding?.tool.name);
+            return !isReadOnlyDenied(binding) && isToolEnabled(binding?.plugin, binding?.tool.name);
           }),
           handle: (payload: unknown) =>
             Effect.suspend(() => {
@@ -1109,6 +1126,11 @@ export const layer = Layer.effect(
               if (binding === undefined || !isOnHere(binding.plugin)) {
                 return Effect.succeed(
                   failedCall(`${name} is not available; its plugin is off for this project.`),
+                );
+              }
+              if (isReadOnlyDenied(binding)) {
+                return Effect.succeed(
+                  failedCall(`${name} is not available to read-only credentials.`),
                 );
               }
               if (!isToolEnabled(binding.plugin, binding.tool.name)) {
