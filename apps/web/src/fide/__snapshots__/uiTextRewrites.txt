@@ -568,6 +568,12 @@ apps/web/src/components/settings/DiagnosticsSettings.tsx
 apps/web/src/components/settings/DiagnosticsSettings.tsx
   - "Approximate active CPU time for the T3 server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves."
   + "Approximate active CPU time for the Fide server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves."
+apps/web/src/components/settings/EnvironmentRoutesList.tsx
+  - "Removed when you sign out of T3 Connect or switch accounts."
+  + "Removed when you sign out of Fide Connect or switch accounts."
+apps/web/src/components/settings/EnvironmentRoutesList.tsx
+  - "\n              Pair this address so it keeps working without T3 Connect. The host lists this device\n              under Sharing & access.\n            "
+  + "\n              Pair this address so it keeps working without Fide Connect. The host lists this device\n              under Sharing & access.\n            "
 apps/web/src/components/settings/EnvironmentRow.tsx
   - "T3 Connect"
   + "Fide Connect"
@@ -1378,6 +1384,18 @@ packages/client-runtime/src/connection/hostFreeze.ts
 packages/client-runtime/src/connection/layer.ts
   - "Could not save a discovered T3 Connect environment."
   + "Could not save a discovered Fide Connect environment."
+packages/client-runtime/src/connection/onboarding.ts
+  - "Only an address T3 Connect found can be paired directly."
+  + "Only an address Fide Connect found can be paired directly."
+packages/client-runtime/src/connection/onboarding.ts
+  - "Connect to this environment through T3 Connect before pairing directly."
+  + "Connect to this environment through Fide Connect before pairing directly."
+packages/client-runtime/src/connection/onboarding.ts
+  - "Update T3 Code on this environment to pair directly."
+  + "Update Fide on this environment to pair directly."
+packages/client-runtime/src/connection/onboarding.ts
+  - "You signed out of T3 Connect while pairing."
+  + "You signed out of Fide Connect while pairing."
 packages/client-runtime/src/connection/outdatedHostUpdate.ts
   - "Update T3 Code on "
   + "Update Fide on "

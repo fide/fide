@@ -69,6 +69,7 @@ const CLASSIFICATIONS: Readonly<Record<string, BuiltinToolClassification>> = {
   t3_thread_interrupt: tool("threads", "project-scoped"),
   t3_thread_search: tool("threads", "project-scoped"),
   t3_thread_organize: tool("threads", "project-scoped"),
+  t3_thread_group: tool("threads", "project-scoped"),
   t3_thread_configure: tool("threads", "project-scoped"),
   t3_thread_transfer: tool("threads", "project-scoped"),
   t3_thread_launch: tool("threads", "project-scoped"),
