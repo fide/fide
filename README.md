@@ -17,9 +17,9 @@ Fide runs coding agents across your environments, including Claude Code, Codex, 
 
 ## What's in this repository
 
-- **Plugins for tools and context:** Install portable skill and MCP bundles per environment with host-stored OAuth, secrets, and per-project tool control.
-- **Desktop, web, and CLI (`fide`):** Orchestrate coding agents locally, over SSH, through Fide Connect, or in cloud sandboxes on your own accounts.
-- **Client API:** Project-scoped HTTP/SSE backend for custom agent frontends.
+- **Plugins and granular tool control:** Install portable skill, MCP, and hook bundles from GitHub or marketplaces per environment with host-stored OAuth and secrets, and manage standalone, plugin, and agent-native MCP servers, individual tools, and skills per project or thread.
+- **Desktop, web, and CLI (`fide`):** Orchestrate coding agents locally, over SSH, through Fide Connect, or in cloud sandboxes on your own accounts, with live scope editing for paired clients.
+- **A2A v1.0 and Client SDK:** Drive projects from external orchestrators over A2A v1.0 JSON-RPC or embed streaming agent threads in your own web app with per-project limits and revocable API keys.
 
 This repository contains the MIT-licensed core workspace: client, server, plugin runtime, and relay integration. Self-host it free for personal or work use and inspect what runs on your machines. Fide's hosted workspace platform (`fide.work`) lives in a separate private repository.
 

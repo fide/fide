@@ -37,6 +37,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
+import { isFideServer, reconnectedOnFideVersionText } from "~/fide/fideServerCli";
 import { ManagedControl } from "./ManagedPolicy";
 import { manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
@@ -175,7 +176,13 @@ export function useServerUpdate() {
         description:
           selfUpdate === "desktop-managed"
             ? m(msg`Desktop app relaunched on ${{ version: result.value.targetVersion }}.`)
-            : m(msg`Reconnected on t3@${{ version: result.value.targetVersion }}.`),
+            : isFideServer(
+                  appAtomRegistry
+                    .get(environmentPresentations.serverConfigsAtom)
+                    .get(environmentId),
+                )
+              ? reconnectedOnFideVersionText(result.value.targetVersion)
+              : m(msg`Reconnected on t3@${{ version: result.value.targetVersion }}.`),
       });
     }
     return { status: "updated" };
@@ -292,7 +299,8 @@ export function ServerUpdateAction({
   const gt = useGT();
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
-  const serverVersion = useServerConfigs().get(environmentId)?.environment.serverVersion;
+  const serverConfig = useServerConfigs().get(environmentId);
+  const serverVersion = serverConfig?.environment.serverVersion;
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
@@ -381,7 +389,9 @@ export function ServerUpdateAction({
   }
 
   const manualCommand =
-    selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
+    selfUpdate === null
+      ? manualServerUpdateCommand(targetVersion, installation, isFideServer(serverConfig))
+      : null;
   const actionLabel =
     manualCommand !== null
       ? updatesInstall

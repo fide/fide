@@ -5,7 +5,7 @@ import {
   BookOpenIcon,
   ChevronRightIcon,
   FileCode2Icon,
-  PuzzleIcon,
+  PlugIcon,
   RefreshCwIcon,
   ServerIcon,
   Trash2Icon,
@@ -179,7 +179,7 @@ export function FidePluginDetailView({
       <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 ps-3 pe-10 sm:ps-4">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <PuzzleIcon className="size-4.5 shrink-0 text-foreground" />
+            <PlugIcon className="size-4.5 shrink-0 text-foreground" />
             <h2 className="truncate text-lg font-semibold text-foreground">{detail.name}</h2>
             {activeItem !== undefined ? (
               <Badge size="sm" variant="outline">

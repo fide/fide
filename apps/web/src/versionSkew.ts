@@ -119,18 +119,26 @@ export function supportsDesktopAppUpdate(
 export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
+  // Fide: its npm package is `@fide-work/cli` (never unscoped `fide`, which is third-party), and
+  // an unknown install defaults to `fide update`. Written as two template literals because the UI
+  // text build rewrites a bare "t3" string literal.
+  fideServer = false,
 ): string {
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  const packageSpec = fideServer ? `@fide-work/cli@${targetVersion}` : `t3@${targetVersion}`;
   if (installation?.kind === "npm-global") {
-    return `npm install --global --prefix ${quote(installation.prefix)} t3@${targetVersion}`;
+    return `npm install --global --prefix ${quote(installation.prefix)} ${packageSpec}`;
   }
   if (installation?.kind === "t3-launcher") {
     // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
     return `${quote(installation.launcher)} update --base-dir ${quote(installation.baseDir)} ${targetVersion}`;
   }
+  if (fideServer && installation === undefined) {
+    return `fide update ${targetVersion}`;
+  }
   const runner =
     installation?.kind === "pnpm-dlx" ? "pnpm dlx" : installation?.kind === "bunx" ? "bunx" : "npx";
-  return `${runner} t3@${targetVersion}`;
+  return `${runner} ${packageSpec}`;
 }
 
 export function buildVersionMismatchDismissalKey(

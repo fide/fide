@@ -6,7 +6,7 @@ import {
   type FidePluginSource,
   type ProjectId,
 } from "@t3tools/contracts";
-import { ChevronRightIcon, PlusIcon, PuzzleIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronRightIcon, PlugIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
@@ -683,7 +683,7 @@ function PluginOverviewRow({
       )}
       onClick={onSelect}
     >
-      <PuzzleIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <PlugIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="truncate text-sm font-medium text-foreground">{item.name}</span>

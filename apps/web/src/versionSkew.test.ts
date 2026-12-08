@@ -30,6 +30,27 @@ describe("versionSkew", () => {
       }),
     ).toBe("'/opt/maria'\\''s bin/t3' update --base-dir '/data/t3 home' 0.0.45");
   });
+
+  it("uses fide update or @fide-work/cli for Fide servers and t3 for stock servers", () => {
+    const version = "0.0.0-2026-12-07-2025-UTC";
+    expect(manualServerUpdateCommand(version)).toBe("npx t3@0.0.0-2026-12-07-2025-UTC");
+    expect(manualServerUpdateCommand(version, undefined, true)).toBe(
+      "fide update 0.0.0-2026-12-07-2025-UTC",
+    );
+    expect(manualServerUpdateCommand(version, { kind: "npx" }, true)).toBe(
+      "npx @fide-work/cli@0.0.0-2026-12-07-2025-UTC",
+    );
+    expect(manualServerUpdateCommand(version, { kind: "pnpm-dlx" }, true)).toBe(
+      "pnpm dlx @fide-work/cli@0.0.0-2026-12-07-2025-UTC",
+    );
+    expect(manualServerUpdateCommand(version, { kind: "bunx" }, true)).toBe(
+      "bunx @fide-work/cli@0.0.0-2026-12-07-2025-UTC",
+    );
+    expect(
+      manualServerUpdateCommand(version, { kind: "npm-global", prefix: "/opt/node" }, true),
+    ).toBe("npm install --global --prefix '/opt/node' @fide-work/cli@0.0.0-2026-12-07-2025-UTC");
+  });
+
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";
   });

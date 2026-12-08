@@ -21,7 +21,7 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 import { isAbsolutePath } from "@t3tools/shared/path";
-import { CopyIcon, FolderIcon, GitBranchIcon, PuzzleIcon, SearchIcon } from "lucide-react";
+import { CopyIcon, FolderIcon, GitBranchIcon, PlugIcon, SearchIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { getEnvironmentBrowsePlatform } from "~/components/CommandPalette.logic";
@@ -912,7 +912,7 @@ function EnvironmentStep({
                   )}
                 />
               ) : (
-                <PuzzleIcon
+                <PlugIcon
                   aria-hidden
                   className={cn(
                     "mt-0.5 size-4 shrink-0",
@@ -1078,7 +1078,7 @@ function SourceStep({
                     disabled={disabled || alreadyInstalled}
                     className={optionCardClassName(selected)}
                   >
-                    <PuzzleIcon
+                    <PlugIcon
                       aria-hidden
                       className={cn(
                         "mt-0.5 size-4 shrink-0",
@@ -1301,7 +1301,7 @@ function SourceStep({
                         disabled={disabled || alreadyInstalled}
                         className={optionCardClassName(selected)}
                       >
-                        <PuzzleIcon
+                        <PlugIcon
                           aria-hidden
                           className={cn(
                             "mt-0.5 size-4 shrink-0",

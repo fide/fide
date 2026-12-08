@@ -8,7 +8,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
-import { ChevronRightIcon, PuzzleIcon } from "lucide-react";
+import { ChevronRightIcon, PlugIcon } from "lucide-react";
 import { useContext, useState } from "react";
 
 import { McpServerIcon } from "~/components/McpServerIcon";
@@ -62,7 +62,8 @@ function openPluginLink(
   if (onOpenPlugin !== undefined) {
     return (
       <Button size="xs" variant="outline" onClick={() => onOpenPlugin(plugin, environmentId)}>
-        Open plugin
+        <PlugIcon aria-hidden className="size-3" />
+        Plugin: {plugin}
       </Button>
     );
   }
@@ -74,7 +75,8 @@ function openPluginLink(
         <Link to="/settings/tools" search={{ tab: undefined, plugin, machine: environmentId }} />
       }
     >
-      Open plugin
+      <PlugIcon aria-hidden className="size-3" />
+      Plugin: {plugin}
     </Button>
   );
 }
@@ -232,7 +234,7 @@ function PluginServerInspectDialog({
         </span>
       }
       environment={environment}
-      subtitle={`from ${server.plugin}`}
+      subtitle={server.runs ?? `MCP server from ${server.plugin} plugin`}
       titleActions={
         <>
           <ServerStatusBadge live={status} />
@@ -396,7 +398,7 @@ export function FideToolsPluginSkills({
                   {meta || "No description yet."}
                 </span>
                 <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                  <PuzzleIcon aria-hidden className="size-3.5 shrink-0" />
+                  <PlugIcon aria-hidden className="size-3.5 shrink-0" />
                   <span className="truncate">{skill.plugin}</span>
                 </span>
               </div>
@@ -588,10 +590,10 @@ function PluginProvidedServers({
   return (
     <SettingsSection title="MCP servers from plugins">
       <div className="hidden items-center justify-between gap-3 px-3 py-2 text-xs text-muted-foreground sm:flex sm:px-4">
-        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,11rem)] items-center gap-4">
+        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,16rem)_minmax(0,1fr)_minmax(0,9rem)] items-center gap-4">
           <span>Server</span>
           <span>Address or command</span>
-          <span>From</span>
+          <span>Plugin</span>
         </div>
         <span aria-hidden className="w-16 shrink-0" />
       </div>
@@ -626,8 +628,8 @@ function PluginProvidedServers({
               className="flex min-w-0 flex-1 cursor-pointer items-center rounded-sm text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               onClick={() => setInspecting({ plugin: server.plugin, name: server.name })}
             >
-              <div className="grid min-w-0 flex-1 grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,11rem)] sm:gap-4">
-                <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
+              <div className="grid min-w-0 flex-1 grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_minmax(0,9rem)] sm:gap-4">
+                <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
                   <McpServerIcon icon={undefined} command={server.transport === "stdio"} />
                   <span className="truncate">{server.name}</span>
                   {server.status !== undefined ? <ServerStatusBadge live={server.status} /> : null}
@@ -636,7 +638,7 @@ function PluginProvidedServers({
                   {details || "-"}
                 </span>
                 <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                  <PuzzleIcon aria-hidden className="size-3.5 shrink-0" />
+                  <PlugIcon aria-hidden className="size-3.5 shrink-0" />
                   <span className="truncate">{server.plugin}</span>
                 </span>
               </div>
