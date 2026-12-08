@@ -45,6 +45,10 @@ const UI_TEXT_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(`(?<![\\w./@-])t3(?= (?:${CLI_SUBCOMMANDS})\\b)`, "g"), "fide"],
   [/\b(restart|Stop|Could not install|Could not remove|Could not add|Another) t3\b/g, "$1 fide"],
   [/\bt3 command\b/g, "fide command"],
+  [
+    /\bFor example, t3 or t3\/ produces t3\/add-search\./g,
+    "For example, fide or fide/ produces fide/add-search.",
+  ],
   // A command shown on its own, such as `<code>t3</code>`.
   [/^(\s*)t3(\s*)$/g, "$1fide$2"],
 ];

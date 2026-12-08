@@ -47,6 +47,7 @@ const DOCS_REWRITES = [
 
   // Example paths, local state paths, service names, MCP tools, and slug links
   [/"\.t3\/sparse-checkout"/g, '".fide/sparse-checkout"'],
+  [/static prefix \(default `t3\/`\)/g, "static prefix (default `fide/`)"],
   [/~\/\.t3\/(?!runtime\b)/g, "~/.fide/"],
   [/<t3-home>/g, "<fide-home>"],
   [/\bcom\.t3tools\.t3code\.service\.plist\b/g, "work.fide.code.service.plist"],

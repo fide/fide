@@ -445,6 +445,9 @@ apps/web/src/components/settings/AddEnvironmentDialog.tsx
 apps/web/src/components/settings/AddEnvironmentDialog.tsx
   - ", in its Settings → Sharing & access or with \\`t3 auth pairing create\\`, and enter it here."
   + ", in its Settings → Sharing & access or with \\`fide auth pairing create\\`, and enter it here."
+apps/web/src/components/settings/BranchNamingSettings.tsx
+  - "For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix."
+  + "For example, fide or fide/ produces fide/add-search. Leave empty for no prefix."
 apps/web/src/components/settings/BrowserImportWizard.tsx
   - "\n            Let T3 Code read "
   + "\n            Let Fide read "

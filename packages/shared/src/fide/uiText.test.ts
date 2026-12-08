@@ -40,6 +40,10 @@ describe("toFideUiText", () => {
         "When true, T3 stops this action's terminal.",
         "When true, Fide stops this action's terminal.",
       ],
+      [
+        "For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix.",
+        "For example, fide or fide/ produces fide/add-search. Leave empty for no prefix.",
+      ],
     ] as const) {
       expect(toFideUiText(upstream), upstream).toBe(fide);
     }
@@ -91,9 +95,9 @@ describe("toFideUiText", () => {
       toFideUiText("Your agents run on your computer. Start Fide or T3 Code there first."),
     ).toBe("Your agents run on your computer. Start Fide or T3 Code there first.");
     expect(toFideUiText("Start T3 Code there first.")).toBe("Start Fide there first.");
-    expect(
-      toFideUiText("Start Fide or T3 Code there first, then sign in to T3 Connect."),
-    ).toBe("Start Fide or T3 Code there first, then sign in to Fide Connect.");
+    expect(toFideUiText("Start Fide or T3 Code there first, then sign in to T3 Connect.")).toBe(
+      "Start Fide or T3 Code there first, then sign in to Fide Connect.",
+    );
   });
 
   it("keeps t3.json while renaming a command beside it", () => {
@@ -108,7 +112,6 @@ describe("toFideUiText", () => {
       "Set T3CODE_HOME or read ~/.t3/userdata.",
       "See https://t3.codes/docs and @t3tools/contracts.",
       "Open t3-thread://thread-1 in t3code://open.",
-      "For example, t3 or t3/ produces t3/add-search.",
       "claude mcp add --transport http t3 {url}",
     ]) {
       expect(toFideUiText(text), text).toBe(text);
