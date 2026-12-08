@@ -1,8 +1,4 @@
-import {
-  EnvironmentRegistry,
-  hasRelayRoute,
-  RELAY_ROUTE_ID,
-} from "@t3tools/client-runtime/connection";
+import { EnvironmentRegistry, hasRelayRoute } from "@t3tools/client-runtime/connection";
 import { createEnvironmentCatalogAtoms } from "@t3tools/client-runtime/state/connections";
 import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -12,6 +8,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { workspaceConnections } from "./cloudConnectionState";
+
+/** Matches upstream `packages/client-runtime/src/connection/routes.ts` (`connectionRouteId` for `RelayConnectionTarget`). */
+export const RELAY_ROUTE_ID = "relay";
 
 /** Upstream's catalog commands, for Fide's own reconciliation, which must not write the saved list. */
 export const upstreamEnvironmentCatalog = createEnvironmentCatalogAtoms(connectionAtomRuntime);

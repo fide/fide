@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { hasRelayRoute, RELAY_ROUTE_ID } from "@t3tools/client-runtime/connection";
+import { hasRelayRoute } from "@t3tools/client-runtime/connection";
 import { findErrorTraceId, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import {
@@ -24,6 +24,7 @@ import {
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { relayFailureReason } from "~/cloud/relayFailureReason";
 import { environmentCatalog } from "~/connection/catalog";
+import { RELAY_ROUTE_ID } from "./workspaceConnectionCatalog";
 import {
   SettingsPageContainer,
   SettingsRow,
