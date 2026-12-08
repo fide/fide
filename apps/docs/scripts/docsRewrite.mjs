@@ -36,6 +36,7 @@ const DOCS_REWRITES = [
   [/\bolder T3(?=\s)/g, "older Fide"],
   [/\bthe T3 team\b/g, "the Fide team"],
   [/\ba T3 tool\b/g, "a Fide tool"],
+  [/\bfrom T3 or Effect\b/g, "from Fide or Effect"],
 
   // URLs (specific before general)
   [/https:\/\/app\.t3\.codes/g, "https://fide.work"],
@@ -55,7 +56,8 @@ const DOCS_REWRITES = [
   [/\bt3code\.service\b/g, "fide.service"],
   [/\bT3CODE_PORT=3773\b/g, "FIDE_PORT=3774"],
   [/\bT3CODE_OTLP_\*_URL\b/g, "FIDE_OTLP_*_URL"],
-  [/\bt3_(thread|worktree)_([a-z_]+)\b/g, "fide_$1_$2"],
+  [/\bt3_(thread|worktree|project)_([a-z_]+)\b/g, "fide_$1_$2"],
+  [/\bt3-workflows\b/g, "fide-workflows"],
   [/\(\.\/t3-connect-troubleshooting\.md\b/g, "(./fide-connect-troubleshooting.md"],
   [/https:\/\/it\.example\.com\/t3\b/g, "https://it.example.com/fide"],
   [/https:\/\/updates\.example\.com\/t3code\//g, "https://updates.example.com/fide/"],

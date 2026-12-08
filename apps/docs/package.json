@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "prepare-docs": "node scripts/stage-docs.mjs",
+    "sync-skills": "node scripts/sync-skills.mjs",
     "dev": "node scripts/stage-docs.mjs && blume dev --port=5181",
     "build": "node scripts/stage-docs.mjs && blume build",
     "check": "node scripts/stage-docs.mjs && blume validate",

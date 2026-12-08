@@ -5,6 +5,7 @@ import * as NodeTest from "node:test";
 
 import { toFideDocsText } from "./docsRewrite.mjs";
 import { resolveUpstreamUserDocsDir, SKIPPED_UPSTREAM_DOCS, stageDocs } from "./stage-docs.mjs";
+import { renderFideSkill, SKILLS_DIR, UPSTREAM_SKILLS } from "./sync-skills.mjs";
 
 NodeTest.test(
   "rewrites T3 Code user-facing names, URLs, and CLI commands while preserving internal identifiers",
@@ -45,9 +46,9 @@ NodeTest.test(
     );
     NodeAssert.equal(
       toFideDocsText(
-        "Use `t3_thread_launch`, `t3_worktree_handoff`, and [troubleshooting](./t3-connect-troubleshooting.md).",
+        "Use `t3_thread_launch`, `t3_worktree_handoff`, `t3_project_list`, `t3-workflows`, and [troubleshooting](./t3-connect-troubleshooting.md).",
       ),
-      "Use `fide_thread_launch`, `fide_worktree_handoff`, and [troubleshooting](./fide-connect-troubleshooting.md).",
+      "Use `fide_thread_launch`, `fide_worktree_handoff`, `fide_project_list`, `fide-workflows`, and [troubleshooting](./fide-connect-troubleshooting.md).",
     );
     NodeAssert.equal(
       toFideDocsText('Schema: "https://t3.codes/schema/t3.json"'),
@@ -103,7 +104,8 @@ NodeTest.test(
     }
 
     // Allowed lines that intentionally reference T3 Code, internal bundle IDs, schema URL, or workflow global.
-    const forkCredit = /Fide is a proud fork of \[T3 Code\]\(https:\/\/github\.com\/pingdotgg\/t3code\)/;
+    const forkCredit =
+      /Fide is a proud fork of \[T3 Code\]\(https:\/\/github\.com\/pingdotgg\/t3code\)/;
     const ALLOWED_LEAKS = {
       "README.md": [forkCredit],
       "install.md": [/Existing `T3CODE_\*` environment variable names still work/],
@@ -120,7 +122,7 @@ NodeTest.test(
     };
 
     const LEAK_PATTERN =
-      /\bT3\b|\bT3CODE_[A-Z0-9_*]+|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"|~\/\.t3\/(?!runtime\b)|<t3-home>|\bt3code\.service\b|\bt3code-<domain>-<user>|\bt3_(?:thread|worktree)_[a-z_]+\b|t3-connect-troubleshooting/;
+      /\bT3\b|\bT3CODE_[A-Z0-9_*]+|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"|~\/\.t3\/(?!runtime\b)|<t3-home>|\bt3code\.service\b|\bt3code-<domain>-<user>|\bt3_(?:thread|worktree|project)_[a-z_]+\b|t3-connect-troubleshooting|\bt3-workflows\b/;
     const leaks = [];
     for (const name of stagedFiles) {
       const lines = NodeFS.readFileSync(NodePath.join(stagedDir, name), "utf8").split("\n");
@@ -137,5 +139,63 @@ NodeTest.test(
       [],
       `Unexpected T3 brand leaks in staged docs:\n${leaks.join("\n")}`,
     );
+  },
+);
+
+NodeTest.test(
+  "checked-in Fide skills match upstream skills and have zero unintended T3 brand leaks",
+  () => {
+    const generatedNames = new Set(Object.values(UPSTREAM_SKILLS));
+    const skillDirs = NodeFS.readdirSync(SKILLS_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+
+    // Catch new upstream skills added during a sync.
+    for (const dir of skillDirs) {
+      if (generatedNames.has(dir)) continue;
+      NodeAssert.ok(
+        Object.hasOwn(UPSTREAM_SKILLS, dir),
+        `Unmapped upstream skill directory skills/${dir}; add it to UPSTREAM_SKILLS in apps/docs/scripts/sync-skills.mjs.`,
+      );
+    }
+
+    const ALLOWED_SKILL_LEAKS = {
+      "fide-workflows": [/= T3;/, /`T3`/, /`T3\.step\(/],
+    };
+    const LEAK_PATTERN =
+      /\bT3\b|\bT3CODE_[A-Z0-9_*]+|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"|~\/\.t3\/(?!runtime\b)|<t3-home>|\bt3code\.service\b|\bt3code-<domain>-<user>|\bt3_(?:thread|worktree|project)_[a-z_]+\b|t3-connect-troubleshooting|\bt3-workflows\b/;
+
+    for (const [upstreamName, fideName] of Object.entries(UPSTREAM_SKILLS)) {
+      const src = NodePath.join(SKILLS_DIR, upstreamName, "SKILL.md");
+      const dst = NodePath.join(SKILLS_DIR, fideName, "SKILL.md");
+      NodeAssert.ok(NodeFS.existsSync(src), `Missing upstream skill ${src}`);
+      NodeAssert.ok(
+        NodeFS.existsSync(dst),
+        `Missing generated skill ${dst}. Run \`pnpm --filter @t3tools/docs sync-skills\`.`,
+      );
+      const expected = renderFideSkill(NodeFS.readFileSync(src, "utf8"));
+      const actual = NodeFS.readFileSync(dst, "utf8");
+      NodeAssert.equal(
+        actual,
+        expected,
+        `skills/${fideName}/SKILL.md is out of date with skills/${upstreamName}/SKILL.md. Run \`pnpm --filter @t3tools/docs sync-skills\`.`,
+      );
+
+      const allow = ALLOWED_SKILL_LEAKS[fideName] ?? [];
+      const leaks = [];
+      const lines = actual.split("\n");
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
+        if (!LEAK_PATTERN.test(line)) continue;
+        if (allow.some((pattern) => pattern.test(line))) continue;
+        leaks.push(`skills/${fideName}/SKILL.md:${index + 1}: ${line}`);
+      }
+      NodeAssert.deepEqual(
+        leaks,
+        [],
+        `Unexpected T3 brand leaks in skills/${fideName}/SKILL.md:\n${leaks.join("\n")}`,
+      );
+    }
   },
 );
