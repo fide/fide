@@ -62,7 +62,7 @@ export function a2aEndpointUrl(
     return null;
   }
   const base = new URL(connection.httpBaseUrl);
-  return new URL(`/api/a2a/${encodeURIComponent(projectId)}`, base.origin).toString();
+  return new URL(`/a2a/${encodeURIComponent(projectId)}`, base.origin).toString();
 }
 
 /**
@@ -78,7 +78,7 @@ export function a2aAgentCardUrl(
   }
   const base = new URL(connection.httpBaseUrl);
   return new URL(
-    `/api/a2a/${encodeURIComponent(projectId)}/.well-known/agent-card.json`,
+    `/a2a/${encodeURIComponent(projectId)}/.well-known/agent-card.json`,
     base.origin,
   ).toString();
 }

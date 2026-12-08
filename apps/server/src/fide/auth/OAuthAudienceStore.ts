@@ -55,7 +55,7 @@ const stripTrailingSlash = (pathname: string) =>
   pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
 
 /**
- * Resolves an OAuth `resource` parameter to a canonical Fide audience (`/mcp` or `/api/a2a/<projectId>`).
+ * Resolves an OAuth `resource` parameter to a canonical Fide audience (`/mcp` or `/a2a/<projectId>`).
  * Returns `undefined` when the resource does not match this environment's origin or a supported endpoint.
  */
 export const parseOAuthResourceTarget = (input: {
@@ -87,12 +87,12 @@ export const parseOAuthResourceTarget = (input: {
     return { audience: { kind: "mcp" }, canonicalResource: input.mcpResource };
   }
   const segments = pathname.split("/").filter((segment) => segment.length > 0);
-  if (segments.length === 3 && segments[0] === "api" && segments[1] === "a2a" && segments[2]) {
+  if (segments.length === 2 && segments[0] === "a2a" && segments[1]) {
     try {
-      const projectId = ProjectId.make(decodeURIComponent(segments[2]));
+      const projectId = ProjectId.make(decodeURIComponent(segments[1]));
       return {
         audience: { kind: "a2a", projectId },
-        canonicalResource: `${issuerUrl.origin}/api/a2a/${encodeURIComponent(projectId)}`,
+        canonicalResource: `${issuerUrl.origin}/a2a/${encodeURIComponent(projectId)}`,
       };
     } catch {
       return undefined;

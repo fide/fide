@@ -40,7 +40,7 @@ import {
 import { sendMessage, sendStreamingMessage, subscribeToTask } from "./A2AStreamAdapter.ts";
 import { cancelTask, getTask, listTasks } from "./A2ATasks.ts";
 
-export const A2A_API_PATH_PREFIX = "/api/a2a/";
+export const A2A_API_PATH_PREFIX = "/a2a/";
 
 const JSON_RPC_MAX_BODY_BYTES = 256 * 1024;
 const NO_STORE = { "cache-control": "no-store" } as const;
@@ -130,8 +130,8 @@ const notEnabled = () => httpError(404, "A2A_NOT_ENABLED", "A2A is not enabled f
 
 const projectIdFromPath = (url: string): ProjectId | null => {
   const segments = (url.split("?", 1)[0] ?? "").split("/").filter((segment) => segment !== "");
-  // /api/a2a/:projectId[/...]
-  const raw = segments[0] === "api" && segments[1] === "a2a" ? segments[2] : undefined;
+  // /a2a/:projectId[/...]
+  const raw = segments[0] === "a2a" ? segments[1] : undefined;
   if (raw === undefined) return null;
   try {
     return ProjectId.make(decodeURIComponent(raw));
@@ -292,7 +292,7 @@ const parseJson = (text: string): Option.Option<unknown> => {
   }
 };
 
-/** POST /api/a2a/:projectId — the A2A v1.0 JSON-RPC binding. */
+/** POST /a2a/:projectId — the A2A v1.0 JSON-RPC binding. */
 const jsonRpcHandler = Effect.gen(function* () {
   const guard = yield* guardProject();
   if (!guard.ok) return guard.response;
@@ -425,7 +425,7 @@ const agentCard = (project: A2AProject, endpoint: string, origin: string): Agent
   ],
 });
 
-/** GET /api/a2a/:projectId/.well-known/agent-card.json — served before clients know the version. */
+/** GET /a2a/:projectId/.well-known/agent-card.json — served before clients know the version. */
 const agentCardHandler = Effect.gen(function* () {
   const guard = yield* guardProject();
   if (!guard.ok) return guard.response;
@@ -449,7 +449,7 @@ const agentCardHandler = Effect.gen(function* () {
   });
 });
 
-/** GET /.well-known/oauth-protected-resource/api/a2a/:projectId — RFC 9728 metadata. */
+/** GET /.well-known/oauth-protected-resource/a2a/:projectId — RFC 9728 metadata. */
 const protectedResourceMetadataHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.headers["origin"] !== undefined) return browserOriginForbidden();
@@ -465,9 +465,8 @@ const protectedResourceMetadataHandler = Effect.gen(function* () {
   const raw =
     segments[0] === ".well-known" &&
     segments[1] === "oauth-protected-resource" &&
-    segments[2] === "api" &&
-    segments[3] === "a2a"
-      ? segments[4]
+    segments[2] === "a2a"
+      ? segments[3]
       : undefined;
   if (raw === undefined) return notEnabled();
   const decoded = yield* Effect.try({
@@ -540,23 +539,19 @@ export const routeLayer = Layer.unwrap(
       );
 
     return Layer.mergeAll(
-      HttpRouter.add("POST", "/api/a2a/:projectId", provide(jsonRpcHandler)),
+      HttpRouter.add("POST", "/a2a/:projectId", provide(jsonRpcHandler)),
       HttpRouter.add(
         "GET",
-        "/api/a2a/:projectId/.well-known/agent-card.json",
+        "/a2a/:projectId/.well-known/agent-card.json",
         provide(agentCardHandler),
       ),
       HttpRouter.add(
         "GET",
-        "/.well-known/oauth-protected-resource/api/a2a/:projectId",
+        "/.well-known/oauth-protected-resource/a2a/:projectId",
         provide(protectedResourceMetadataHandler),
       ),
-      HttpRouter.add("OPTIONS", "/api/a2a/:projectId", preflightHandler),
-      HttpRouter.add(
-        "OPTIONS",
-        "/api/a2a/:projectId/.well-known/agent-card.json",
-        preflightHandler,
-      ),
+      HttpRouter.add("OPTIONS", "/a2a/:projectId", preflightHandler),
+      HttpRouter.add("OPTIONS", "/a2a/:projectId/.well-known/agent-card.json", preflightHandler),
     );
   }),
 );

@@ -96,7 +96,7 @@ it.live(
         // Turn 1: SendStreamingMessage through a spec-level client, starting a new context.
         const client = yield* wireClient(
           runtime,
-          `/api/a2a/project-a/.well-known/agent-card.json`,
+          `/a2a/project-a/.well-known/agent-card.json`,
           secret,
         );
         assert.strictEqual(client.card.name, "Taylor");

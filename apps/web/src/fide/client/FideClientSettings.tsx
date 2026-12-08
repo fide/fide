@@ -906,8 +906,8 @@ function A2AEndpointRows({
     return (
       <div className="space-y-1 text-xs text-muted-foreground">
         <p>Direct HTTPS origin required (relay does not proxy A2A):</p>
-        <p className="font-mono text-foreground">/api/a2a/{encoded}</p>
-        <p className="font-mono text-foreground">/api/a2a/{encoded}/.well-known/agent-card.json</p>
+        <p className="font-mono text-foreground">/a2a/{encoded}</p>
+        <p className="font-mono text-foreground">/a2a/{encoded}/.well-known/agent-card.json</p>
       </div>
     );
   }

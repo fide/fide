@@ -424,7 +424,7 @@ export const makeA2ARuntime = Effect.gen(function* () {
   let rpcId = 0;
   const rpc = (secret: string, method: string, params: unknown, projectId = projectA) => {
     rpcId += 1;
-    return fetch(`/api/a2a/${projectId}`, {
+    return fetch(`/a2a/${projectId}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": secret, "a2a-version": "1.0" },
       body: JSON.stringify({ jsonrpc: "2.0", id: rpcId, method, params }),

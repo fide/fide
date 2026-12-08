@@ -67,7 +67,7 @@ it.effect("hides projects without A2A, and refuses browsers before CORS", () =>
   run(
     Effect.gen(function* () {
       const { store, send } = yield* makeHarness;
-      const card = `/api/a2a/${projectA}/.well-known/agent-card.json`;
+      const card = `/a2a/${projectA}/.well-known/agent-card.json`;
 
       assert.strictEqual((yield* send(card)).status, 404);
       // Client API on, A2A off.
@@ -80,7 +80,7 @@ it.effect("hides projects without A2A, and refuses browsers before CORS", () =>
       });
       assert.strictEqual((yield* send(card)).status, 404);
       assert.strictEqual(
-        (yield* send(`/api/a2a/${projectA}`, rpc({ "x-api-key": secret, "a2a-version": "1.0" })))
+        (yield* send(`/a2a/${projectA}`, rpc({ "x-api-key": secret, "a2a-version": "1.0" })))
           .status,
         404,
       );
@@ -91,11 +91,11 @@ it.effect("hides projects without A2A, and refuses browsers before CORS", () =>
       yield* store.configure({ ...settings, a2a, projectId: projectA });
       for (const response of [
         yield* send(
-          `/api/a2a/${projectA}`,
+          `/a2a/${projectA}`,
           rpc({ origin: "https://app.example.com", "x-api-key": secret, "a2a-version": "1.0" }),
         ),
         yield* send(card, { headers: { origin: "https://app.example.com" } }),
-        yield* send(`/api/a2a/${projectA}`, {
+        yield* send(`/a2a/${projectA}`, {
           method: "OPTIONS",
           headers: {
             origin: "https://app.example.com",
@@ -130,7 +130,7 @@ it.effect("authenticates per project and requires A2A-Version 1.0 on JSON-RPC ca
         threadVisibility: "own-threads",
         accessLevel: "auto",
       });
-      const endpoint = `/api/a2a/${projectA}`;
+      const endpoint = `/a2a/${projectA}`;
 
       assert.strictEqual((yield* send(endpoint, rpc({ "a2a-version": "1.0" }))).status, 401);
       assert.strictEqual(
@@ -194,7 +194,7 @@ it.effect("serves a v1.0 Agent Card without A2A-Version, keyed when the project 
         threadVisibility: "own-threads",
         accessLevel: "auto",
       });
-      const card = `/api/a2a/${projectA}/.well-known/agent-card.json`;
+      const card = `/a2a/${projectA}/.well-known/agent-card.json`;
 
       const response = yield* send(card, {
         headers: { host: "env.example.com", "x-forwarded-proto": "https" },
@@ -212,7 +212,7 @@ it.effect("serves a v1.0 Agent Card without A2A-Version, keyed when the project 
       assert.strictEqual(body.description, "Plans trips.");
       assert.deepStrictEqual(body.supportedInterfaces, [
         {
-          url: `https://env.example.com/api/a2a/${projectA}`,
+          url: `https://env.example.com/a2a/${projectA}`,
           protocolBinding: "JSONRPC",
           protocolVersion: "1.0",
         },

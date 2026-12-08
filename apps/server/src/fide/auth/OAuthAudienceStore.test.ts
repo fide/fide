@@ -38,7 +38,7 @@ const run = <A, E>(
   >,
 ) => effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
-it("parses canonical /mcp and /api/a2a/<projectId> resource targets and rejects others", () => {
+it("parses canonical /mcp and /a2a/<projectId> resource targets and rejects others", () => {
   const issuer = "https://env.example.com";
   const mcpResource = "https://env.example.com/mcp";
 
@@ -54,18 +54,18 @@ it("parses canonical /mcp and /api/a2a/<projectId> resource targets and rejects 
     parseOAuthResourceTarget({
       issuer,
       mcpResource,
-      requested: "https://env.example.com/api/a2a/project-a",
+      requested: "https://env.example.com/a2a/project-a",
     }),
     {
       audience: { kind: "a2a", projectId: projectA },
-      canonicalResource: "https://env.example.com/api/a2a/project-a",
+      canonicalResource: "https://env.example.com/a2a/project-a",
     },
   );
   assert.isUndefined(
     parseOAuthResourceTarget({
       issuer,
       mcpResource,
-      requested: "https://other.example.com/api/a2a/project-a",
+      requested: "https://other.example.com/a2a/project-a",
     }),
   );
   assert.isUndefined(

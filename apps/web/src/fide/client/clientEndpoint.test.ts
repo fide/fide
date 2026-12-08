@@ -62,13 +62,13 @@ describe("a2aEndpointUrl", () => {
         { targetTag: "PrimaryConnectionTarget", httpBaseUrl: "https://env.fide.work/app" },
         projectId,
       ),
-    ).toBe("https://env.fide.work/api/a2a/project-1");
+    ).toBe("https://env.fide.work/a2a/project-1");
     expect(
       a2aEndpointUrl(
         { targetTag: "BearerConnectionTarget", httpBaseUrl: "http://127.0.0.1:3773" },
         ProjectId.make("project/with space"),
       ),
-    ).toBe("http://127.0.0.1:3773/api/a2a/project%2Fwith%20space");
+    ).toBe("http://127.0.0.1:3773/a2a/project%2Fwith%20space");
   });
 
   it("returns null for non-direct relay or SSH connections", () => {
@@ -94,13 +94,13 @@ describe("a2aAgentCardUrl", () => {
         { targetTag: "PrimaryConnectionTarget", httpBaseUrl: "https://env.fide.work/app" },
         projectId,
       ),
-    ).toBe("https://env.fide.work/api/a2a/project-1/.well-known/agent-card.json");
+    ).toBe("https://env.fide.work/a2a/project-1/.well-known/agent-card.json");
     expect(
       a2aAgentCardUrl(
         { targetTag: "BearerConnectionTarget", httpBaseUrl: "http://192.168.1.20:3773" },
         ProjectId.make("project/with space"),
       ),
-    ).toBe("http://192.168.1.20:3773/api/a2a/project%2Fwith%20space/.well-known/agent-card.json");
+    ).toBe("http://192.168.1.20:3773/a2a/project%2Fwith%20space/.well-known/agent-card.json");
   });
 
   it("returns null for non-direct relay or SSH connections", () => {
