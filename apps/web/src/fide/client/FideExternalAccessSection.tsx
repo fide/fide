@@ -16,6 +16,8 @@ import { type FormEvent, useContext, useState } from "react";
 
 import { openUseInAnotherApp } from "~/components/mcp/useInAnotherAppDialogStore";
 import { FoldedSettingsSection } from "~/components/settings/FoldedSettingsSection";
+import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import { useSettingsScope } from "~/components/settings/SettingsScopeContext";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
@@ -817,5 +819,58 @@ function FideExternalAccessContent({
         onSaved={reload}
       />
     </>
+  );
+}
+
+/**
+ * Settings → Projects (project scope): one-row shortcut to open the Connect an app dialog
+ * preselected to this project's environment and projectId.
+ */
+export function FideProjectExternalAccessSection() {
+  const { scope, connectedEnvironments } = useSettingsScope();
+  if (scope.kind !== "project" && scope.kind !== "checkout") return null;
+
+  const byId = new Map(connectedEnvironments.map((env) => [env.environmentId, env]));
+  const targets = scope.members.flatMap((member) => {
+    const environment = byId.get(member.environmentId);
+    return environment
+      ? [{ key: `${member.environmentId}:${member.id}`, environment, projectId: member.id }]
+      : [];
+  });
+
+  if (targets.length === 0) return null;
+  const multiple = targets.length > 1;
+
+  return (
+    <SettingsSection title="External access">
+      {targets.map((target) => {
+        const isFideServer =
+          target.environment.serverConfig?.environment.capabilities.fideServer === true;
+        return (
+          <SettingsRow
+            key={target.key}
+            title={multiple ? `Connect an app (${target.environment.label})` : "Connect an app"}
+            description={
+              isFideServer
+                ? "Configure A2A, the Client SDK, or MCP access for this project."
+                : "Connect AI tools to this environment via MCP."
+            }
+            control={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openUseInAnotherApp(target.environment.environmentId, target.projectId)
+                }
+              >
+                <PlugIcon className="size-3.5" />
+                Configure…
+              </Button>
+            }
+          />
+        );
+      })}
+    </SettingsSection>
   );
 }

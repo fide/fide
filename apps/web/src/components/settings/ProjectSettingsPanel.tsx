@@ -51,6 +51,7 @@ import {
   canPickExternalProjectFavicon,
   ProjectFaviconPickerDialog,
 } from "./ProjectFaviconPickerDialog";
+import { FideProjectExternalAccessSection } from "../../fide/client/FideExternalAccessSection";
 import { FideProjectAccessSection } from "../../fide/tools/FideProjectAccessSection";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
@@ -693,6 +694,7 @@ function ProjectDetail({
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />
         <FideProjectAccessSection />
+        <FideProjectExternalAccessSection />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}
