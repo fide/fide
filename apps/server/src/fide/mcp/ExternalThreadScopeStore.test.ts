@@ -30,7 +30,7 @@ const makeStore = (base: string) =>
     const config = Context.get(context, ServerConfig.ServerConfig);
     return {
       store: Context.get(context, ExternalThreadScopeStore),
-      recordFile: path.join(config.stateDir, "fide", "external-threads.json"),
+      recordFile: path.join(config.stateDir, "fide", "external-thread-scopes.json"),
     };
   });
 

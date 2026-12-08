@@ -102,7 +102,7 @@ export const parseOAuthResourceTarget = (input: {
 };
 
 /**
- * Fide sidecar store under `<stateDir>/fide/oauth-audiences.json` keyed by upstream OAuth session ID.
+ * Fide sidecar store under `<stateDir>/fide/client-oauth-grants.json` keyed by upstream OAuth session ID.
  * Keeps audience and project-set bindings out of upstream `SessionStore.ts` and `SessionClaims`.
  */
 export class OAuthAudienceStore extends Context.Service<
@@ -126,7 +126,7 @@ export class OAuthAudienceStore extends Context.Service<
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-      const file = path.join(config.stateDir, "fide", "oauth-audiences.json");
+      const file = path.join(config.stateDir, "fide", "client-oauth-grants.json");
       const lock = yield* Semaphore.make(1);
       let cache: ReadonlyArray<OAuthGrantRecord> | undefined;
 

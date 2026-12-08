@@ -26,7 +26,7 @@ const makeStore = (base: string) =>
     const config = Context.get(context, ServerConfig.ServerConfig);
     return {
       store: Context.get(context, BuiltinToolPolicyStore),
-      recordFile: path.join(config.stateDir, "fide", "builtin-tools.json"),
+      recordFile: path.join(config.stateDir, "fide", "core-mcp-tools.json"),
     };
   });
 

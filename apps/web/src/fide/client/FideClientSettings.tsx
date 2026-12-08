@@ -568,7 +568,7 @@ function ConfigureStepForm({
         title={<>Permission mode {requiredMark}</>}
         description={
           runtimeMode === "full-access"
-            ? "Runs commands and edits files without approval."
+            ? "Runs commands and edits files without approval as this environment's OS user. Use a dedicated sandbox for untrusted callers."
             : "Runs unattended."
         }
         control={

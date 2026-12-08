@@ -81,7 +81,7 @@ export class BuiltinToolPolicyStore extends Context.Service<
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-      const file = path.join(config.stateDir, "fide", "builtin-tools.json");
+      const file = path.join(config.stateDir, "fide", "core-mcp-tools.json");
       const lock = yield* Semaphore.make(1);
       // Read on every MCP request, so the decoded file is kept; this service is its only writer.
       let cache: FideBuiltinToolsConfig | undefined;
