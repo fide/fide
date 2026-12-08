@@ -379,6 +379,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       expect((yield* sessions.verify(uncapped.token)).runtimeModeCeiling).toBeUndefined();
     }).pipe(Effect.provide(layerSessionStore())),
   );
+  it.effect("marks only sessions issued as scope-bound", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const bound = yield* sessions.issue({ method: "bearer-access-token", scopeBound: true });
+      const unbound = yield* sessions.issue({ method: "bearer-access-token" });
+
+      expect((yield* sessions.verify(bound.token)).scopeBound).toBe(true);
+      expect((yield* sessions.verify(unbound.token)).scopeBound).toBeUndefined();
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
   it.effect("takes scopes from the session record", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

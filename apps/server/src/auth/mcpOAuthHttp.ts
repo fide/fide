@@ -6,6 +6,7 @@ import {
   AuthMcpRegistrationError,
   EnvironmentHttpApi,
   mcpClientScopes,
+  type ProjectId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,6 +22,7 @@ import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import { agentApprovalAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
@@ -171,11 +173,37 @@ export const layer = HttpApiBuilder.group(
           if ("redirectTo" in resolved) return resolved;
           const urls = yield* requestUrls;
           const session = yield* oauth.approvingSession(request, resolved);
+          const projectStore = yield* Effect.serviceOption(ProjectStoreV2);
+          const projects = Option.isSome(projectStore)
+            ? yield* projectStore.value
+                .listShells()
+                .pipe(
+                  Effect.orElseSucceed(
+                    () => [] as ReadonlyArray<{ readonly id: ProjectId; readonly title: string }>,
+                  ),
+                )
+            : [];
+          const a2aProjectId =
+            resolved.audience.kind === "a2a" ? resolved.audience.projectId : undefined;
+          const lockedProject =
+            a2aProjectId !== undefined
+              ? {
+                  id: a2aProjectId,
+                  title: projects.find((p) => p.id === a2aProjectId)?.title ?? a2aProjectId,
+                }
+              : undefined;
+          const availableProjects =
+            resolved.audience.kind === "mcp" && !resolved.client.peerLink && projects.length > 0
+              ? projects.map((p) => ({ id: p.id, title: p.title }))
+              : undefined;
           yield* noStore;
           return {
             clientName: resolved.client.name,
             redirectHost: new URL(resolved.redirectUri).host,
             environmentHost: new URL(urls.issuer).host,
+            ...(resolved.audience.kind === "a2a" ? { protocol: "a2a" as const } : {}),
+            ...(lockedProject === undefined ? {} : { lockedProject }),
+            ...(availableProjects === undefined ? {} : { availableProjects }),
             ...(oauth.runtimeModeCeiling === undefined
               ? {}
               : { runtimeModeCeiling: oauth.runtimeModeCeiling }),

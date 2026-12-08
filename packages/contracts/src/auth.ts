@@ -6,6 +6,7 @@ import {
   ForwardCompatibleArray,
   ClientSurface,
   ClientWebDeployment,
+  ProjectId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
@@ -631,6 +632,14 @@ export const AuthMcpApprovalDetails = Schema.Struct({
   runtimeModeCeiling: Schema.optionalKey(
     Schema.Struct({ organization: Schema.String, maxRuntimeMode: RuntimeMode }),
   ),
+  /** Fide: protocol being authorized ("mcp" or "a2a"). Optional for stock t3 servers. */
+  protocol: Schema.optionalKey(Schema.Literals(["mcp", "a2a"])),
+  /** Fide: locked single project for A2A OAuth grants. */
+  lockedProject: Schema.optionalKey(Schema.Struct({ id: ProjectId, title: Schema.String })),
+  /** Fide: projects the approver may restrict an `/mcp` grant to. */
+  availableProjects: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: ProjectId, title: Schema.String })),
+  ),
 });
 export type AuthMcpApprovalDetails = typeof AuthMcpApprovalDetails.Type;
 
@@ -648,6 +657,8 @@ export const AuthMcpApprovalDecision = Schema.Union([
   Schema.TaggedStruct("browser-session", {
     access: AuthMcpClientAccess,
     csrfToken: Schema.String,
+    /** Fide: omitted means all projects; array restricts `/mcp` to those projects. */
+    projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
   }),
 ]);
 export type AuthMcpApprovalDecision = typeof AuthMcpApprovalDecision.Type;

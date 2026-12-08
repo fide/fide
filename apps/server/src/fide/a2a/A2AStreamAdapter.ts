@@ -2,17 +2,20 @@
  * `SendMessage`, `SendStreamingMessage`, and `SubscribeToTask` over `HeadlessTurnRunner`: one
  * Fide run is one A2A task, and each turn item is one artifact.
  */
-import { RunId, ThreadId, type OrchestrationV2Run } from "@t3tools/contracts";
+import { AuthSessionId, RunId, ThreadId, type OrchestrationV2Run } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { HttpServerResponse } from "effect/http";
 
+import * as SessionStore from "../../auth/SessionStore.ts";
 import { eventStreamResponse } from "../../eventStreamResponse.ts";
 // `../client/*` is reserved for forge UI entries by lint, so name the folder from `src/`.
 import { ClientAccessStore } from "../../fide/client/ClientAccessStore.ts";
+import { ExternalTurnRegistry } from "../../fide/client/ExternalTurnRegistry.ts";
 import type {
   HeadlessStreamEvent,
   HeadlessToolCall,
@@ -108,6 +111,18 @@ const runnerError = (error: HeadlessTurnError): JsonRpcError => {
         code: A2A_ERROR_CODES.unsupportedOperation,
         message: "The task has already ended.",
         data: [errorInfo({ reason: "TASK_TERMINAL" })],
+      };
+    case "ACCESS_DENIED":
+      return {
+        code: A2A_ERROR_CODES.unsupportedOperation,
+        message: error.message,
+        data: [errorInfo({ reason: "ACCESS_DENIED" })],
+      };
+    case "PERSONAL_OAUTH_CONCURRENCY_LIMIT":
+      return {
+        code: A2A_ERROR_CODES.unsupportedOperation,
+        message: error.message,
+        data: [errorInfo({ reason: "PERSONAL_OAUTH_CONCURRENCY_LIMIT" })],
       };
     case "THREAD_NOT_FOUND":
     case "RUN_NOT_FOUND":
@@ -302,20 +317,46 @@ export const noteSandboxActivity = Effect.gen(function* () {
   if (Option.isSome(activity)) activity.value.noteUserAction();
 });
 
-/** Resolves once this key, the project, or its A2A endpoint loses access. */
+/** Resolves once this key, OAuth session, project, or its A2A endpoint loses access. */
 const watchRevocation = Effect.fn("A2AStreamAdapter.watchRevocation")(function* (call: A2ACall) {
   const store = yield* ClientAccessStore;
+  const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const turnRegistry = yield* Effect.serviceOption(ExternalTurnRegistry);
   const revoked = yield* Deferred.make<void>();
-  const unsubscribe = store.onAccessRevoked((event) => {
-    if (event.projectId !== call.projectId) return;
+  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  const unsubscribeStore = store.onAccessRevoked((event) => {
     if (
-      event.kind === "project-disabled" ||
-      event.kind === "a2a-disabled" ||
-      (event.kind === "key-revoked" && event.keyId === call.key.id)
+      ((event.kind === "project-disabled" || event.kind === "a2a-disabled") &&
+        event.projectId === call.projectId) ||
+      (event.kind === "key-revoked" &&
+        call.caller.kind === "key" &&
+        event.keyId === call.caller.key.id)
     ) {
       Deferred.doneUnsafe(revoked, Effect.void);
     }
   });
+  let sessionWatcher: Fiber.Fiber<void, never> | undefined;
+  if (call.caller.kind === "oauth" && Option.isSome(sessions)) {
+    const sessionId = call.caller.sessionId;
+    const credentialId = call.caller.credentialId;
+    sessionWatcher = yield* Effect.forkDetach(
+      sessions.value.awaitInvalidation(AuthSessionId.make(sessionId)).pipe(
+        Effect.ignore,
+        Effect.tap(() =>
+          Option.isSome(turnRegistry)
+            ? turnRegistry.value.interruptForCredential(credentialId)
+            : Effect.void,
+        ),
+        Effect.tap(() => Effect.sync(() => Deferred.doneUnsafe(revoked, Effect.void))),
+      ),
+    );
+  }
+  const unsubscribe = () => {
+    unsubscribeStore();
+    if (sessionWatcher !== undefined) {
+      runFork(Fiber.interrupt(sessionWatcher));
+    }
+  };
   return { revoked, unsubscribe };
 });
 
@@ -414,6 +455,8 @@ const rejectTaskReference = Effect.fn("A2AStreamAdapter.rejectTaskReference")(fu
       projectId: call.projectId,
       threadId: ref.value.threadId,
       includeOmittedToolOutputs: false,
+      threadVisibility: call.caller.threadVisibility,
+      credentialId: call.caller.credentialId,
     })
     .pipe(Effect.mapError(taskRpcError));
   if (!turns.some((turn) => turn.runId === ref.value.runId)) {
@@ -435,7 +478,13 @@ const dispatchSend = Effect.fn("A2AStreamAdapter.dispatchSend")(function* (
   const threadId =
     send.contextId ??
     (yield* runner
-      .ensureThread({ projectId: call.projectId, idempotencyKey: send.messageId })
+      .ensureThread({
+        projectId: call.projectId,
+        idempotencyKey: send.messageId,
+        callerAccess: call.caller.accessLevel,
+        threadVisibility: call.caller.threadVisibility,
+        credentialId: call.caller.credentialId,
+      })
       .pipe(Effect.mapError(contextRpcError)));
   const dispatched = yield* runner
     .dispatchTurn({
@@ -444,6 +493,9 @@ const dispatchSend = Effect.fn("A2AStreamAdapter.dispatchSend")(function* (
       text: send.text,
       messageId: send.messageId,
       metadata: send.metadata,
+      callerAccess: call.caller.accessLevel,
+      threadVisibility: call.caller.threadVisibility,
+      credentialId: call.caller.credentialId,
     })
     .pipe(Effect.mapError(contextRpcError));
   yield* noteSandboxActivity;
@@ -555,6 +607,8 @@ export const subscribeToTask = (call: A2ACall) =>
           projectId: call.projectId,
           threadId: ref.value.threadId,
           runId: ref.value.runId,
+          threadVisibility: call.caller.threadVisibility,
+          credentialId: call.caller.credentialId,
         })
         .pipe(Effect.mapError(taskRpcError));
       // Artifacts arrive in the replay that follows, so the snapshot does not repeat them.

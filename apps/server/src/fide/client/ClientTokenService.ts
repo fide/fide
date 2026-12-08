@@ -1,5 +1,10 @@
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  AuthMcpClientAccess,
+  FideClientThreadVisibility,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -43,6 +48,8 @@ const TokenPayload = Schema.Struct({
   threadId: ThreadId,
   iat: Schema.Number,
   exp: Schema.Number,
+  accessLevel: Schema.optional(AuthMcpClientAccess),
+  threadVisibility: Schema.optional(FideClientThreadVisibility),
   metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 });
 export type ClientTokenClaims = typeof TokenPayload.Type;
@@ -65,6 +72,8 @@ export class ClientTokenService extends Context.Service<
       readonly keyId: string;
       readonly threadId: ThreadId;
       readonly ttlSeconds?: number | undefined;
+      readonly accessLevel?: AuthMcpClientAccess | undefined;
+      readonly threadVisibility?: FideClientThreadVisibility | undefined;
       readonly metadata?: Readonly<Record<string, unknown>> | undefined;
     }) => Effect.Effect<
       {
@@ -105,6 +114,10 @@ export class ClientTokenService extends Context.Service<
             threadId: input.threadId,
             iat: nowSec,
             exp: expSec,
+            ...(input.accessLevel === undefined ? {} : { accessLevel: input.accessLevel }),
+            ...(input.threadVisibility === undefined
+              ? {}
+              : { threadVisibility: input.threadVisibility }),
             ...(input.metadata === undefined ? {} : { metadata: { ...input.metadata } }),
           };
           // Metadata arrives from a decoded JSON body, so it always encodes.

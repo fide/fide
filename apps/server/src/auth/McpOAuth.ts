@@ -16,6 +16,7 @@ import {
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
   parseMcpApprovalCode,
+  type ProjectId,
   type RuntimeMode,
 } from "@t3tools/contracts";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
@@ -36,7 +37,7 @@ import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
-import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -47,6 +48,13 @@ import {
   timingSafeEqualBase64Url,
 } from "./utils.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { authenticateFideMcpRequest, fideMcpAuthStores } from "../fide/auth/FideMcpOAuthAuth.ts";
+import {
+  OAuthAudienceStore,
+  parseOAuthResourceTarget,
+  type OAuthGrantAudience,
+} from "../fide/auth/OAuthAudienceStore.ts";
+import { ClientAccessStore } from "../fide/client/ClientAccessStore.ts";
 import { FideRemoteMcpTurnGate } from "../fide/providerTurnGuard.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
@@ -187,6 +195,7 @@ export interface AuthorizationRequest {
   readonly codeChallenge: string;
   readonly state: Redacted.Redacted<string> | undefined;
   readonly resource: string;
+  readonly audience: OAuthGrantAudience;
   readonly issuer: string;
 }
 
@@ -197,6 +206,8 @@ interface PendingCode {
   readonly redirectUri: string;
   readonly codeChallenge: string;
   readonly resource: string;
+  readonly audience: OAuthGrantAudience;
+  readonly projectIds: ReadonlyArray<ProjectId> | null;
   readonly access: AuthMcpClientAccess;
   readonly approvedAtRevocationCount: number;
   readonly expiresAtMs: number;
@@ -268,6 +279,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digester = yield* Digest.Digest;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const audienceStore = yield* Effect.serviceOption(OAuthAudienceStore);
   const linksEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
@@ -324,6 +336,7 @@ const make = Effect.gen(function* () {
         authorization.client.clientId,
         authorization.redirectUri,
         authorization.codeChallenge,
+        authorization.resource,
       ]),
     );
 
@@ -413,15 +426,24 @@ const make = Effect.gen(function* () {
     ) {
       return yield* fail("invalid_request", "PKCE with code_challenge_method=S256 is required.");
     }
-    if (!sameResource(urls, request.resource)) {
-      return yield* fail("invalid_target", `This server only issues tokens for ${urls.resource}.`);
+    const target = parseOAuthResourceTarget({
+      issuer: urls.issuer,
+      mcpResource: urls.resource,
+      requested: request.resource,
+    });
+    if (
+      target === undefined ||
+      (target.audience.kind === "mcp" && !sameResource(urls, request.resource))
+    ) {
+      return yield* fail("invalid_target", `This server does not issue tokens for that resource.`);
     }
     return {
       client,
       redirectUri,
       codeChallenge,
       state,
-      resource: urls.resource,
+      resource: target.canonicalResource,
+      audience: target.audience,
       issuer: urls.issuer,
     } satisfies AuthorizationRequest;
   });
@@ -447,6 +469,7 @@ const make = Effect.gen(function* () {
   const mintCode = Effect.fn("McpOAuth.mintCode")(function* (
     authorization: AuthorizationRequest,
     access: AuthMcpClientAccess,
+    projectIds: ReadonlyArray<ProjectId> | null,
     approvedAtRevocationCount: number,
   ) {
     const now = yield* Clock.currentTimeMillis;
@@ -460,6 +483,8 @@ const make = Effect.gen(function* () {
         redirectUri: authorization.redirectUri,
         codeChallenge: authorization.codeChallenge,
         resource: authorization.resource,
+        audience: authorization.audience,
+        projectIds,
         access,
         approvedAtRevocationCount,
         expiresAtMs: now + AUTHORIZATION_CODE_TTL_MS,
@@ -475,7 +500,15 @@ const make = Effect.gen(function* () {
     // it lands before the check or after the code is handed out.
     const approvedAtRevocationCount = yield* environmentAuth.otherSessionRevocationCount;
     let access = decision.access;
+    let projectIds: ReadonlyArray<ProjectId> | null =
+      input.authorization.audience.kind === "a2a" ? [input.authorization.audience.projectId] : null;
     if (decision._tag === "pairing-code") {
+      if (input.authorization.audience.kind === "a2a") {
+        return yield* new McpOAuthPageError({
+          description:
+            "Scoped A2A sign-in requires approving in a signed-in browser session, not a one-time code.",
+        });
+      }
       // An approval code is for one app's sign-in, never for linking another environment.
       if (input.authorization.client.peerLink && parseMcpApprovalCode(decision.code)) {
         return yield* new McpOAuthPageError({
@@ -508,8 +541,44 @@ const make = Effect.gen(function* () {
           description: "Your session cannot approve this request. Enter a pairing code instead.",
         });
       }
+      if (input.authorization.audience.kind === "mcp" && decision.projectIds !== undefined) {
+        if (input.authorization.client.peerLink) {
+          return yield* new McpOAuthPageError({
+            description: "Environment links always cover the whole environment.",
+          });
+        }
+        const unique = [...new Set(decision.projectIds)];
+        if (unique.length === 0) {
+          return yield* new McpOAuthPageError({
+            description: "Select at least one project, or approve access to all projects.",
+          });
+        }
+        const projectStore = yield* Effect.serviceOption(ProjectStoreV2);
+        if (Option.isSome(projectStore)) {
+          const active = yield* projectStore.value.listShells().pipe(
+            Effect.mapError(
+              () =>
+                new McpOAuthPageError({
+                  description: "Could not verify the selected projects. Try again.",
+                }),
+            ),
+          );
+          const activeIds = new Set(active.map((p) => p.id));
+          if (unique.some((id) => !activeIds.has(id))) {
+            return yield* new McpOAuthPageError({
+              description: "One or more selected projects no longer exist. Refresh and try again.",
+            });
+          }
+        }
+        projectIds = unique;
+      }
     }
-    const code = yield* mintCode(input.authorization, access, approvedAtRevocationCount);
+    const code = yield* mintCode(
+      input.authorization,
+      access,
+      projectIds,
+      approvedAtRevocationCount,
+    );
     yield* Effect.logInfo("Approved an MCP client sign-in.", {
       client: input.authorization.client.name,
       access,
@@ -557,22 +626,42 @@ const make = Effect.gen(function* () {
         return [found, next] as const;
       });
       const now = yield* Clock.currentTimeMillis;
+      const tokenTarget = parseOAuthResourceTarget({
+        issuer: urls.issuer,
+        mcpResource: urls.resource,
+        requested: token.resource,
+      });
+      const resourceMatches =
+        pending !== undefined &&
+        tokenTarget !== undefined &&
+        (pending.audience.kind === "mcp" || token.resource !== undefined) &&
+        tokenTarget.canonicalResource === pending.resource;
       if (
         pending === undefined ||
         pending.expiresAtMs <= now ||
         pending.clientId !== clientId ||
         pending.redirectUri !== redirectUri ||
-        pending.resource !== urls.resource ||
-        !sameResource(urls, token.resource) ||
+        !resourceMatches ||
         !(yield* pkceVerifies(verifier, pending.codeChallenge))
       ) {
         return yield* fail("invalid_grant", "The authorization code is invalid or expired.");
+      }
+      if (
+        Option.isNone(audienceStore) &&
+        (pending.audience.kind !== "mcp" || pending.projectIds !== null)
+      ) {
+        return yield* fail(
+          "invalid_grant",
+          "Scoped OAuth grants require OAuthAudienceStore to be configured.",
+        );
       }
       const issued = yield* environmentAuth
         .issueMcpClientSession({
           label: pending.clientName,
           access: pending.access,
           peerLink: pending.peerLink,
+          // Its scope is recorded in the audience store just below.
+          scopeBound: Option.isSome(audienceStore),
           client: deriveAuthClientMetadata({ request }),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
         })
@@ -587,6 +676,30 @@ const make = Effect.gen(function* () {
                 ),
           ),
         );
+      if (Option.isSome(audienceStore)) {
+        yield* audienceStore.value
+          .record({
+            sessionId: issued.sessionId,
+            audience: pending.audience,
+            projectIds: pending.projectIds,
+          })
+          .pipe(
+            Effect.catch((cause) =>
+              environmentAuth.revokeSession(issued.sessionId).pipe(
+                Effect.ignore,
+                Effect.andThen(
+                  Effect.logError("Could not record OAuth audience binding; revoked session.", {
+                    cause,
+                    sessionId: issued.sessionId,
+                  }),
+                ),
+                Effect.andThen(
+                  Effect.fail(fail("invalid_grant", "The session audience could not be recorded.")),
+                ),
+              ),
+            ),
+          );
+      }
       return {
         access_token: issued.token,
         token_type: "Bearer",
@@ -628,41 +741,22 @@ export const layerMcpClientAuthenticator = Layer.effect(
       ),
     );
     const turnGate = yield* FideRemoteMcpTurnGate;
+    const fide = yield* fideMcpAuthStores({
+      clientAccessStore: yield* Effect.serviceOption(ClientAccessStore),
+      audienceStore: yield* Effect.serviceOption(OAuthAudienceStore),
+      projectStore: yield* Effect.serviceOption(ProjectStoreV2),
+    });
     return McpHttpServer.McpClientAuthenticator.of({
       turnGate,
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
-        function (request) {
-          return environmentAuth.authenticateMcpClient(request).pipe(
-            Effect.flatMap((client) =>
-              Clock.currentTimeMillis.pipe(
-                Effect.map((issuedAt): McpInvocationContext.McpInvocationScope => ({
-                  environmentId,
-                  requestNamespace: `client:${client.sessionId}`,
-                  thread: undefined,
-                  client: {
-                    sessionId: client.sessionId,
-                    label: client.label,
-                    access: client.access,
-                    linked: client.peerLink,
-                    linkExpiresAt: client.linkExpiresAt,
-                    ...(client.peerLink ? {} : { hostedAppUrl }),
-                  },
-                  capabilities: new Set<McpInvocationContext.McpCapability>([
-                    "orchestration",
-                    "worktree",
-                    "pull-requests",
-                  ]),
-                  issuedAt,
-                })),
-              ),
-            ),
-            Effect.catch((error) =>
-              (EnvironmentAuth.isServerAuthCredentialError(error)
-                ? Effect.void
-                : Effect.logWarning("MCP client authentication failed.", { cause: error })
-              ).pipe(Effect.as(undefined)),
-            ),
-          );
+        function* (request) {
+          return yield* authenticateFideMcpRequest({
+            request,
+            environmentId,
+            environmentAuth,
+            fide,
+            hostedAppUrl,
+          });
         },
       ),
     });

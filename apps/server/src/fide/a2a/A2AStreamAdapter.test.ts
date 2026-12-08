@@ -404,7 +404,7 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
           const sse = sseReader(yield* rpc(secret, "SendStreamingMessage", sendParams("hi")));
           resultOf<TaskResult>(yield* sse.next);
           if (trigger === "key-revoked") {
-            yield* store.revokeKey({ projectId: projectA, keyId: key.id });
+            yield* store.revokeKey({ keyId: key.id });
           } else if (trigger === "project-disabled") {
             yield* store.configure({ ...clientSettings, enabled: false, projectId: projectA });
           } else {
@@ -435,7 +435,7 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
         const pending = yield* rpc(secret, "SendMessage", sendParams("hi")).pipe(Effect.forkChild);
         // The request watches for revocation before it follows the run's events.
         yield* Deferred.await(following);
-        yield* store.revokeKey({ projectId: projectA, keyId: key.id });
+        yield* store.revokeKey({ keyId: key.id });
         const body = yield* readJson(yield* Fiber.join(pending));
         assert.strictEqual(body.error?.data?.[0]?.reason, "ACCESS_REVOKED");
       }),

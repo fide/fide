@@ -1,10 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 
@@ -69,6 +70,54 @@ it.effect("fails loudly on a record it cannot decode", () =>
 
       const error = yield* Effect.flip(store.isExternal(external));
       assert.include(error.problem, "is not a valid external thread record");
+    }),
+  ),
+);
+
+it.effect("isolates thread ownership by credentialId and inherits owner + project scope", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.makeTempDirectoryScoped();
+      const { store } = yield* makeStore(base);
+      const projA = ProjectId.make("proj-a");
+
+      yield* store.markExternal(external, "key:a");
+      yield* store.markScopedProjects(external, [projA]);
+      assert.isTrue(yield* store.isOwnedBy(external, "key:a"));
+      assert.isFalse(yield* store.isOwnedBy(external, "key:b"));
+
+      assert.isTrue(yield* store.inheritIfExternal(external, child));
+      const reopened = (yield* makeStore(base)).store;
+      assert.isTrue(yield* reopened.isOwnedBy(child, "key:a"));
+      assert.isFalse(yield* reopened.isOwnedBy(child, "key:b"));
+      assert.deepEqual(Option.getOrUndefined(yield* reopened.getScopedProjects(child)), [projA]);
+
+      // Legacy external threads without a recorded owner fail closed on credential checks.
+      yield* reopened.markExternal(other);
+      assert.isTrue(yield* reopened.isExternal(other));
+      assert.isFalse(yield* reopened.isOwnedBy(other, "key:a"));
+    }),
+  ),
+);
+
+it.effect("keeps the detached-work refusal apart from external status, and passes it on", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.makeTempDirectoryScoped();
+      const { store } = yield* makeStore(base);
+
+      yield* store.markDetachedWorkRefused(external);
+      assert.isFalse(yield* store.isExternal(external));
+      // A refusing parent passes the refusal on even though it is not external.
+      assert.isFalse(yield* store.inheritIfExternal(external, child));
+
+      const reopened = (yield* makeStore(base)).store;
+      assert.isTrue(yield* reopened.refusesDetachedWork(external));
+      assert.isTrue(yield* reopened.refusesDetachedWork(child));
+      assert.isFalse(yield* reopened.isExternal(child));
+      assert.isFalse(yield* reopened.refusesDetachedWork(interactive));
     }),
   ),
 );

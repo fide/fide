@@ -3,13 +3,18 @@ import {
   AuthAccessWriteScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
+  AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   WS_METHODS,
+  mcpClientScopes,
   type AuthEnvironmentScope,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+const isMcpClientAccess = Schema.is(AuthMcpClientAccess);
 
 /** Scopes for the `fide.*` RPCs; RpcAuthorization.ts spreads them into its map. */
 export const FIDE_RPC_REQUIRED_SCOPES = {
@@ -79,8 +84,18 @@ export const fideRequiredScopes = (
       ? [AuthSettingsWriteScope, AuthProvidersManageScope]
       : [AuthSettingsWriteScope, AuthProvidersManageScope, AuthFilesystemWriteScope];
   }
-  if (method === WS_METHODS.fideClientConfigure || method === WS_METHODS.fideClientCreateKey) {
+  if (method === WS_METHODS.fideClientConfigure) {
     return [AuthAccessWriteScope, AuthOrchestrationOperateScope];
+  }
+  if (method === WS_METHODS.fideClientCreateKey) {
+    const access =
+      typeof payload === "object" &&
+      payload !== null &&
+      "accessLevel" in payload &&
+      isMcpClientAccess(payload.accessLevel)
+        ? payload.accessLevel
+        : "full-access";
+    return [AuthAccessWriteScope, ...mcpClientScopes(access)];
   }
   return undefined;
 };

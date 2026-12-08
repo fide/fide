@@ -374,6 +374,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
+    it.effect("tells an MCP client issued as scope-bound from one that is not", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const issue = (scopeBound: boolean) =>
+          serverAuth.issueMcpClientSession({
+            label: "ChatGPT",
+            access: "auto",
+            peerLink: false,
+            scopeBound,
+            client: requestMetadata,
+          });
+        const marked = (session: { readonly token: string }) =>
+          serverAuth
+            .authenticateMcpClient(makeBearerRequest(session.token))
+            .pipe(Effect.map((client) => client.scopeBound === true));
+        expect(yield* marked(yield* issue(true))).toBe(true);
+        expect(yield* marked(yield* issue(false))).toBe(false);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("renews a peer link's session while it is used, and no other MCP client's", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

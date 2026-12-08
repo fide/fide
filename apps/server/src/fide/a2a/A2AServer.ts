@@ -1,10 +1,13 @@
 import {
   ProjectId,
+  type AuthMcpClientAccess,
   type FideClientA2ASettings,
   type FideClientKey,
   type FideClientProjectEntry,
+  type FideClientThreadVisibility,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -13,10 +16,14 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import packageJson from "../../../package.json" with { type: "json" };
+import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../../auth/SessionStore.ts";
 import { requestUrl } from "../../requestUrl.ts";
+import { OAuthAudienceStore } from "../auth/OAuthAudienceStore.ts";
 // `../client/*` is reserved for forge UI entries by lint, so name the folder from `src/`.
-import { ClientAccessStore } from "../../fide/client/ClientAccessStore.ts";
+import { ClientAccessStore, isFideServerKey } from "../../fide/client/ClientAccessStore.ts";
 import { HeadlessTurnRunner } from "../../fide/client/HeadlessTurnRunner.ts";
+import { mcpKeyCredentialId } from "../../fide/client/McpKeyAuth.ts";
 import { SandboxActivity } from "../SandboxActivity.ts";
 import {
   A2A_ERROR_CODES,
@@ -39,6 +46,24 @@ const JSON_RPC_MAX_BODY_BYTES = 256 * 1024;
 const NO_STORE = { "cache-control": "no-store" } as const;
 const API_KEY_SCHEME = "apiKey";
 const BEARER_SCHEME = "bearer";
+const OAUTH2_SCHEME = "oauth2";
+const READ_ONLY_A2A_METHODS = new Set<A2AMethod>(["GetTask", "ListTasks", "SubscribeToTask"]);
+
+export type A2ACaller =
+  | {
+      readonly kind: "key";
+      readonly key: FideClientKey;
+      readonly accessLevel: AuthMcpClientAccess;
+      readonly threadVisibility: FideClientThreadVisibility;
+      readonly credentialId: string;
+    }
+  | {
+      readonly kind: "oauth";
+      readonly sessionId: string;
+      readonly accessLevel: AuthMcpClientAccess;
+      readonly threadVisibility: FideClientThreadVisibility;
+      readonly credentialId: string;
+    };
 
 const decodeJsonRpcRequest = Schema.decodeUnknownOption(JsonRpcRequest);
 
@@ -49,7 +74,7 @@ type A2AProject = FideClientProjectEntry & { readonly a2a: FideClientA2ASettings
 export interface A2ACall {
   readonly projectId: ProjectId;
   readonly project: A2AProject;
-  readonly key: FideClientKey;
+  readonly caller: A2ACaller;
   readonly id: JsonRpcId;
   readonly params: unknown;
 }
@@ -83,9 +108,15 @@ const httpError = (
     { status, headers: { ...NO_STORE, ...extraHeaders } },
   );
 
-const unauthorized = (message: string) =>
+const protectedResourceMetadataUrl = (origin: string, projectId: ProjectId) =>
+  `${origin}/.well-known/oauth-protected-resource${A2A_API_PATH_PREFIX}${encodeURIComponent(projectId)}`;
+
+const unauthorized = (message: string, resourceMetadataUrl?: string) =>
   httpError(401, "UNAUTHORIZED", message, {
-    "www-authenticate": 'Bearer realm="fide-a2a"',
+    "www-authenticate":
+      resourceMetadataUrl === undefined
+        ? 'Bearer realm="fide-a2a"'
+        : `Bearer realm="fide-a2a", resource_metadata="${resourceMetadataUrl}"`,
   });
 
 const browserOriginForbidden = () =>
@@ -130,16 +161,82 @@ const loadA2AProject = Effect.fn("A2AServer.loadA2AProject")(function* (projectI
   return Option.some({ ...entry.value, a2a: entry.value.a2a });
 });
 
-const authenticateKey = Effect.fn("A2AServer.authenticateKey")(function* (projectId: ProjectId) {
+const authenticateCaller = Effect.fn("A2AServer.authenticateCaller")(function* (
+  projectId: ProjectId,
+) {
   const request = yield* HttpServerRequest.HttpServerRequest;
+  const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
+  const metadataUrl =
+    origin === undefined ? undefined : protectedResourceMetadataUrl(origin, projectId);
   const secret = presentedKey(request.headers);
-  if (secret === null)
-    return { ok: false as const, response: unauthorized("Missing project API key.") };
-  const store = yield* ClientAccessStore;
-  const key = yield* store.authenticate(projectId, secret);
-  if (Option.isNone(key))
-    return { ok: false as const, response: unauthorized("Invalid project API key.") };
-  return { ok: true as const, key: key.value };
+  if (secret === null) {
+    return {
+      ok: false as const,
+      response: unauthorized("Missing project API key or OAuth token.", metadataUrl),
+    };
+  }
+  if (isFideServerKey(secret)) {
+    const store = yield* ClientAccessStore;
+    const key = yield* store.authenticate(projectId, secret);
+    if (Option.isNone(key)) {
+      return {
+        ok: false as const,
+        response: unauthorized("Invalid project API key.", metadataUrl),
+      };
+    }
+    return {
+      ok: true as const,
+      caller: {
+        kind: "key" as const,
+        key: key.value,
+        accessLevel: key.value.accessLevel,
+        threadVisibility: key.value.threadVisibility,
+        credentialId: mcpKeyCredentialId(key.value.id),
+      } satisfies A2ACaller,
+    };
+  }
+  // OAuth Bearer token: must be bound to this exact project's A2A audience in OAuthAudienceStore.
+  const envAuth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+  const audienceStore = yield* Effect.serviceOption(OAuthAudienceStore);
+  if (Option.isSome(envAuth) && Option.isSome(audienceStore)) {
+    const client = yield* envAuth.value.authenticateMcpClient(request).pipe(Effect.option);
+    if (Option.isSome(client)) {
+      const grantResult = yield* audienceStore.value
+        .get(client.value.sessionId)
+        .pipe(Effect.result);
+      if (grantResult._tag === "Failure") {
+        return {
+          ok: false as const,
+          response: HttpServerResponse.jsonUnsafe(
+            { error: grantResult.failure.problem },
+            { status: 500 },
+          ),
+        };
+      }
+      const grant = grantResult.success;
+      if (
+        Option.isSome(grant) &&
+        grant.value.audience.kind === "a2a" &&
+        grant.value.audience.projectId === projectId &&
+        (grant.value.projectIds === null || grant.value.projectIds.includes(projectId))
+      ) {
+        return {
+          ok: true as const,
+          caller: {
+            kind: "oauth" as const,
+            sessionId: client.value.sessionId,
+            accessLevel: client.value.access,
+            threadVisibility: "own-threads" as const,
+            credentialId: `session:${client.value.sessionId}`,
+          } satisfies A2ACaller,
+        };
+      }
+    }
+  }
+  return {
+    ok: false as const,
+    response: unauthorized("Invalid project API key or OAuth token.", metadataUrl),
+  };
 });
 
 /** Resolves the guards every A2A route shares: no browser origin, an A2A project, and a URL. */
@@ -199,7 +296,7 @@ const parseJson = (text: string): Option.Option<unknown> => {
 const jsonRpcHandler = Effect.gen(function* () {
   const guard = yield* guardProject();
   if (!guard.ok) return guard.response;
-  const auth = yield* authenticateKey(guard.projectId);
+  const auth = yield* authenticateCaller(guard.projectId);
   if (!auth.ok) return auth.response;
 
   const body = yield* readBody;
@@ -254,16 +351,23 @@ const jsonRpcHandler = Effect.gen(function* () {
       message: `Method ${method} is not supported by this A2A server.`,
     });
   }
+  if (auth.caller.accessLevel === "read-only" && !READ_ONLY_A2A_METHODS.has(method)) {
+    return rpcErrorResponse(id, {
+      code: A2A_ERROR_CODES.unsupportedOperation,
+      message: "Read-only credentials can only call GetTask, ListTasks, and SubscribeToTask.",
+      data: [errorInfo({ reason: "ACCESS_DENIED" })],
+    });
+  }
   return yield* methodHandlers[method]({
     projectId: guard.projectId,
     project: guard.project,
-    key: auth.key,
+    caller: auth.caller,
     id,
     params,
   });
 });
 
-const agentCard = (project: A2AProject, endpoint: string): AgentCard => ({
+const agentCard = (project: A2AProject, endpoint: string, origin: string): AgentCard => ({
   name: project.a2a.title,
   description: project.a2a.description,
   supportedInterfaces: [
@@ -286,10 +390,28 @@ const agentCard = (project: A2AProject, endpoint: string): AgentCard => ({
         scheme: "Bearer",
       },
     },
+    [OAUTH2_SCHEME]: {
+      oauth2SecurityScheme: {
+        description: "OAuth 2.1 authorization code with PKCE for this project's A2A endpoint.",
+        flows: {
+          authorizationCode: {
+            authorizationUrl: `${origin}/oauth/authorize`,
+            tokenUrl: `${origin}/oauth/token`,
+            scopes: {
+              "orchestration:read": "Read tasks and subscribe to updates",
+              "orchestration:operate": "Send messages and manage tasks",
+            },
+            pkceRequired: true,
+          },
+        },
+        oauth2MetadataUrl: `${origin}/.well-known/oauth-authorization-server`,
+      },
+    },
   },
   securityRequirements: [
     { schemes: { [API_KEY_SCHEME]: { list: [] } } },
     { schemes: { [BEARER_SCHEME]: { list: [] } } },
+    { schemes: { [OAUTH2_SCHEME]: { list: [] } } },
   ],
   defaultInputModes: ["text/plain"],
   defaultOutputModes: ["text/plain"],
@@ -308,7 +430,7 @@ const agentCardHandler = Effect.gen(function* () {
   const guard = yield* guardProject();
   if (!guard.ok) return guard.response;
   if (guard.project.a2a.requireAuthForCard) {
-    const auth = yield* authenticateKey(guard.projectId);
+    const auth = yield* authenticateCaller(guard.projectId);
     if (!auth.ok) return auth.response;
   }
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -321,10 +443,50 @@ const agentCardHandler = Effect.gen(function* () {
     );
   }
   const endpoint = `${url.value.origin}${A2A_API_PATH_PREFIX}${encodeURIComponent(guard.projectId)}`;
-  return HttpServerResponse.jsonUnsafe(agentCard(guard.project, endpoint), {
+  return HttpServerResponse.jsonUnsafe(agentCard(guard.project, endpoint, url.value.origin), {
     status: 200,
     headers: NO_STORE,
   });
+});
+
+/** GET /.well-known/oauth-protected-resource/api/a2a/:projectId — RFC 9728 metadata. */
+const protectedResourceMetadataHandler = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  if (request.headers["origin"] !== undefined) return browserOriginForbidden();
+  const url = requestUrl(request);
+  if (Option.isNone(url)) {
+    return httpError(
+      400,
+      "INVALID_REQUEST",
+      "Could not determine the request URL from its Host header.",
+    );
+  }
+  const segments = url.value.pathname.split("/").filter((s) => s !== "");
+  const raw =
+    segments[0] === ".well-known" &&
+    segments[1] === "oauth-protected-resource" &&
+    segments[2] === "api" &&
+    segments[3] === "a2a"
+      ? segments[4]
+      : undefined;
+  if (raw === undefined) return notEnabled();
+  const decoded = yield* Effect.try({
+    try: () => ProjectId.make(decodeURIComponent(raw)),
+    catch: () => "malformed project id",
+  }).pipe(Effect.option);
+  if (Option.isNone(decoded)) return notEnabled();
+  const projectId = decoded.value;
+  const project = yield* loadA2AProject(projectId);
+  if (Option.isNone(project)) return notEnabled();
+  const resource = `${url.value.origin}${A2A_API_PATH_PREFIX}${encodeURIComponent(projectId)}`;
+  return HttpServerResponse.jsonUnsafe(
+    {
+      resource,
+      authorization_servers: [url.value.origin],
+      bearer_methods_supported: ["header"],
+    },
+    { status: 200, headers: NO_STORE },
+  );
 });
 
 /** Browsers are refused before CORS, so preflights get no CORS headers. */
@@ -348,26 +510,34 @@ const failLoudly = <E, R>(handler: Effect.Effect<HttpServerResponse.HttpServerRe
     ),
   );
 
+const provideIfPresent =
+  <I, S>(key: Context.Key<I, S>, service: Option.Option<S>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Option.isSome(service) ? Effect.provideService(effect, key, service.value) : effect;
+
 export const routeLayer = Layer.unwrap(
   Effect.gen(function* () {
     const store = yield* ClientAccessStore;
     const runner = yield* HeadlessTurnRunner;
     const sandboxActivity = yield* Effect.serviceOption(SandboxActivity);
+    const environmentAuth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+    const audienceStore = yield* Effect.serviceOption(OAuthAudienceStore);
+    const sessionStore = yield* Effect.serviceOption(SessionStore.SessionStore);
     const provide = <E>(
       handler: Effect.Effect<
         HttpServerResponse.HttpServerResponse,
         E,
         ClientAccessStore | HeadlessTurnRunner | HttpServerRequest.HttpServerRequest
       >,
-    ) => {
-      const provided = failLoudly(handler).pipe(
+    ) =>
+      failLoudly(handler).pipe(
         Effect.provideService(ClientAccessStore, store),
         Effect.provideService(HeadlessTurnRunner, runner),
+        provideIfPresent(SandboxActivity, sandboxActivity),
+        provideIfPresent(EnvironmentAuth.EnvironmentAuth, environmentAuth),
+        provideIfPresent(OAuthAudienceStore, audienceStore),
+        provideIfPresent(SessionStore.SessionStore, sessionStore),
       );
-      return Option.isSome(sandboxActivity)
-        ? provided.pipe(Effect.provideService(SandboxActivity, sandboxActivity.value))
-        : provided;
-    };
 
     return Layer.mergeAll(
       HttpRouter.add("POST", "/api/a2a/:projectId", provide(jsonRpcHandler)),
@@ -375,6 +545,11 @@ export const routeLayer = Layer.unwrap(
         "GET",
         "/api/a2a/:projectId/.well-known/agent-card.json",
         provide(agentCardHandler),
+      ),
+      HttpRouter.add(
+        "GET",
+        "/.well-known/oauth-protected-resource/api/a2a/:projectId",
+        provide(protectedResourceMetadataHandler),
       ),
       HttpRouter.add("OPTIONS", "/api/a2a/:projectId", preflightHandler),
       HttpRouter.add(

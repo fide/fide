@@ -1,6 +1,6 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
-import { EnvironmentAuthorizationError } from "./auth.ts";
+import { AuthMcpClientAccess, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
@@ -9,12 +9,43 @@ export const FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS = 30;
 export const FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS = 3600;
 export const FIDE_CLIENT_DEFAULT_TURN_LIMIT_SECONDS = 600;
 
+/** Which projects a Server API key can reach. An empty `projects` array fails closed (all projects deleted). */
+export const FideClientKeyScope = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("environment") }),
+  Schema.Struct({
+    kind: Schema.Literal("projects"),
+    projectIds: Schema.Array(ProjectId),
+  }),
+]);
+export type FideClientKeyScope = typeof FideClientKeyScope.Type;
+
+export const FideClientCreateKeyScope = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("environment") }),
+  Schema.Struct({
+    kind: Schema.Literal("projects"),
+    projectIds: Schema.Array(ProjectId).check(Schema.isMinLength(1)),
+  }),
+]);
+export type FideClientCreateKeyScope = typeof FideClientCreateKeyScope.Type;
+
+export const FideClientThreadVisibility = Schema.Literals(["own-threads", "all-threads"]);
+export type FideClientThreadVisibility = typeof FideClientThreadVisibility.Type;
+
+export const keyScopeIncludesProject = (scope: FideClientKeyScope, projectId: ProjectId): boolean =>
+  scope.kind === "environment" || scope.projectIds.includes(projectId);
+
+export const keyScopeIsEmpty = (scope: FideClientKeyScope): boolean =>
+  scope.kind === "projects" && scope.projectIds.length === 0;
+
 /** A key as clients see it; the secret is returned once, by `fide.client.createKey`. */
 export const FideClientKey = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
-  /** The key's non-secret start (`fide_proj_<id>_`), so a caller's key can be matched to its entry. */
+  /** The key's non-secret start (`fide_proj_<id>_` or `fide_env_<id>_`), so a caller's key can be matched to its entry. */
   prefix: TrimmedNonEmptyString,
+  scope: FideClientKeyScope,
+  threadVisibility: FideClientThreadVisibility,
+  accessLevel: AuthMcpClientAccess,
   createdAt: IsoDateTime,
 });
 export type FideClientKey = typeof FideClientKey.Type;
@@ -59,8 +90,17 @@ export const FideClientProjectEntry = Schema.Struct({
 });
 export type FideClientProjectEntry = typeof FideClientProjectEntry.Type;
 
+export const FideOAuthGrantSummary = Schema.Struct({
+  sessionId: Schema.String,
+  protocol: Schema.Literals(["mcp", "a2a"]),
+  projectIds: Schema.NullOr(Schema.Array(ProjectId)),
+});
+export type FideOAuthGrantSummary = typeof FideOAuthGrantSummary.Type;
+
 export const FideClientListResult = Schema.Struct({
   projects: Schema.Array(FideClientProjectEntry),
+  keys: Schema.Array(FideClientKey),
+  oauthGrants: Schema.optionalKey(Schema.Array(FideOAuthGrantSummary)),
 });
 export type FideClientListResult = typeof FideClientListResult.Type;
 
@@ -71,8 +111,10 @@ export const FideClientConfigureInput = Schema.Struct({
 export type FideClientConfigureInput = typeof FideClientConfigureInput.Type;
 
 export const FideClientCreateKeyInput = Schema.Struct({
-  projectId: ProjectId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  scope: FideClientCreateKeyScope,
+  threadVisibility: FideClientThreadVisibility,
+  accessLevel: AuthMcpClientAccess,
 });
 export type FideClientCreateKeyInput = typeof FideClientCreateKeyInput.Type;
 
@@ -84,7 +126,6 @@ export const FideClientCreateKeyResult = Schema.Struct({
 export type FideClientCreateKeyResult = typeof FideClientCreateKeyResult.Type;
 
 export const FideClientRevokeKeyInput = Schema.Struct({
-  projectId: ProjectId,
   keyId: TrimmedNonEmptyString,
 });
 export type FideClientRevokeKeyInput = typeof FideClientRevokeKeyInput.Type;

@@ -99,6 +99,8 @@ const loadTask = Effect.fn("A2ATasks.loadTask")(function* (
       projectId: call.projectId,
       threadId: ref.value.threadId,
       includeOmittedToolOutputs: options.includeArtifacts,
+      threadVisibility: call.caller.threadVisibility,
+      credentialId: call.caller.credentialId,
     })
     .pipe(Effect.mapError(taskRpcError));
   const turn = turns.find((candidate) => candidate.runId === ref.value.runId);
@@ -211,6 +213,8 @@ export const listTasks = (call: A2ACall) =>
           projectId: call.projectId,
           threadId: contextId.value,
           includeOmittedToolOutputs: includeArtifacts,
+          threadVisibility: call.caller.threadVisibility,
+          credentialId: call.caller.credentialId,
         })
         .pipe(Effect.mapError(contextRpcError));
 
@@ -270,6 +274,9 @@ export const cancelTask = (call: A2ACall) =>
           projectId: call.projectId,
           threadId: ref.value.threadId,
           runId: ref.value.runId,
+          callerAccess: call.caller.accessLevel,
+          threadVisibility: call.caller.threadVisibility,
+          credentialId: call.caller.credentialId,
         })
         .pipe(Effect.mapError(taskRpcError));
       if (cancelled.status === "completed" || cancelled.status === "failed") {

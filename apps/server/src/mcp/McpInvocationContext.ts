@@ -180,10 +180,14 @@ export interface McpInvocationScope {
   /** The calling thread's project, which Fide plugin tools are turned on for; `/mcp` reads it per request. */
   readonly projectId?: ProjectId;
   /**
-   * Fide: the one project a grant limits this caller to, for credentials without a thread.
+   * Fide: the projects a grant limits this caller to, for credentials without a thread.
+   * An empty set fails closed; `undefined` means whole environment.
    * `ProjectBoundaryGuard` resolves thread callers' projects fresh instead.
    */
-  readonly projectScope?: ProjectId;
+  readonly projectScope?: ReadonlySet<ProjectId> | undefined;
+  /** Fide: when set, an external Server API key with `"own-threads"` may only see/touch threads it created. */
+  readonly keyId?: string | undefined;
+  readonly ownThreadsOnly?: boolean | undefined;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -278,7 +282,12 @@ export const hiddenWhileFeedbackOff = (): boolean => {
 export const hiddenUnlessWorkflowEvents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope !== undefined && scope.thread === undefined && scope.workflows === true;
+  return (
+    scope !== undefined &&
+    scope.thread === undefined &&
+    scope.workflows === true &&
+    scope.projectScope === undefined
+  );
 };
 
 /** `McpSchema.EnabledWhen` for tools that act on the thread's forge, hidden where it has none. */

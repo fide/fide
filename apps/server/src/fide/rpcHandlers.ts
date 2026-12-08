@@ -20,6 +20,7 @@ import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClientAccessStore } from "./client/ClientAccessStore.ts";
+import { OAuthAudienceStore } from "./auth/OAuthAudienceStore.ts";
 import { makeClientAccessRpcHandlers } from "./client/ClientAccessRpc.ts";
 import { makeBuiltinToolPolicyRpcHandlers } from "./mcp/BuiltinToolPolicyRpc.ts";
 import { BuiltinToolPolicyStore } from "./mcp/BuiltinToolPolicyStore.ts";
@@ -116,6 +117,7 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       getProviders: providerRegistry.getProviders,
       getSettings: serverSettings.getSettings,
       managedPolicy: serverSettings.managedPolicy,
+      audienceStore: Option.getOrUndefined(yield* Effect.serviceOption(OAuthAudienceStore)),
     }),
     ...makeBuiltinToolPolicyRpcHandlers(builtinToolPolicyStore, {
       projectExists: (projectId) =>

@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type { ProjectStoreV2Error } from "../../orchestration-v2/ProjectStore.ts";
+import type { OAuthAudienceStore } from "../auth/OAuthAudienceStore.ts";
 import type { ClientAccessStore, ClientAccessStoreError } from "./ClientAccessStore.ts";
 
 /** What the `fide.client.*` handlers read from the local server. */
@@ -27,6 +28,7 @@ export interface ClientAccessRpcContext {
   readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
   readonly getSettings: Effect.Effect<ServerSettings, { readonly message: string }>;
   readonly managedPolicy: ManagedPolicySummary | undefined;
+  readonly audienceStore?: OAuthAudienceStore["Service"] | undefined;
 }
 
 /** Validates and deduplicates browser CORS origins (exact `http://` or `https://` origin). */
@@ -85,6 +87,7 @@ const settingsProblem = (input: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly serverSettings: ServerSettings;
   readonly managedPolicy: ManagedPolicySummary | undefined;
+  readonly audienceStore?: OAuthAudienceStore["Service"] | undefined;
 }): string | undefined => {
   const { settings, project } = input;
   if (!settings.enabled) return undefined;
@@ -144,10 +147,24 @@ export const makeClientAccessRpcHandlers = (
   return {
     [WS_METHODS.fideClientList]: Effect.fn("ClientAccessRpc.list")(function* (_input: unknown) {
       const projects = yield* activeProjects;
-      yield* store
-        .retainProjects(projects.map((project) => project.id))
-        .pipe(Effect.mapError(toRpcError));
-      return { projects: yield* store.list().pipe(Effect.mapError(toRpcError)) };
+      const activeIds = projects.map((project) => project.id);
+      yield* store.retainProjects(activeIds).pipe(Effect.mapError(toRpcError));
+      const base = yield* store.list().pipe(Effect.mapError(toRpcError));
+      if (context.audienceStore === undefined) return base;
+      yield* context.audienceStore
+        .retainProjects(activeIds)
+        .pipe(Effect.mapError((cause) => new FideClientError({ message: cause.problem })));
+      const grants = yield* context.audienceStore
+        .list()
+        .pipe(Effect.mapError((cause) => new FideClientError({ message: cause.problem })));
+      return {
+        ...base,
+        oauthGrants: grants.map((grant) => ({
+          sessionId: grant.sessionId,
+          protocol: grant.audience.kind,
+          projectIds: grant.projectIds,
+        })),
+      };
     }),
     [WS_METHODS.fideClientConfigure]: Effect.fn("ClientAccessRpc.configure")(function* (
       input: FideClientConfigureInput,
@@ -181,7 +198,17 @@ export const makeClientAccessRpcHandlers = (
     [WS_METHODS.fideClientCreateKey]: Effect.fn("ClientAccessRpc.createKey")(function* (
       input: FideClientCreateKeyInput,
     ) {
-      yield* activeProject(input.projectId);
+      if (input.scope.kind === "projects") {
+        for (const projectId of input.scope.projectIds) {
+          yield* activeProject(projectId);
+        }
+      }
+      if (input.accessLevel !== "read-only") {
+        const denial = managedRuntimeModeDenial(context.managedPolicy, input.accessLevel);
+        if (denial !== undefined) {
+          return yield* new FideClientError({ message: denial });
+        }
+      }
       return yield* store.createKey(input).pipe(Effect.mapError(toRpcError));
     }),
     [WS_METHODS.fideClientRevokeKey]: (input: FideClientRevokeKeyInput) =>

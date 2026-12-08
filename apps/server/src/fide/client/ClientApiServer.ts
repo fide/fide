@@ -15,6 +15,7 @@ import { ClientAccessStore } from "./ClientAccessStore.ts";
 import { ClientTokenError, ClientTokenService } from "./ClientTokenService.ts";
 import { type HeadlessStreamEvent } from "./HeadlessStreamProjector.ts";
 import { HeadlessTurnError, HeadlessTurnRunner } from "./HeadlessTurnRunner.ts";
+import { mcpKeyCredentialId } from "./McpKeyAuth.ts";
 
 export const CLIENT_API_PATH_PREFIX = "/api/client/";
 
@@ -164,11 +165,15 @@ const turnErrorResponse = (error: HeadlessTurnError, corsHeaders: Record<string,
     error.code === "THREAD_NOT_FOUND" ||
     error.code === "RUN_NOT_FOUND"
       ? 404
-      : error.code === "THREAD_BUSY" || error.code === "NO_ACTIVE_RUN"
-        ? 409
-        : error.code === "MODEL_NOT_CONFIGURED" || error.code === "RUNTIME_MODE_UNSUPPORTED"
-          ? 422
-          : 500;
+      : error.code === "ACCESS_DENIED"
+        ? 403
+        : error.code === "THREAD_BUSY" || error.code === "NO_ACTIVE_RUN"
+          ? 409
+          : error.code === "MODEL_NOT_CONFIGURED" || error.code === "RUNTIME_MODE_UNSUPPORTED"
+            ? 422
+            : error.code === "PERSONAL_OAUTH_CONCURRENCY_LIMIT"
+              ? 429
+              : 500;
   return jsonError(status, error.code, error.message, corsHeaders);
 };
 
@@ -184,9 +189,8 @@ const makeRevocableSseResponse = Effect.fn("ClientApiServer.makeRevocableSseResp
   }) {
     const revoked = yield* Deferred.make<void>();
     const unsubscribe = input.store.onAccessRevoked((event) => {
-      if (event.projectId !== input.projectId) return;
       if (
-        event.kind === "project-disabled" ||
+        (event.kind === "project-disabled" && event.projectId === input.projectId) ||
         (event.kind === "key-revoked" && event.keyId === input.keyId)
       ) {
         Deferred.doneUnsafe(revoked, Effect.void);
@@ -235,6 +239,7 @@ const mintTokenHandler = Effect.gen(function* () {
   if (Option.isNone(authKeyOpt) || Option.isNone(authKeyOpt.value)) {
     return jsonError(401, "UNAUTHORIZED", "Invalid project API key.");
   }
+  const key = authKeyOpt.value.value;
   const rawBody = yield* readJsonBody;
   const parsedBody =
     Option.isSome(rawBody) && rawBody.value !== undefined
@@ -250,6 +255,9 @@ const mintTokenHandler = Effect.gen(function* () {
       projectId,
       ...(body.threadId ? { threadId: ThreadId.make(body.threadId) } : {}),
       ...(body.title ? { title: body.title } : {}),
+      callerAccess: key.accessLevel,
+      threadVisibility: key.threadVisibility,
+      credentialId: mcpKeyCredentialId(key.id),
     })
     .pipe(Effect.result);
   if (threadIdResult._tag === "Failure") {
@@ -259,9 +267,11 @@ const mintTokenHandler = Effect.gen(function* () {
   const mintedResult = yield* tokenService
     .mintThreadToken({
       projectId,
-      keyId: authKeyOpt.value.value.id,
+      keyId: key.id,
       threadId: threadIdResult.success,
       ttlSeconds: body.ttlSeconds,
+      accessLevel: key.accessLevel,
+      threadVisibility: key.threadVisibility,
       metadata: body.metadata,
     })
     .pipe(Effect.result);
@@ -345,6 +355,9 @@ const sendMessageHandler = Effect.gen(function* () {
       text: body.text,
       messageId: body.messageId,
       metadata: mergedMetadata,
+      callerAccess: auth.claims.accessLevel,
+      threadVisibility: auth.claims.threadVisibility,
+      credentialId: mcpKeyCredentialId(auth.claims.keyId),
     })
     .pipe(Effect.result);
   if (dispatched._tag === "Failure") {
@@ -374,7 +387,12 @@ const streamActiveRunHandler = Effect.gen(function* () {
   if (!auth.ok) return auth.response;
   const runner = yield* HeadlessTurnRunner;
   const subscribed = yield* runner
-    .subscribeActiveRun({ projectId: auth.projectId, threadId: auth.threadId })
+    .subscribeActiveRun({
+      projectId: auth.projectId,
+      threadId: auth.threadId,
+      threadVisibility: auth.claims.threadVisibility,
+      credentialId: mcpKeyCredentialId(auth.claims.keyId),
+    })
     .pipe(Effect.result);
   if (subscribed._tag === "Failure") {
     return turnErrorResponse(subscribed.failure, auth.corsHeaders);
@@ -395,7 +413,12 @@ const historyHandler = Effect.gen(function* () {
   if (!auth.ok) return auth.response;
   const runner = yield* HeadlessTurnRunner;
   const turns = yield* runner
-    .getHistory({ projectId: auth.projectId, threadId: auth.threadId })
+    .getHistory({
+      projectId: auth.projectId,
+      threadId: auth.threadId,
+      threadVisibility: auth.claims.threadVisibility,
+      credentialId: mcpKeyCredentialId(auth.claims.keyId),
+    })
     .pipe(Effect.result);
   if (turns._tag === "Failure") {
     return turnErrorResponse(turns.failure, auth.corsHeaders);
@@ -412,7 +435,13 @@ const cancelHandler = Effect.gen(function* () {
   if (!auth.ok) return auth.response;
   const runner = yield* HeadlessTurnRunner;
   const cancelled = yield* runner
-    .cancelRun({ projectId: auth.projectId, threadId: auth.threadId })
+    .cancelRun({
+      projectId: auth.projectId,
+      threadId: auth.threadId,
+      callerAccess: auth.claims.accessLevel,
+      threadVisibility: auth.claims.threadVisibility,
+      credentialId: mcpKeyCredentialId(auth.claims.keyId),
+    })
     .pipe(Effect.result);
   if (cancelled._tag === "Failure") {
     return turnErrorResponse(cancelled.failure, auth.corsHeaders);

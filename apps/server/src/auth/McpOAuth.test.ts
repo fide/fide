@@ -13,6 +13,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -22,6 +23,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Schema from "effect/Schema";
 
 import * as CloudLink from "../cloud/CloudLink.ts";
+import { OAuthAudienceStore, type OAuthGrantRecord } from "../fide/auth/OAuthAudienceStore.ts";
 import * as ServerConfig from "../config.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -57,6 +59,7 @@ const notLinked: EnvironmentCloudLinkStateResult = {
 const makeLayerRoutes = (
   capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void,
   linkState: EnvironmentCloudLinkStateResult,
+  audienceStore?: OAuthAudienceStore["Service"],
 ) =>
   Layer.mergeAll(
     Layer.effectDiscard(
@@ -66,7 +69,13 @@ const makeLayerRoutes = (
       Layer.provide(AuthHttp.layer),
       Layer.provide(
         McpOAuthHttp.layer.pipe(
-          Layer.provide(McpOAuth.layer),
+          Layer.provide(
+            audienceStore === undefined
+              ? McpOAuth.layer
+              : McpOAuth.layer.pipe(
+                  Layer.provide(Layer.succeed(OAuthAudienceStore, audienceStore)),
+                ),
+          ),
           Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
           Layer.provide(
             Layer.mock(CloudLink.CloudLink)({ linkState: () => Effect.succeed(linkState) }),
@@ -110,14 +119,19 @@ type Handler = (request: Request) => Effect.Effect<Response>;
 const withRoutes = <A, E>(
   use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
   linkState = notLinked,
+  audienceStore?: OAuthAudienceStore["Service"],
 ) =>
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
     const context = Context.make(SecureRandom.SecureRandom, random);
     let routerAuth: EnvironmentAuth.EnvironmentAuth["Service"] | undefined;
-    const layerRoutes = makeLayerRoutes((auth) => {
-      routerAuth = auth;
-    }, linkState);
+    const layerRoutes = makeLayerRoutes(
+      (auth) => {
+        routerAuth = auth;
+      },
+      linkState,
+      audienceStore,
+    );
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
       (web) =>
@@ -404,6 +418,7 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
           ),
         );
         expect(client).toMatchObject({ label: "Claude Code", access: "auto" });
+        expect(client.scopeBound).toBeUndefined();
       }
 
       const session = yield* handler(
@@ -435,6 +450,73 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
       yield* auth.authenticateMcpClient(bearer(token.access_token)).pipe(Effect.flip);
     }),
   ),
+);
+
+it.live(
+  "marks OAuth sessions scopeBound and records their audience when OAuthAudienceStore is provided",
+  () => {
+    const recorded: Array<OAuthGrantRecord> = [];
+    const audienceStore = {
+      record: (entry: OAuthGrantRecord) =>
+        Effect.sync(() => {
+          recorded.push(entry);
+        }),
+      get: () => Effect.succeed(Option.none()),
+      list: () => Effect.succeed(recorded),
+      remove: () => Effect.void,
+      retainProjects: () => Effect.void,
+    } satisfies OAuthAudienceStore["Service"];
+
+    return withRoutes(
+      (handler, auth) =>
+        Effect.gen(function* () {
+          const clientId = yield* registeredClientId(handler);
+          const pairing = yield* auth.issuePairingCredential();
+          const params = authorizeParams(clientId);
+          const approved = yield* decide(handler, params, {
+            _tag: "pairing-code",
+            access: "auto",
+            code: pairing.credential,
+          });
+          expect(approved.status).toBe(200);
+          const code = new URL(approved.redirectTo!).searchParams.get("code")!;
+
+          const tokenResponse = yield* handler(
+            at(
+              "/oauth/mcp/token",
+              form({
+                grant_type: "authorization_code",
+                code,
+                redirect_uri: params.redirect_uri,
+                client_id: clientId,
+                code_verifier: verifier,
+                resource: `${ORIGIN}/mcp`,
+              }),
+            ),
+          );
+          expect(tokenResponse.status).toBe(200);
+          const { access_token: accessToken } = (yield* json<unknown>(tokenResponse)) as {
+            access_token: string;
+          };
+
+          const client = yield* auth.authenticateMcpClient(
+            HttpServerRequest.fromWeb(
+              at("/mcp", { headers: { authorization: `Bearer ${accessToken}` } }),
+            ),
+          );
+          expect(client.scopeBound).toBe(true);
+          expect(recorded).toEqual([
+            {
+              sessionId: client.sessionId,
+              audience: { kind: "mcp" },
+              projectIds: null,
+            },
+          ]);
+        }),
+      notLinked,
+      audienceStore,
+    );
+  },
 );
 
 it.live("signs in a hosted agent with an https callback that asked for a client secret", () =>

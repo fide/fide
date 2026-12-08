@@ -119,7 +119,12 @@ it.effect(
 
         // Enable project and create key
         yield* store.configure({ ...enabledSettings, projectId });
-        const { secret } = yield* store.createKey({ projectId, name: "Catalina" });
+        const { secret } = yield* store.createKey({
+          name: "Catalina",
+          scope: { kind: "projects", projectIds: [projectId] },
+          threadVisibility: "own-threads",
+          accessLevel: "auto",
+        });
 
         // Unknown subpath -> 404 (default-deny)
         const unknownRes = yield* Effect.promise(() =>
@@ -274,7 +279,12 @@ it.effect("cuts active SSE streams immediately when the minting key is revoked",
       });
 
       yield* store.configure({ ...enabledSettings, projectId });
-      const { key, secret } = yield* store.createKey({ projectId, name: "Catalina" });
+      const { key, secret } = yield* store.createKey({
+        name: "Catalina",
+        scope: { kind: "projects", projectIds: [projectId] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
       const mintRes = yield* Effect.promise(() =>
         handler(
           new Request(`http://localhost/api/client/${projectId}/tokens`, {
@@ -303,7 +313,7 @@ it.effect("cuts active SSE streams immediately when the minting key is revoked",
       // Start reading the stream, wait for it to open, then revoke the key.
       const readerPromise = sseRes.text();
       yield* Deferred.await(streamStarted);
-      yield* store.revokeKey({ projectId, keyId: key.id });
+      yield* store.revokeKey({ keyId: key.id });
 
       // Stream ends immediately instead of hanging forever on the open queue.
       const output = yield* Effect.promise(() => readerPromise);

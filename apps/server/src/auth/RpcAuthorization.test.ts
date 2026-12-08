@@ -968,23 +968,35 @@ it.effect("requires orchestration operate as well as access write to create a Cl
                 key: {
                   id: "0123456789abcdef",
                   name: input.name,
-                  prefix: "fa2a_0123456789abcdef_",
+                  prefix: "fide_proj_0123456789abcdef_",
+                  scope: input.scope,
+                  threadVisibility: input.threadVisibility,
+                  accessLevel: input.accessLevel,
                   createdAt: "2026-12-03T00:00:00.000Z",
                 },
-                secret: "fa2a_0123456789abcdef_secret",
+                secret: "fide_proj_0123456789abcdef_secret",
               }),
             ),
             RpcAuthorization.layer(scopes),
           ),
         ),
       );
-    const input = { projectId: ProjectId.make("project-a"), name: "Catalina" };
+    const input = {
+      name: "Catalina",
+      scope: { kind: "projects" as const, projectIds: [ProjectId.make("project-a")] },
+      threadVisibility: "own-threads" as const,
+      accessLevel: "auto" as const,
+    };
 
     const accessOnly = yield* makeClient([AuthAccessWriteScope]);
     expect(yield* accessOnly[method](input).pipe(Effect.flip)).toMatchObject({
-      requiredPermission: AuthOrchestrationOperateScope,
+      requiredPermission: AuthOrchestrationReadScope,
     });
-    const both = yield* makeClient([AuthAccessWriteScope, AuthOrchestrationOperateScope]);
+    const both = yield* makeClient([
+      AuthAccessWriteScope,
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ]);
     expect((yield* both[method](input)).key.name).toBe("Catalina");
   }).pipe(Effect.scoped),
 );

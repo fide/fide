@@ -147,7 +147,12 @@ const makeIntegrationHarness = (
           );
         }
         return Effect.succeed({
-          thread: { id: threadId, deletedAt: null, archivedAt: null },
+          thread: {
+            id: threadId,
+            deletedAt: null,
+            archivedAt: null,
+            runtimeMode: "approval-required",
+          },
           runs: state.runs,
           messages: state.messages,
           turnItems: state.turnItems,
@@ -308,7 +313,12 @@ it.effect(
       Effect.gen(function* () {
         const { store, handler, state } = yield* makeIntegrationHarness("complete");
         yield* store.configure({ ...enabledSettings, projectId });
-        const { secret } = yield* store.createKey({ projectId, name: "Catalina" });
+        const { secret } = yield* store.createKey({
+          name: "Catalina",
+          scope: { kind: "projects", projectIds: [projectId] },
+          threadVisibility: "own-threads",
+          accessLevel: "auto",
+        });
 
         // Mint thread token with server-signed metadata
         const mintRes = yield* Effect.promise(() =>
@@ -402,7 +412,12 @@ it.effect("interrupts and fails waiting turns and rejects busy threads with 409 
     Effect.gen(function* () {
       const { store, handler, state } = yield* makeIntegrationHarness("waiting");
       yield* store.configure({ ...enabledSettings, projectId });
-      const { secret } = yield* store.createKey({ projectId, name: "Catalina" });
+      const { secret } = yield* store.createKey({
+        name: "Catalina",
+        scope: { kind: "projects", projectIds: [projectId] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
 
       const mintRes = yield* Effect.promise(() =>
         handler(
@@ -466,7 +481,12 @@ it.effect("ends the SSE stream with STREAM_FAILED when the run's events cannot b
     Effect.gen(function* () {
       const { store, handler } = yield* makeIntegrationHarness("stream-error");
       yield* store.configure({ ...enabledSettings, projectId });
-      const { secret } = yield* store.createKey({ projectId, name: "Catalina" });
+      const { secret } = yield* store.createKey({
+        name: "Catalina",
+        scope: { kind: "projects", projectIds: [projectId] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
       const mintRes = yield* Effect.promise(() =>
         handler(
           new Request(`http://localhost/api/client/${projectId}/tokens`, {
@@ -515,7 +535,12 @@ it.effect("enforces FideRemoteMcpTurnGate on shared environments", () =>
         checkTarget: () => Effect.fail(rejectError),
       });
       yield* store.configure({ ...enabledSettings, projectId });
-      const { secret } = yield* store.createKey({ projectId, name: "Shared caller" });
+      const { secret } = yield* store.createKey({
+        name: "Shared caller",
+        scope: { kind: "projects", projectIds: [projectId] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
 
       const mintRes = yield* Effect.promise(() =>
         handler(
@@ -546,7 +571,12 @@ it.effect("marks threads it starts as external and refuses to continue interacti
       assert.isTrue(Option.isSome(externalThreads));
       if (Option.isNone(externalThreads)) return;
       yield* store.configure({ ...enabledSettings, projectId });
-      const { secret } = yield* store.createKey({ projectId, name: "Catalina" });
+      const { secret } = yield* store.createKey({
+        name: "Catalina",
+        scope: { kind: "projects", projectIds: [projectId] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
 
       const mintRes = yield* Effect.promise(() =>
         handler(
@@ -584,7 +614,7 @@ it.effect("marks threads it starts as external and refuses to continue interacti
         assert.strictEqual(refused.code, "THREAD_NOT_FOUND");
         assert.strictEqual(
           refused.message,
-          "External clients can only continue threads created via A2A or the Client API.",
+          "External clients with own-threads visibility can only access threads they created.",
         );
       }
       assert.isFalse(yield* externalThreads.value.isExternal(interactive));

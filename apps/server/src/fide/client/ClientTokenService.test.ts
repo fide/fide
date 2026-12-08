@@ -53,7 +53,12 @@ it.effect(
       Effect.gen(function* () {
         const { store, tokens } = yield* setup;
         yield* store.configure({ ...settings, projectId: projectA });
-        const { key } = yield* store.createKey({ projectId: projectA, name: "Catalina" });
+        const { key } = yield* store.createKey({
+          name: "Catalina",
+          scope: { kind: "projects", projectIds: [projectA] },
+          threadVisibility: "own-threads",
+          accessLevel: "auto",
+        });
 
         const minted = yield* tokens.mintThreadToken({
           projectId: projectA,
@@ -97,7 +102,7 @@ it.effect(
         assert.strictEqual(tampered.code, "INVALID_TOKEN");
 
         // Revoking the minting key immediately invalidates existing thread tokens
-        yield* store.revokeKey({ projectId: projectA, keyId: key.id });
+        yield* store.revokeKey({ keyId: key.id });
         const revoked = yield* Effect.flip(
           tokens.verifyThreadToken({ token: minted.token, projectId: projectA, threadId: thread1 }),
         );
@@ -111,7 +116,12 @@ it.effect("rejects tokens when the project is disabled", () =>
     Effect.gen(function* () {
       const { store, tokens } = yield* setup;
       yield* store.configure({ ...settings, projectId: projectA });
-      const { key } = yield* store.createKey({ projectId: projectA, name: "Catalina" });
+      const { key } = yield* store.createKey({
+        name: "Catalina",
+        scope: { kind: "projects", projectIds: [projectA] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
       const minted = yield* tokens.mintThreadToken({
         projectId: projectA,
         keyId: key.id,

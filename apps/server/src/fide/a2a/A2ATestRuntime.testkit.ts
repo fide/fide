@@ -244,7 +244,12 @@ export const makeA2ARuntime = Effect.gen(function* () {
         return Effect.fail(notFound(input.projectId, input.threadId));
       }
       return Effect.succeed({
-        thread: { id: thread.id, deletedAt: null, archivedAt: null },
+        thread: {
+          id: thread.id,
+          deletedAt: null,
+          archivedAt: null,
+          runtimeMode: "approval-required",
+        },
         runs: thread.runs,
         messages: thread.messages,
         turnItems: thread.turnItems,
@@ -408,7 +413,12 @@ export const makeA2ARuntime = Effect.gen(function* () {
   const enable = (projectId: ProjectId = projectA, settings = clientSettings) =>
     Effect.gen(function* () {
       yield* store.configure({ ...settings, projectId });
-      return yield* store.createKey({ projectId, name: "Caller" });
+      return yield* store.createKey({
+        name: `Caller-${projectId}`,
+        scope: { kind: "projects", projectIds: [projectId] },
+        threadVisibility: "own-threads",
+        accessLevel: settings.runtimeMode,
+      });
     });
 
   let rpcId = 0;

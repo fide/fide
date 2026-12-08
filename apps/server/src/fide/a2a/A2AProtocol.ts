@@ -198,6 +198,20 @@ export type SecurityScheme =
         readonly scheme: string;
         readonly bearerFormat?: string;
       };
+    }
+  | {
+      readonly oauth2SecurityScheme: {
+        readonly description?: string;
+        readonly flows: {
+          readonly authorizationCode: {
+            readonly authorizationUrl: string;
+            readonly tokenUrl: string;
+            readonly scopes: Readonly<Record<string, string>>;
+            readonly pkceRequired: boolean;
+          };
+        };
+        readonly oauth2MetadataUrl?: string;
+      };
     };
 
 /** Schemes in one requirement are all needed; separate requirements are alternatives. */

@@ -72,7 +72,12 @@ it.effect("hides projects without A2A, and refuses browsers before CORS", () =>
       assert.strictEqual((yield* send(card)).status, 404);
       // Client API on, A2A off.
       yield* store.configure({ ...settings, projectId: projectA });
-      const { secret } = yield* store.createKey({ projectId: projectA, name: "Caller" });
+      const { secret } = yield* store.createKey({
+        name: "Caller",
+        scope: { kind: "projects", projectIds: [projectA] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
       assert.strictEqual((yield* send(card)).status, 404);
       assert.strictEqual(
         (yield* send(`/api/a2a/${projectA}`, rpc({ "x-api-key": secret, "a2a-version": "1.0" })))
@@ -113,10 +118,17 @@ it.effect("authenticates per project and requires A2A-Version 1.0 on JSON-RPC ca
       const { store, send } = yield* makeHarness;
       yield* store.configure({ ...settings, a2a, projectId: projectA });
       yield* store.configure({ ...settings, a2a, projectId: projectB });
-      const { secret } = yield* store.createKey({ projectId: projectA, name: "Caller" });
-      const { secret: otherSecret } = yield* store.createKey({
-        projectId: projectB,
+      const { secret } = yield* store.createKey({
         name: "Caller",
+        scope: { kind: "projects", projectIds: [projectA] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
+      const { secret: otherSecret } = yield* store.createKey({
+        name: "Caller B",
+        scope: { kind: "projects", projectIds: [projectB] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
       });
       const endpoint = `/api/a2a/${projectA}`;
 
@@ -176,7 +188,12 @@ it.effect("serves a v1.0 Agent Card without A2A-Version, keyed when the project 
     Effect.gen(function* () {
       const { store, send } = yield* makeHarness;
       yield* store.configure({ ...settings, a2a, projectId: projectA });
-      const { secret } = yield* store.createKey({ projectId: projectA, name: "Caller" });
+      const { secret } = yield* store.createKey({
+        name: "Caller",
+        scope: { kind: "projects", projectIds: [projectA] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+      });
       const card = `/api/a2a/${projectA}/.well-known/agent-card.json`;
 
       const response = yield* send(card, {
@@ -209,9 +226,11 @@ it.effect("serves a v1.0 Agent Card without A2A-Version, keyed when the project 
         },
       });
       assert.property(body.securitySchemes.bearer, "httpAuthSecurityScheme");
+      assert.property(body.securitySchemes.oauth2, "oauth2SecurityScheme");
       assert.deepStrictEqual(body.securityRequirements, [
         { schemes: { apiKey: { list: [] } } },
         { schemes: { bearer: { list: [] } } },
+        { schemes: { oauth2: { list: [] } } },
       ]);
 
       yield* store.configure({
