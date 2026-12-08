@@ -29,12 +29,8 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
-import { ClientAccessStore } from "./ClientAccessStore.ts";
 import { ExternalTurnRegistry, PersonalOAuthConcurrencyError } from "./ExternalTurnRegistry.ts";
-import {
-  checkMcpProjectRuntimeCeiling,
-  withMcpExternalTurnTracking,
-} from "./McpExternalRunGuard.ts";
+import { withMcpExternalTurnTracking } from "./McpExternalRunGuard.ts";
 
 const projectId = ProjectId.make("project-a");
 const threadId = ThreadId.make("thread-a");
@@ -50,60 +46,6 @@ const keyCaller: McpInvocationContext.McpInvocationScope = {
   issuedAt: 1,
   keyId: "k1",
 };
-
-const agentCaller: McpInvocationContext.McpInvocationScope = {
-  ...keyCaller,
-  client: undefined,
-  keyId: undefined,
-  thread: {
-    threadId,
-    providerSessionId: "provider-session",
-    providerInstanceId: instanceId,
-  },
-};
-
-const projectCappedAt = (
-  runtimeMode: "approval-required" | "full-access",
-  options: { readonly enabled?: boolean } = {},
-) =>
-  Layer.mock(ClientAccessStore)({
-    onAccessRevoked: () => () => {},
-    get: () => Effect.succeedSome({ runtimeMode, enabled: options.enabled ?? true } as never),
-  });
-
-it.effect("refuses an outside launch above the project's permission limit", () =>
-  Effect.gen(function* () {
-    const refused = yield* checkMcpProjectRuntimeCeiling({
-      scope: keyCaller,
-      projectId,
-      targetRuntimeMode: "full-access",
-    }).pipe(Effect.flip);
-    assert.instanceOf(refused, OrchestratorMcpFailure);
-    assert.strictEqual(refused.code, "capability_denied");
-
-    yield* checkMcpProjectRuntimeCeiling({
-      scope: keyCaller,
-      projectId,
-      targetRuntimeMode: "approval-required",
-    });
-  }).pipe(Effect.provide(projectCappedAt("approval-required"))),
-);
-
-it.effect("leaves an agent's own launches to its thread's limits", () =>
-  checkMcpProjectRuntimeCeiling({
-    scope: agentCaller,
-    projectId,
-    targetRuntimeMode: "full-access",
-  }).pipe(Effect.provide(projectCappedAt("approval-required"))),
-);
-
-it.effect("applies the limit only while Client Access is on", () =>
-  checkMcpProjectRuntimeCeiling({
-    scope: keyCaller,
-    projectId,
-    targetRuntimeMode: "full-access",
-  }).pipe(Effect.provide(projectCappedAt("approval-required", { enabled: false }))),
-);
 
 /** A registry holding one slot, recording what it tracks and when the slot comes back. */
 const fakeRegistry = () => {
@@ -172,23 +114,8 @@ it.effect("gives the slot back when an outside dispatch fails or starts no run",
   }).pipe(Effect.provide(registry.layer));
 });
 
-const sessionClient = (
-  extra: Partial<McpInvocationContext.McpInvocationScope> = {},
-): McpInvocationContext.McpInvocationScope => ({
-  ...keyCaller,
-  requestNamespace: "client:session",
-  client: { sessionId: "session", label: "Claude Code", access: "full-access" },
-  keyId: undefined,
-  ...extra,
-});
 const fullAccessThread = liveThreadShell(ThreadId.make("thread-full-access"), {
   runtimeMode: "full-access",
-});
-// A project-limited OAuth grant is held to the project's limit; the other clients act as the owner.
-const projectGrant = sessionClient({ projectScope: new Set([fullAccessThread.projectId]) });
-const wholeEnvironmentSession = sessionClient();
-const linkedEnvironment = sessionClient({
-  client: { sessionId: "peer", label: "Laptop", access: "full-access", linked: true },
 });
 const ownedImage = {
   type: "image",
@@ -268,7 +195,7 @@ const callAs = (
   );
 
 const queuedRunId = RunId.make("run-queued");
-const ceilingCalls = [
+const guardedCalls = [
   [
     "t3_queue",
     { action: "edit", threadId: fullAccessThread.id, queuedRunId, text: "Do more" },
@@ -291,56 +218,33 @@ const ceilingCalls = [
   ],
 ] as const;
 
-it.effect.each(ceilingCalls)(
-  "holds a project-limited grant's %s above the project's permission limit to it",
+const keyWithAccess = (access: "approval-required" | "full-access") => ({
+  ...keyCaller,
+  client: { sessionId: "key", label: "Key", access },
+});
+
+it.effect.each(guardedCalls)(
+  "holds a key's %s above the key's own access level to it",
   ([name, args]) => {
     const started: Array<string> = [];
     return Effect.gen(function* () {
-      const text = yield* callAs(projectGrant, name, args);
-      assert.include(text, "caps external access at approval-required");
+      const text = yield* callAs(keyWithAccess("approval-required"), name, args);
+      assert.include(text, "above this caller's approval-required");
       assert.deepStrictEqual(started, []);
-    }).pipe(
-      Effect.provide(threadTools(started)),
-      Effect.provide(projectCappedAt("approval-required")),
-      Effect.provide(fakeRegistry().layer),
-    );
+    }).pipe(Effect.provide(threadTools(started)), Effect.provide(fakeRegistry().layer));
   },
 );
 
-it.effect.each(ceilingCalls)(
-  "lets a project-limited grant's %s within the project's permission limit through",
+it.effect.each(guardedCalls)(
+  "lets a key's %s at the key's own access level through",
   ([name, args, expected]) => {
     const started: Array<string> = [];
     return Effect.gen(function* () {
-      const text = yield* callAs(projectGrant, name, args);
+      const text = yield* callAs(keyWithAccess("full-access"), name, args);
       assert.deepStrictEqual(started, [expected], text);
-    }).pipe(
-      Effect.provide(threadTools(started)),
-      Effect.provide(projectCappedAt("full-access")),
-      Effect.provide(fakeRegistry().layer),
-    );
+    }).pipe(Effect.provide(threadTools(started)), Effect.provide(fakeRegistry().layer));
   },
 );
-
-it.effect.each([
-  ["a whole-environment session", wholeEnvironmentSession],
-  ["a linked environment", linkedEnvironment],
-] as const)("leaves %s to its own level, above the project's limit", ([, scope]) => {
-  const started: Array<string> = [];
-  return Effect.gen(function* () {
-    for (const [name, args] of ceilingCalls) {
-      yield* callAs(scope, name, args);
-    }
-    assert.deepStrictEqual(
-      started,
-      ceilingCalls.map(([, , expected]) => expected),
-    );
-  }).pipe(
-    Effect.provide(threadTools(started)),
-    Effect.provide(projectCappedAt("approval-required")),
-    Effect.provide(fakeRegistry().layer),
-  );
-});
 
 it.effect("tracks a key's attachment send and holds its slot, like a plain send", () => {
   const registry = fakeRegistry();
@@ -351,9 +255,5 @@ it.effect("tracks a key's attachment send and holds its slot, like a plain send"
     assert.deepStrictEqual(registry.state.tracked, [runId]);
     assert.include(yield* callAs(keyCaller, "t3_thread_send_attachments", send), "one at a time");
     assert.deepStrictEqual(started, ["thread.send"]);
-  }).pipe(
-    Effect.provide(threadTools(started)),
-    Effect.provide(projectCappedAt("full-access")),
-    Effect.provide(registry.layer),
-  );
+  }).pipe(Effect.provide(threadTools(started)), Effect.provide(registry.layer));
 });

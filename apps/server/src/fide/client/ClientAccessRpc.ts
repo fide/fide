@@ -2,17 +2,15 @@ import {
   FideClientError,
   WS_METHODS,
   managedRuntimeModeDenial,
-  type FideClientConfigureInput,
   type FideCreateEnvironmentApiKeyInput,
+  type FideProjectA2ACard,
   type FideRevokeEnvironmentApiKeyInput,
   type FideUpdateEnvironmentApiKeyInput,
   type ManagedPolicySummary,
   type OrchestrationProjectShell,
   type ProjectId,
   type ServerProvider,
-  type ServerSettings,
 } from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -27,7 +25,6 @@ export interface ClientAccessRpcContext {
     ProjectStoreV2Error
   >;
   readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
-  readonly getSettings: Effect.Effect<ServerSettings, { readonly message: string }>;
   readonly managedPolicy: ManagedPolicySummary | undefined;
   readonly audienceStore?: OAuthAudienceStore["Service"] | undefined;
 }
@@ -79,40 +76,31 @@ export const normalizeAllowedOrigins = (
 };
 
 /**
- * Why an enabled endpoint could not run turns with these settings, or undefined when it can.
- * Disabled settings are always accepted (after origin validation), so an operator can save a draft or switch one off.
+ * Why a key cannot run turns with these settings, or undefined when it can. A key with no model
+ * override takes each project's default model, which is checked when a thread starts.
  */
-const settingsProblem = (input: {
-  readonly settings: FideClientConfigureInput;
-  readonly project: OrchestrationProjectShell;
+const keyModelProblem = (input: {
+  readonly settings: FideCreateEnvironmentApiKeyInput;
   readonly providers: ReadonlyArray<ServerProvider>;
-  readonly serverSettings: ServerSettings;
-  readonly managedPolicy: ManagedPolicySummary | undefined;
-  readonly audienceStore?: OAuthAudienceStore["Service"] | undefined;
 }): string | undefined => {
-  const { settings, project } = input;
-  if (!settings.enabled) return undefined;
-  const model =
-    settings.modelSelection ??
-    resolveProjectSettings(input.serverSettings, project.id, project).settings
-      .defaultModelSelection;
-  if (model === null) {
-    return `Project "${project.title}" has no default model; set one on the project or choose a model for the Client API.`;
-  }
-  const provider = input.providers.find((candidate) => candidate.instanceId === model.instanceId);
+  const { settings } = input;
+  if (settings.modelSelection === undefined) return undefined;
+  const provider = input.providers.find(
+    (candidate) => candidate.instanceId === settings.modelSelection?.instanceId,
+  );
   if (provider === undefined) {
-    return `The project's model provider (${model.instanceId}) is not set up on this environment; choose another model.`;
+    return `The model provider (${settings.modelSelection.instanceId}) is not set up on this environment; choose another model.`;
   }
   const supported = provider.supportedRuntimeModes;
-  // Turns would otherwise silently fall back to approval-required (RuntimePolicy.providerRuntimeMode).
   if (
+    settings.accessLevel !== "read-only" &&
     supported !== undefined &&
     supported.length > 0 &&
-    !supported.includes(settings.runtimeMode)
+    !supported.includes(settings.accessLevel)
   ) {
-    return `${provider.displayName ?? provider.instanceId} does not support the ${settings.runtimeMode} runtime mode; choose one of ${supported.join(", ")}.`;
+    return `${provider.displayName ?? provider.instanceId} does not support the ${settings.accessLevel} access level; choose one of ${supported.join(", ")}.`;
   }
-  return managedRuntimeModeDenial(input.managedPolicy, settings.runtimeMode);
+  return undefined;
 };
 
 const toRpcError = (error: ClientAccessStoreError) =>
@@ -145,6 +133,30 @@ export const makeClientAccessRpcHandlers = (
     );
   });
 
+  /** Checks a key's settings against this environment and normalizes its allowed origins. */
+  const validatedKeySettings = Effect.fn("ClientAccessRpc.validatedKeySettings")(function* <
+    Settings extends FideCreateEnvironmentApiKeyInput,
+  >(input: Settings) {
+    if (input.scope.kind === "projects") {
+      for (const projectId of input.scope.projectIds) {
+        yield* activeProject(projectId);
+      }
+    }
+    const originsCheck = normalizeAllowedOrigins(input.allowedOrigins);
+    if (!originsCheck.ok) {
+      return yield* new FideClientError({ message: originsCheck.problem });
+    }
+    if (input.accessLevel !== "read-only") {
+      const denial = managedRuntimeModeDenial(context.managedPolicy, input.accessLevel);
+      if (denial !== undefined) {
+        return yield* new FideClientError({ message: denial });
+      }
+    }
+    const problem = keyModelProblem({ settings: input, providers: yield* context.getProviders });
+    if (problem !== undefined) return yield* new FideClientError({ message: problem });
+    return { ...input, allowedOrigins: originsCheck.origins };
+  });
+
   return {
     [WS_METHODS.fideClientList]: Effect.fn("ClientAccessRpc.list")(function* (_input: unknown) {
       const projects = yield* activeProjects;
@@ -167,66 +179,23 @@ export const makeClientAccessRpcHandlers = (
         })),
       };
     }),
-    [WS_METHODS.fideClientConfigure]: Effect.fn("ClientAccessRpc.configure")(function* (
-      input: FideClientConfigureInput,
+    [WS_METHODS.fideA2aConfigure]: Effect.fn("ClientAccessRpc.configureA2A")(function* (
+      input: FideProjectA2ACard,
     ) {
-      const project = yield* activeProject(input.projectId);
-      const originsCheck = normalizeAllowedOrigins(input.allowedOrigins);
-      if (!originsCheck.ok) {
-        return yield* new FideClientError({ message: originsCheck.problem });
-      }
-      const normalizedInput: FideClientConfigureInput = {
-        ...input,
-        allowedOrigins: originsCheck.origins,
-      };
-      const problem = settingsProblem({
-        settings: normalizedInput,
-        project,
-        providers: yield* context.getProviders,
-        serverSettings: yield* context.getSettings.pipe(
-          Effect.mapError(
-            (cause) =>
-              new FideClientError({
-                message: `Could not read server settings: ${cause.message}`,
-              }),
-          ),
-        ),
-        managedPolicy: context.managedPolicy,
-      });
-      if (problem !== undefined) return yield* new FideClientError({ message: problem });
-      return yield* store.configure(normalizedInput).pipe(Effect.mapError(toRpcError));
+      yield* activeProject(input.projectId);
+      return yield* store.configureA2ACard(input).pipe(Effect.mapError(toRpcError));
     }),
     [WS_METHODS.fideEnvironmentApiKeyCreate]: Effect.fn("ClientAccessRpc.createKey")(function* (
       input: FideCreateEnvironmentApiKeyInput,
     ) {
-      if (input.scope.kind === "projects") {
-        for (const projectId of input.scope.projectIds) {
-          yield* activeProject(projectId);
-        }
-      }
-      if (input.accessLevel !== "read-only") {
-        const denial = managedRuntimeModeDenial(context.managedPolicy, input.accessLevel);
-        if (denial !== undefined) {
-          return yield* new FideClientError({ message: denial });
-        }
-      }
-      return yield* store.createKey(input).pipe(Effect.mapError(toRpcError));
+      const settings = yield* validatedKeySettings(input);
+      return yield* store.createKey(settings).pipe(Effect.mapError(toRpcError));
     }),
     [WS_METHODS.fideEnvironmentApiKeyUpdate]: Effect.fn("ClientAccessRpc.updateKey")(function* (
       input: FideUpdateEnvironmentApiKeyInput,
     ) {
-      if (input.scope.kind === "projects") {
-        for (const projectId of input.scope.projectIds) {
-          yield* activeProject(projectId);
-        }
-      }
-      if (input.accessLevel !== "read-only") {
-        const denial = managedRuntimeModeDenial(context.managedPolicy, input.accessLevel);
-        if (denial !== undefined) {
-          return yield* new FideClientError({ message: denial });
-        }
-      }
-      return yield* store.updateKey(input).pipe(Effect.mapError(toRpcError));
+      const settings = yield* validatedKeySettings(input);
+      return yield* store.updateKey(settings).pipe(Effect.mapError(toRpcError));
     }),
     [WS_METHODS.fideEnvironmentApiKeyRevoke]: (input: FideRevokeEnvironmentApiKeyInput) =>
       store.revokeKey(input).pipe(Effect.mapError(toRpcError)),

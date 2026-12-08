@@ -1,7 +1,12 @@
 import { ProjectId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { a2aAgentCardUrl, a2aEndpointUrl, clientApiEndpoint } from "./clientEndpoint";
+import {
+  a2aAgentCardUrl,
+  a2aEndpointUrl,
+  clientApiEndpoint,
+  mcpEndpointUrl,
+} from "./clientEndpoint";
 
 const projectId = ProjectId.make("project-1");
 
@@ -115,6 +120,23 @@ describe("a2aAgentCardUrl", () => {
         { targetTag: "SshConnectionTarget", httpBaseUrl: "http://127.0.0.1:41234" },
         projectId,
       ),
+    ).toBeNull();
+  });
+});
+
+describe("mcpEndpointUrl", () => {
+  it("builds the MCP URL for direct connections only", () => {
+    expect(
+      mcpEndpointUrl({
+        targetTag: "PrimaryConnectionTarget",
+        httpBaseUrl: "https://env.fide.work",
+      }),
+    ).toBe("https://env.fide.work/mcp");
+    expect(
+      mcpEndpointUrl({
+        targetTag: "RelayConnectionTarget",
+        httpBaseUrl: "https://relay.fide.work",
+      }),
     ).toBeNull();
   });
 });

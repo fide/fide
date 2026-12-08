@@ -497,11 +497,6 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       }
       yield* ProjectBoundaryGuard.assertToolAllowedForProject("t3_thread_launch", projectId);
-      yield* McpExternalRunGuard.checkMcpProjectRuntimeCeiling({
-        scope,
-        projectId,
-        targetRuntimeMode: startedRuntimeMode,
-      });
       yield* ProjectBoundaryGuard.inheritExternalScope(threadId);
       const hasInitialMessage = Boolean(input.message?.trim()) || attachments.length > 0;
       const launchEffect = ThreadMessageIntake.launchThread({

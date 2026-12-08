@@ -163,7 +163,20 @@ const layerFideBoundary = (ownedByKey: ReadonlyArray<string>) =>
     Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
     Layer.mock(ClientAccessStore)({
       onAccessRevoked: () => () => {},
-      isKeyActiveAny: () => Effect.succeed(true),
+      lookupKey: () =>
+        Effect.succeedSome({
+          id: "k1",
+          name: "Key",
+          prefix: "fide_env_k1_",
+          enabled: true,
+          scope: { kind: "environment" as const },
+          threadVisibility: "own-threads" as const,
+          accessLevel: "auto" as const,
+          protocols: ["mcp" as const],
+          turnLimitSeconds: 600,
+          allowedOrigins: [],
+          createdAt: "2026-12-07T00:00:00.000Z",
+        }),
     }),
     Layer.mock(ExternalTurnRegistry)({ activePersonalOAuthCount: () => 0 }),
   );

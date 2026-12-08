@@ -1,16 +1,19 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthMcpClientAccess,
-  FideEnvironmentApiKeyScope,
-  FideClientProjectSettings,
+  FideClientAllowedOrigins,
   FideClientThreadVisibility,
+  FideClientTurnLimitSeconds,
+  FideEnvironmentApiKeyScope,
+  FideExternalProtocol,
+  FideProjectA2ACard,
+  ModelSelection,
   ProjectId,
   keyScopeIncludesProject,
   keyScopeIsEmpty,
   type FideCreateEnvironmentApiKeyInput,
   type FideEnvironmentApiKey,
   type FideClientListResult,
-  type FideClientProjectEntry,
   type FideUpdateEnvironmentApiKeyInput,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -31,8 +34,7 @@ import * as Semaphore from "effect/Semaphore";
 import { timingSafeEqualBase64Url } from "../../auth/utils.ts";
 import * as ServerConfig from "../../config.ts";
 
-const recordVersionV1 = 1;
-const recordVersionV2 = 2;
+const recordVersion = 2;
 const keyIdBytes = 8;
 const secretBytes = 32;
 const saltBytes = 16;
@@ -43,11 +45,35 @@ export const FIDE_ENVIRONMENT_API_KEY_PATTERN =
 export const isFideEnvironmentApiKey = (value: string): boolean =>
   FIDE_ENVIRONMENT_API_KEY_PATTERN.test(value);
 
+/**
+ * Fired when access that open streams or runs rely on ends: a key is revoked, disabled, loses a
+ * protocol, an origin, access, or a project, or an A2A Agent Card is switched off or its project is deleted.
+ */
 export type ClientAccessRevocationEvent =
-  | { readonly kind: "project-disabled"; readonly projectId: ProjectId }
-  /** A2A was switched off while the project's Client API stays on; only A2A streams end. */
   | { readonly kind: "a2a-disabled"; readonly projectId: ProjectId }
   | { readonly kind: "key-revoked"; readonly keyId: string };
+
+/** Why a key that exists cannot be used for a protocol (and project). */
+export type KeyDenialReason = "disabled" | "protocol-not-enabled" | "out-of-scope";
+
+export const keyAccessDenial = (
+  key: Pick<FideEnvironmentApiKey, "enabled" | "protocols" | "scope">,
+  protocol: FideExternalProtocol,
+  projectId?: ProjectId,
+): KeyDenialReason | undefined => {
+  if (!key.enabled) return "disabled";
+  if (!key.protocols.includes(protocol)) return "protocol-not-enabled";
+  if (keyScopeIsEmpty(key.scope)) return "out-of-scope";
+  if (projectId !== undefined && !keyScopeIncludesProject(key.scope, projectId)) {
+    return "out-of-scope";
+  }
+  return undefined;
+};
+
+/** `invalid` covers an unknown key id, a wrong secret, and a malformed key alike. */
+export type KeyVerification =
+  | { readonly ok: true; readonly key: FideEnvironmentApiKey }
+  | { readonly ok: false; readonly reason: "invalid" | KeyDenialReason };
 
 export class ClientAccessStoreError extends Schema.TaggedError<ClientAccessStoreError>()(
   "ClientAccessStoreError",
@@ -61,26 +87,6 @@ export class ClientAccessStoreError extends Schema.TaggedError<ClientAccessStore
   }
 }
 
-const StoredKeyV1 = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  salt: Schema.String,
-  /** base64url SHA-256 of `salt || secret`; the secret itself is never written. */
-  hash: Schema.String,
-  createdAt: Schema.String,
-});
-
-const StoredProjectV1 = Schema.Struct({
-  ...FideClientProjectSettings.fields,
-  projectId: ProjectId,
-  keys: Schema.Array(StoredKeyV1),
-});
-
-const RecordFileV1 = Schema.Struct({
-  version: Schema.Literal(recordVersionV1),
-  projects: Schema.Array(StoredProjectV1),
-});
-
 const KeyPrefixKind = Schema.Literals(["env", "proj"]);
 type KeyPrefixKind = typeof KeyPrefixKind.Type;
 
@@ -92,31 +98,29 @@ const StoredKey = Schema.Struct({
   hash: Schema.String,
   /** Minted secret prefix kind (`fide_env_` vs `fide_proj_`), preserved if `scope` is later edited. */
   prefixKind: Schema.optionalKey(KeyPrefixKind),
+  enabled: Schema.Boolean,
   scope: FideEnvironmentApiKeyScope,
   threadVisibility: FideClientThreadVisibility,
   accessLevel: AuthMcpClientAccess,
+  protocols: Schema.Array(FideExternalProtocol),
+  turnLimitSeconds: FideClientTurnLimitSeconds,
+  allowedOrigins: FideClientAllowedOrigins,
+  modelSelection: Schema.optionalKey(ModelSelection),
   createdAt: Schema.String,
+  lastUsedAt: Schema.optionalKey(Schema.String),
 });
 type StoredKey = typeof StoredKey.Type;
 
-const StoredProject = Schema.Struct({
-  ...FideClientProjectSettings.fields,
-  projectId: ProjectId,
-});
-type StoredProject = typeof StoredProject.Type;
-
-const RecordFileV2 = Schema.Struct({
-  version: Schema.Literal(recordVersionV2),
-  projects: Schema.Array(StoredProject),
+const RecordFile = Schema.Struct({
+  version: Schema.Literal(recordVersion),
   keys: Schema.Array(StoredKey),
+  a2aCards: Schema.Array(FideProjectA2ACard),
 });
-
-const RecordFile = Schema.Union([RecordFileV1, RecordFileV2]);
 const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
 
 interface LoadedRecord {
-  readonly projects: ReadonlyArray<StoredProject>;
   readonly keys: ReadonlyArray<StoredKey>;
+  readonly a2aCards: ReadonlyArray<FideProjectA2ACard>;
 }
 
 const resolvePrefixKind = (key: Pick<StoredKey, "prefixKind" | "scope">): KeyPrefixKind =>
@@ -128,49 +132,60 @@ const keyPrefix = (prefixKind: KeyPrefixKind, id: string) =>
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
+const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
+
+const shouldUpdateLastUsed = (lastUsedAt: string | undefined, nowMs: number): boolean => {
+  if (lastUsedAt === undefined) return true;
+  const parsed = Date.parse(lastUsedAt);
+  return Number.isNaN(parsed) || nowMs - parsed >= LAST_USED_THROTTLE_MS;
+};
+
 const toKey = (key: StoredKey): FideEnvironmentApiKey => ({
   id: key.id,
   name: key.name,
   prefix: keyPrefix(resolvePrefixKind(key), key.id),
+  enabled: key.enabled,
   scope: key.scope,
   threadVisibility: key.threadVisibility,
   accessLevel: key.accessLevel,
+  protocols: key.protocols,
+  turnLimitSeconds: key.turnLimitSeconds,
+  allowedOrigins: key.allowedOrigins,
+  ...(key.modelSelection !== undefined ? { modelSelection: key.modelSelection } : {}),
   createdAt: key.createdAt,
+  ...(key.lastUsedAt !== undefined ? { lastUsedAt: key.lastUsedAt } : {}),
 });
 
-const toEntry = (
-  project: StoredProject,
-  allKeys: ReadonlyArray<StoredKey>,
-): FideClientProjectEntry => ({
-  ...project,
-  keys: allKeys
-    .filter(
-      (key) => !keyScopeIsEmpty(key.scope) && keyScopeIncludesProject(key.scope, project.projectId),
-    )
-    .map(toKey),
-});
-
-const keyScopesEqual = (a: FideEnvironmentApiKeyScope, b: FideEnvironmentApiKeyScope): boolean => {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === "environment") return true;
-  if (b.kind !== "projects") return false;
-  return (
-    a.projectIds.length === b.projectIds.length &&
-    a.projectIds.every((id) => b.projectIds.includes(id))
-  );
+/** True when `next` no longer reaches something `previous` did. */
+const scopeLosesAccess = (
+  previous: FideEnvironmentApiKeyScope,
+  next: FideEnvironmentApiKeyScope,
+): boolean => {
+  if (next.kind === "environment") return false;
+  if (previous.kind === "environment") return true;
+  return previous.projectIds.some((id) => !next.projectIds.includes(id));
 };
+
+/** True when a settings change should end the key's open streams and runs. */
+const accessReduced = (previous: StoredKey, next: StoredKey): boolean =>
+  (previous.enabled && !next.enabled) ||
+  previous.protocols.some((protocol) => !next.protocols.includes(protocol)) ||
+  previous.allowedOrigins.some((origin) => !next.allowedOrigins.includes(origin)) ||
+  scopeLosesAccess(previous.scope, next.scope) ||
+  previous.accessLevel !== next.accessLevel ||
+  previous.threadVisibility !== next.threadVisibility;
 
 export class ClientAccessStore extends Context.Service<
   ClientAccessStore,
   {
     readonly list: () => Effect.Effect<FideClientListResult, ClientAccessStoreError>;
-    readonly get: (
+    readonly getA2ACard: (
       projectId: ProjectId,
-    ) => Effect.Effect<Option.Option<FideClientProjectEntry>, ClientAccessStoreError>;
-    /** Replaces the project's settings; callers validate them first. */
-    readonly configure: (
-      input: FideClientProjectSettings & { readonly projectId: ProjectId },
-    ) => Effect.Effect<FideClientProjectEntry, ClientAccessStoreError>;
+    ) => Effect.Effect<Option.Option<FideProjectA2ACard>, ClientAccessStoreError>;
+    /** Replaces the project's A2A Agent Card; callers validate it first. */
+    readonly configureA2ACard: (
+      card: FideProjectA2ACard,
+    ) => Effect.Effect<FideProjectA2ACard, ClientAccessStoreError>;
     /** The only time the raw key exists; it is not stored and cannot be read back. */
     readonly createKey: (
       input: FideCreateEnvironmentApiKeyInput,
@@ -184,23 +199,26 @@ export class ClientAccessStore extends Context.Service<
     readonly revokeKey: (input: {
       readonly keyId: string;
     }) => Effect.Effect<void, ClientAccessStoreError>;
-    /** The key a presented secret belongs to, if it is valid for this enabled project. */
-    readonly authenticate: (
-      projectId: ProjectId,
-      presented: string,
-    ) => Effect.Effect<Option.Option<FideEnvironmentApiKey>, ClientAccessStoreError>;
-    /** The key a presented secret belongs to (for `/mcp`), failing closed if its project set is empty. */
-    readonly authenticateAny: (
-      presented: string,
-    ) => Effect.Effect<Option.Option<FideEnvironmentApiKey>, ClientAccessStoreError>;
-    /** True only while the project is enabled and `keyId` has not been revoked and covers it. */
-    readonly isKeyActive: (
-      projectId: ProjectId,
+    /**
+     * Checks a presented secret and whether its key may be used for `protocol` (on `projectId`,
+     * when given). Only a key whose secret matched can be denied for another reason, so `invalid`
+     * reveals nothing about which keys exist.
+     */
+    readonly verifyKey: (input: {
+      readonly presented: string;
+      readonly protocol: FideExternalProtocol;
+      readonly projectId?: ProjectId | undefined;
+    }) => Effect.Effect<KeyVerification, ClientAccessStoreError>;
+    /** The key with this id as it is now, for requests that carry only a key id (Client SDK tokens). */
+    readonly lookupKey: (
       keyId: string,
+    ) => Effect.Effect<Option.Option<FideEnvironmentApiKey>, ClientAccessStoreError>;
+    /** True while an enabled key with `sdk` and `projectId` in scope lists `origin`. */
+    readonly isOriginAllowedForProject: (
+      projectId: ProjectId,
+      origin: string,
     ) => Effect.Effect<boolean, ClientAccessStoreError>;
-    /** True while `keyId` exists and (if project-scoped) still covers at least one project. */
-    readonly isKeyActiveAny: (keyId: string) => Effect.Effect<boolean, ClientAccessStoreError>;
-    /** Drops settings of deleted projects and removes deleted projects from project-scoped keys. */
+    /** Drops Agent Cards of deleted projects and removes deleted projects from project-scoped keys. */
     readonly retainProjects: (
       projectIds: ReadonlyArray<ProjectId>,
     ) => Effect.Effect<void, ClientAccessStoreError>;
@@ -235,48 +253,30 @@ export class ClientAccessStore extends Context.Service<
 
       const corrupt = (detail: string) =>
         new ClientAccessStoreError({
-          problem: `${file} ${detail}. Fix or delete the file; deleting it disables the Client API on every project and revokes every key.`,
+          problem: `${file} ${detail}. Fix or delete the file; deleting it revokes every Environment API key and turns off every A2A Agent Card.`,
         });
 
       const load = Effect.gen(function* (): Effect.fn.Return<LoadedRecord, ClientAccessStoreError> {
         const present = yield* fs
           .exists(file)
           .pipe(Effect.mapError((cause) => corrupt(`cannot be inspected (${cause.message})`)));
-        if (!present) return { projects: [], keys: [] };
+        if (!present) return { keys: [], a2aCards: [] };
         const text = yield* fs
           .readFileString(file)
           .pipe(Effect.mapError((cause) => corrupt(`cannot be read (${cause.message})`)));
         const decoded = yield* decodeRecordFile(text).pipe(
           Effect.mapError((cause) =>
-            corrupt(`is not a valid Client API record (${cause.message})`),
+            corrupt(`is not a valid client access record (${cause.message})`),
           ),
         );
-        if (decoded.version === recordVersionV2) {
-          return { projects: decoded.projects, keys: decoded.keys };
-        }
-        // Staged v1 -> v2 migration: existing single-project keys become project-scoped own-threads keys.
-        const projects: StoredProject[] = [];
-        const keys: StoredKey[] = [];
-        for (const project of decoded.projects) {
-          const { keys: legacyKeys, ...settings } = project;
-          projects.push(settings);
-          for (const key of legacyKeys) {
-            keys.push({
-              ...key,
-              scope: { kind: "projects", projectIds: [project.projectId] },
-              threadVisibility: "own-threads",
-              accessLevel: project.runtimeMode,
-            });
-          }
-        }
-        return { projects, keys };
+        return { keys: decoded.keys, a2aCards: decoded.a2aCards };
       });
 
       // New files are created owner-only (0o600) by writeFileStringAtomically.
       const save = (record: LoadedRecord) =>
         writeFileStringAtomically({
           filePath: file,
-          contents: `${JSON.stringify({ version: recordVersionV2, projects: record.projects, keys: record.keys }, null, 2)}\n`,
+          contents: `${JSON.stringify({ version: recordVersion, keys: record.keys, a2aCards: record.a2aCards }, null, 2)}\n`,
         }).pipe(
           Effect.provide(io),
           Effect.mapError(
@@ -289,9 +289,6 @@ export class ClientAccessStore extends Context.Service<
 
       const locked = <A>(effect: Effect.Effect<A, ClientAccessStoreError>) =>
         lock.withPermits(1)(effect);
-
-      const replaceProject = (projects: ReadonlyArray<StoredProject>, next: StoredProject) =>
-        projects.map((project) => (project.projectId === next.projectId ? next : project));
 
       const hashSecret = (salt: Uint8Array, secret: string) => {
         const secretBytesUtf8 = new TextEncoder().encode(secret);
@@ -313,98 +310,123 @@ export class ClientAccessStore extends Context.Service<
         return timingSafeEqualBase64Url(hash, key.hash);
       });
 
+      const touchLastUsed = Effect.fn("ClientAccessStore.touchLastUsed")(function* (
+        key: StoredKey,
+      ) {
+        const now = yield* DateTime.now;
+        const nowMs = DateTime.toEpochMillis(now);
+        if (!shouldUpdateLastUsed(key.lastUsedAt, nowMs)) {
+          return toKey(key);
+        }
+        const lastUsedAt = DateTime.formatIso(now);
+        const persisted = yield* locked(
+          Effect.gen(function* () {
+            const record = yield* load;
+            const existing = record.keys.find((candidate) => candidate.id === key.id);
+            if (existing === undefined) return toKey(key);
+            if (!shouldUpdateLastUsed(existing.lastUsedAt, nowMs)) {
+              return toKey(existing);
+            }
+            const nextKey: StoredKey = { ...existing, lastUsedAt };
+            yield* save({
+              ...record,
+              keys: record.keys.map((candidate) => (candidate.id === key.id ? nextKey : candidate)),
+            });
+            return toKey(nextKey);
+          }),
+        ).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Failed to update Environment API key lastUsedAt.", {
+              keyId: key.id,
+              cause,
+            }).pipe(Effect.as(toKey(key))),
+          ),
+        );
+        return persisted;
+      });
+
+      const normalizeScope = (
+        scope: FideCreateEnvironmentApiKeyInput["scope"],
+      ): FideEnvironmentApiKeyScope =>
+        scope.kind === "environment"
+          ? { kind: "environment" }
+          : { kind: "projects", projectIds: [...new Set(scope.projectIds)] };
+
+      const keySettings = (input: FideCreateEnvironmentApiKeyInput) => ({
+        name: input.name.trim(),
+        enabled: input.enabled,
+        scope: normalizeScope(input.scope),
+        threadVisibility: input.threadVisibility,
+        accessLevel: input.accessLevel,
+        protocols: [...new Set(input.protocols)],
+        turnLimitSeconds: input.turnLimitSeconds,
+        allowedOrigins: [...new Set(input.allowedOrigins)],
+        ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+      });
+
       return ClientAccessStore.of({
         list: Effect.fn("ClientAccessStore.list")(function* () {
           const record = yield* locked(load);
-          return {
-            projects: record.projects.map((project) => toEntry(project, record.keys)),
-            keys: record.keys.map(toKey),
-          };
+          return { keys: record.keys.map(toKey), a2aCards: record.a2aCards };
         }),
 
-        get: Effect.fn("ClientAccessStore.get")(function* (projectId) {
+        getA2ACard: Effect.fn("ClientAccessStore.getA2ACard")(function* (projectId) {
           const record = yield* locked(load);
-          return Option.map(
-            Option.fromNullishOr(
-              record.projects.find((project) => project.projectId === projectId),
-            ),
-            (project) => toEntry(project, record.keys),
-          );
+          return Option.fromNullishOr(record.a2aCards.find((card) => card.projectId === projectId));
         }),
 
-        configure: Effect.fn("ClientAccessStore.configure")(function* ({ projectId, ...settings }) {
-          const { entry, disabledNow, a2aDisabledNow } = yield* locked(
+        configureA2ACard: Effect.fn("ClientAccessStore.configureA2ACard")(function* (card) {
+          const disabledNow = yield* locked(
             Effect.gen(function* () {
               const record = yield* load;
-              const existing = record.projects.find((project) => project.projectId === projectId);
-              const next: StoredProject = { ...settings, projectId };
-              const nextProjects =
-                existing === undefined
-                  ? [...record.projects, next]
-                  : replaceProject(record.projects, next);
-              yield* save({ projects: nextProjects, keys: record.keys });
-              const disabledNow = existing?.enabled === true && !next.enabled;
-              return {
-                entry: toEntry(next, record.keys),
-                disabledNow,
-                a2aDisabledNow:
-                  !disabledNow &&
-                  existing?.enabled === true &&
-                  existing.a2a !== undefined &&
-                  next.a2a === undefined,
-              };
+              const existing = record.a2aCards.find((item) => item.projectId === card.projectId);
+              yield* save({
+                ...record,
+                a2aCards:
+                  existing === undefined
+                    ? [...record.a2aCards, card]
+                    : record.a2aCards.map((item) => (item === existing ? card : item)),
+              });
+              return existing?.enabled === true && !card.enabled;
             }),
           );
           if (disabledNow) {
-            notifyRevoked({ kind: "project-disabled", projectId });
-          } else if (a2aDisabledNow) {
-            notifyRevoked({ kind: "a2a-disabled", projectId });
+            notifyRevoked({ kind: "a2a-disabled", projectId: card.projectId });
           }
-          return entry;
+          return card;
         }),
 
         createKey: Effect.fn("ClientAccessStore.createKey")(function* (input) {
-          const name = input.name.trim();
-          const scope: FideEnvironmentApiKeyScope =
-            input.scope.kind === "environment"
-              ? { kind: "environment" }
-              : { kind: "projects", projectIds: [...new Set(input.scope.projectIds)] };
+          const settings = keySettings(input);
           const id = toHex(yield* random.randomBytes(keyIdBytes));
-          const prefixKind: KeyPrefixKind = scope.kind === "environment" ? "env" : "proj";
+          const prefixKind: KeyPrefixKind = settings.scope.kind === "environment" ? "env" : "proj";
           const secret = `${keyPrefix(prefixKind, id)}${Base64Url.encode(yield* random.randomBytes(secretBytes))}`;
           const salt = yield* random.randomBytes(saltBytes);
           const stored: StoredKey = {
             id,
-            name,
             salt: Base64Url.encode(salt),
             hash: yield* hashSecret(salt, secret),
             prefixKind,
-            scope,
-            threadVisibility: input.threadVisibility,
-            accessLevel: input.accessLevel,
+            ...settings,
             createdAt: DateTime.formatIso(yield* DateTime.now),
           };
           return yield* locked(
             Effect.gen(function* () {
               const record = yield* load;
-              if (record.keys.some((key) => key.name === name)) {
+              if (record.keys.some((key) => key.name === settings.name)) {
                 return yield* new ClientAccessStoreError({
-                  problem: `An Environment API key named "${name}" already exists; choose another name or revoke that key first.`,
+                  problem: `An Environment API key named "${settings.name}" already exists; choose another name or revoke that key first.`,
                 });
               }
-              yield* save({ projects: record.projects, keys: [...record.keys, stored] });
+              yield* save({ ...record, keys: [...record.keys, stored] });
               return { key: toKey(stored), secret };
             }),
           );
         }),
 
         updateKey: Effect.fn("ClientAccessStore.updateKey")(function* (input) {
-          const name = input.name.trim();
-          const scope: FideEnvironmentApiKeyScope =
-            input.scope.kind === "environment"
-              ? { kind: "environment" }
-              : { kind: "projects", projectIds: [...new Set(input.scope.projectIds)] };
-          const { updated, accessChanged } = yield* locked(
+          const settings = keySettings(input);
+          const { updated, reduced } = yield* locked(
             Effect.gen(function* () {
               const record = yield* load;
               const existing = record.keys.find((key) => key.id === input.keyId);
@@ -413,29 +435,29 @@ export class ClientAccessStore extends Context.Service<
                   problem: `Environment API key ${input.keyId} was not found; it may already be revoked.`,
                 });
               }
-              if (record.keys.some((key) => key.id !== input.keyId && key.name === name)) {
+              if (record.keys.some((key) => key.id !== input.keyId && key.name === settings.name)) {
                 return yield* new ClientAccessStoreError({
-                  problem: `An Environment API key named "${name}" already exists; choose another name.`,
+                  problem: `An Environment API key named "${settings.name}" already exists; choose another name.`,
                 });
               }
+              // `settings` replaces the whole configuration, so an omitted modelSelection clears it.
               const next: StoredKey = {
-                ...existing,
-                name,
+                id: existing.id,
+                salt: existing.salt,
+                hash: existing.hash,
                 prefixKind: resolvePrefixKind(existing),
-                scope,
-                threadVisibility: input.threadVisibility,
-                accessLevel: input.accessLevel,
+                createdAt: existing.createdAt,
+                ...(existing.lastUsedAt === undefined ? {} : { lastUsedAt: existing.lastUsedAt }),
+                ...settings,
               };
-              const nextKeys = record.keys.map((key) => (key.id === input.keyId ? next : key));
-              yield* save({ projects: record.projects, keys: nextKeys });
-              const changed =
-                !keyScopesEqual(existing.scope, next.scope) ||
-                existing.accessLevel !== next.accessLevel ||
-                existing.threadVisibility !== next.threadVisibility;
-              return { updated: toKey(next), accessChanged: changed };
+              yield* save({
+                ...record,
+                keys: record.keys.map((key) => (key.id === input.keyId ? next : key)),
+              });
+              return { updated: toKey(next), reduced: accessReduced(existing, next) };
             }),
           );
-          if (accessChanged) {
+          if (reduced) {
             notifyRevoked({ kind: "key-revoked", keyId: input.keyId });
           }
           return updated;
@@ -451,7 +473,7 @@ export class ClientAccessStore extends Context.Service<
                 });
               }
               yield* save({
-                projects: record.projects,
+                ...record,
                 keys: record.keys.filter((key) => key.id !== input.keyId),
               });
             }),
@@ -459,65 +481,51 @@ export class ClientAccessStore extends Context.Service<
           notifyRevoked({ kind: "key-revoked", keyId: input.keyId });
         }),
 
-        authenticate: Effect.fn("ClientAccessStore.authenticate")(function* (projectId, presented) {
+        verifyKey: Effect.fn("ClientAccessStore.verifyKey")(function* ({
+          presented,
+          protocol,
+          projectId,
+        }) {
           const match = FIDE_ENVIRONMENT_API_KEY_PATTERN.exec(presented);
-          if (match === null) return Option.none();
-          const [, prefixKind, keyId] = match;
-          const record = yield* locked(load);
-          const project = record.projects.find((candidate) => candidate.projectId === projectId);
-          if (project?.enabled !== true) return Option.none();
-          const key = record.keys.find(
-            (candidate) =>
-              candidate.id === keyId &&
-              resolvePrefixKind(candidate) === prefixKind &&
-              !keyScopeIsEmpty(candidate.scope) &&
-              keyScopeIncludesProject(candidate.scope, projectId),
-          );
-          if (key === undefined) return Option.none();
-          return (yield* verifyKeyHash(key, presented)) ? Option.some(toKey(key)) : Option.none();
-        }),
-
-        authenticateAny: Effect.fn("ClientAccessStore.authenticateAny")(function* (presented) {
-          const match = FIDE_ENVIRONMENT_API_KEY_PATTERN.exec(presented);
-          if (match === null) return Option.none();
+          if (match === null) return { ok: false, reason: "invalid" } as const;
           const [, prefixKind, keyId] = match;
           const record = yield* locked(load);
           const key = record.keys.find(
-            (candidate) =>
-              candidate.id === keyId &&
-              resolvePrefixKind(candidate) === prefixKind &&
-              !keyScopeIsEmpty(candidate.scope),
+            (candidate) => candidate.id === keyId && resolvePrefixKind(candidate) === prefixKind,
           );
-          if (key === undefined) return Option.none();
-          return (yield* verifyKeyHash(key, presented)) ? Option.some(toKey(key)) : Option.none();
+          if (key === undefined || !(yield* verifyKeyHash(key, presented))) {
+            return { ok: false, reason: "invalid" } as const;
+          }
+          const denial = keyAccessDenial(key, protocol, projectId);
+          if (denial !== undefined) return { ok: false, reason: denial } as const;
+          return { ok: true, key: yield* touchLastUsed(key) } as const;
         }),
 
-        isKeyActive: Effect.fn("ClientAccessStore.isKeyActive")(function* (projectId, keyId) {
+        lookupKey: Effect.fn("ClientAccessStore.lookupKey")(function* (keyId) {
           const record = yield* locked(load);
-          const project = record.projects.find((candidate) => candidate.projectId === projectId);
-          if (project?.enabled !== true) return false;
-          const key = record.keys.find((candidate) => candidate.id === keyId);
-          return (
-            key !== undefined &&
-            !keyScopeIsEmpty(key.scope) &&
-            keyScopeIncludesProject(key.scope, projectId)
+          return Option.map(
+            Option.fromNullishOr(record.keys.find((candidate) => candidate.id === keyId)),
+            toKey,
           );
         }),
 
-        isKeyActiveAny: Effect.fn("ClientAccessStore.isKeyActiveAny")(function* (keyId) {
-          const record = yield* locked(load);
-          const key = record.keys.find((candidate) => candidate.id === keyId);
-          return key !== undefined && !keyScopeIsEmpty(key.scope);
-        }),
+        isOriginAllowedForProject: Effect.fn("ClientAccessStore.isOriginAllowedForProject")(
+          function* (projectId, origin) {
+            const record = yield* locked(load);
+            return record.keys.some(
+              (key) =>
+                keyAccessDenial(key, "sdk", projectId) === undefined &&
+                key.allowedOrigins.includes(origin),
+            );
+          },
+        ),
 
         retainProjects: Effect.fn("ClientAccessStore.retainProjects")(function* (projectIds) {
           const keep = new Set(projectIds);
-          const { droppedProjects, emptiedKeyIds } = yield* locked(
+          const { droppedCards, emptiedKeyIds } = yield* locked(
             Effect.gen(function* () {
               const record = yield* load;
-              const removedProjects = record.projects.filter(
-                (project) => !keep.has(project.projectId),
-              );
+              const removedCards = record.a2aCards.filter((card) => !keep.has(card.projectId));
               let keysChanged = false;
               const emptied: string[] = [];
               const nextKeys = record.keys.map((key) => {
@@ -530,20 +538,20 @@ export class ClientAccessStore extends Context.Service<
                 }
                 return { ...key, scope: { kind: "projects" as const, projectIds: remaining } };
               });
-              if (removedProjects.length > 0 || keysChanged) {
+              if (removedCards.length > 0 || keysChanged) {
                 yield* save({
-                  projects: record.projects.filter((project) => keep.has(project.projectId)),
                   keys: nextKeys,
+                  a2aCards: record.a2aCards.filter((card) => keep.has(card.projectId)),
                 });
               }
               return {
-                droppedProjects: removedProjects.map((project) => project.projectId),
+                droppedCards: removedCards.map((card) => card.projectId),
                 emptiedKeyIds: emptied,
               };
             }),
           );
-          for (const projectId of droppedProjects) {
-            notifyRevoked({ kind: "project-disabled", projectId });
+          for (const projectId of droppedCards) {
+            notifyRevoked({ kind: "a2a-disabled", projectId });
           }
           for (const keyId of emptiedKeyIds) {
             notifyRevoked({ kind: "key-revoked", keyId });

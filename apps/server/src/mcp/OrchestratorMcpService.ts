@@ -4019,11 +4019,6 @@ const make = Effect.gen(function* () {
         "t3_thread_send",
         target.thread.projectId,
       );
-      yield* McpExternalRunGuard.checkMcpProjectRuntimeCeiling({
-        scope,
-        projectId: target.thread.projectId,
-        targetRuntimeMode: target.thread.runtimeMode,
-      });
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
 

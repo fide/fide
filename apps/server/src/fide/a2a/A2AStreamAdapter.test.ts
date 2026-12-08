@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { RunId, ThreadId } from "@t3tools/contracts";
+import {
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type FideCreateEnvironmentApiKeyInput,
+} from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -7,6 +12,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
+import { makeKeyInput } from "../../fide/client/ClientAccessStore.testkit.ts";
 import type { HeadlessStreamEvent } from "../../fide/client/HeadlessStreamProjector.ts";
 import type { Task } from "./A2AProtocol.ts";
 import {
@@ -16,7 +22,6 @@ import {
   encodeTaskId,
 } from "./A2AStreamAdapter.ts";
 import {
-  clientSettings,
   frameKinds,
   makeA2ARuntime,
   projectA,
@@ -316,16 +321,99 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
       Effect.gen(function* () {
         const { enable, runner, fake } = yield* makeA2ARuntime;
         yield* enable();
-        const thread = yield* runner.ensureThread({ projectId: projectA });
+        const thread = yield* runner.ensureThread({
+          projectId: projectA,
+          callerAccess: "full-access",
+        });
         const stalled = yield* runner.dispatchTurn({
           projectId: projectA,
           threadId: thread,
           text: "x",
+          callerAccess: "full-access",
+          turnLimitSeconds: 600,
         });
         yield* TestClock.adjust(Duration.seconds(599));
         assert.deepStrictEqual(fake.interrupts, []);
         yield* TestClock.adjust(Duration.seconds(1));
         assert.deepStrictEqual(fake.interrupts, [{ threadId: thread, runId: stalled.runId }]);
+      }),
+    ),
+  );
+
+  it.effect("stops a run at the turn limit it was dispatched with", () =>
+    runScoped(
+      Effect.gen(function* () {
+        const { runner, fake } = yield* makeA2ARuntime;
+        const thread = yield* runner.ensureThread({
+          projectId: projectA,
+          callerAccess: "full-access",
+        });
+        const run = yield* runner.dispatchTurn({
+          projectId: projectA,
+          threadId: thread,
+          text: "x",
+          callerAccess: "full-access",
+          turnLimitSeconds: 90,
+        });
+        assert.strictEqual(run.turnLimitSeconds, 90);
+        yield* TestClock.adjust(Duration.seconds(89));
+        assert.deepStrictEqual(fake.interrupts, []);
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.deepStrictEqual(fake.interrupts, [{ threadId: thread, runId: run.runId }]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "starts threads with the key's model override and access level, else the project's default",
+    () =>
+      runScoped(
+        Effect.gen(function* () {
+          const { enable, rpc, fake } = yield* makeA2ARuntime;
+          const override = { instanceId: ProviderInstanceId.make("replay"), model: "replay-2" };
+          const { secret } = yield* enable(projectA, {
+            modelSelection: override,
+            accessLevel: "approval-required",
+          });
+          const { secret: plain } = yield* enable(projectB, { accessLevel: "full-access" });
+          fake.onSend = () => {};
+          yield* readJson(
+            yield* rpc(
+              secret,
+              "SendMessage",
+              sendParams("hi", { configuration: { returnImmediately: true } }),
+            ),
+          );
+          yield* readJson(
+            yield* rpc(
+              plain,
+              "SendMessage",
+              sendParams("hi", { configuration: { returnImmediately: true } }),
+              projectB,
+            ),
+          );
+          assert.deepStrictEqual(
+            fake.launchSettings.map(({ modelSelection, runtimeMode }) => [
+              modelSelection.model,
+              runtimeMode,
+            ]),
+            [
+              ["replay-2", "approval-required"],
+              ["replay-1", "full-access"],
+            ],
+          );
+        }),
+      ),
+  );
+
+  it.effect("refuses to start turns for a read-only key", () =>
+    runScoped(
+      Effect.gen(function* () {
+        const { enable, rpc, fake } = yield* makeA2ARuntime;
+        const { secret } = yield* enable(projectA, { accessLevel: "read-only" });
+        const body = yield* readJson(yield* rpc(secret, "SendMessage", sendParams("hi")));
+        assert.strictEqual(body.error?.data?.[0]?.reason, "ACCESS_DENIED");
+        assert.deepStrictEqual(fake.launches, []);
       }),
     ),
   );
@@ -393,27 +481,49 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
     ),
   );
 
-  it.live("closes open streams at once on key revocation, project disable, or A2A disable", () =>
+  it.live("closes open streams at once on key revocation, key disable, or Agent Card disable", () =>
     runScoped(
       Effect.gen(function* () {
-        const triggers = ["key-revoked", "project-disabled", "a2a-disabled"] as const;
+        const triggers = [
+          "key-revoked",
+          "key-disabled",
+          "sdk-dropped",
+          "a2a-dropped",
+          "a2a-disabled",
+        ] as const;
         for (const trigger of triggers) {
           const { enable, rpc, fake, store } = yield* makeA2ARuntime;
-          const { key, secret } = yield* enable();
+          const { key, secret } = yield* enable(projectA, { protocols: ["sdk", "a2a"] });
           fake.onSend = () => {};
           const sse = sseReader(yield* rpc(secret, "SendStreamingMessage", sendParams("hi")));
           resultOf<TaskResult>(yield* sse.next);
+          const keyInput = (overrides: Partial<FideCreateEnvironmentApiKeyInput>) =>
+            store.updateKey({
+              keyId: key.id,
+              ...makeKeyInput({
+                name: key.name,
+                scope: key.scope,
+                accessLevel: key.accessLevel,
+                protocols: ["sdk", "a2a"],
+                ...overrides,
+              }),
+            });
           if (trigger === "key-revoked") {
             yield* store.revokeKey({ keyId: key.id });
-          } else if (trigger === "project-disabled") {
-            yield* store.configure({ ...clientSettings, enabled: false, projectId: projectA });
+          } else if (trigger === "key-disabled") {
+            yield* keyInput({ enabled: false });
+          } else if (trigger === "sdk-dropped") {
+            // Another protocol's loss ends every stream the key has open.
+            yield* keyInput({ protocols: ["a2a"] });
+          } else if (trigger === "a2a-dropped") {
+            yield* keyInput({ protocols: ["sdk"] });
           } else {
-            yield* store.configure({
-              enabled: true,
-              runtimeMode: clientSettings.runtimeMode,
-              turnLimitSeconds: clientSettings.turnLimitSeconds,
-              allowedOrigins: [],
+            yield* store.configureA2ACard({
               projectId: projectA,
+              enabled: false,
+              title: "Taylor",
+              description: "Plans trips.",
+              requireAuthForCard: false,
             });
           }
           assert.isUndefined(yield* sse.next, trigger);

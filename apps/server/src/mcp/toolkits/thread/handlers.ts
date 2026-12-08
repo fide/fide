@@ -11,7 +11,6 @@ import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
-import * as McpExternalRunGuard from "../../../fide/client/McpExternalRunGuard.ts";
 import * as ProjectBoundaryGuard from "../../../fide/mcp/ProjectBoundaryGuard.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -396,15 +395,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     writesThread((input) =>
       Effect.gen(function* () {
         const runId = yield* required(input.queuedRunId, "queuedRunId");
-        // Rewriting a queued message or steering with it sends it, so it meets a send's ceiling.
-        if (input.action === "edit" || input.action === "promote_to_steer") {
-          const { projection } = yield* readThread(input.threadId);
-          yield* McpExternalRunGuard.checkMcpProjectRuntimeCeiling({
-            scope: yield* McpInvocationContext.McpInvocationContext,
-            projectId: projection.thread.projectId,
-            targetRuntimeMode: projection.thread.runtimeMode,
-          });
-        }
         switch (input.action) {
           case "edit": {
             const text = yield* required(input.text, "text");

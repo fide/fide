@@ -4,7 +4,6 @@ import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthMcpClientAccess,
-  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
@@ -52,9 +51,9 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fidePluginsMoveNativeMcpToFide]: AuthSettingsWriteScope,
   [WS_METHODS.fidePluginsSetToolOverride]: AuthProvidersManageScope,
   [WS_METHODS.fidePluginsInspectMcpServer]: AuthProvidersManageScope,
-  // A Client API key lets an outside app run turns in a project: a credential, like a guest link.
+  // An Environment API key lets an outside app run turns in a project: a credential, like a guest link.
   [WS_METHODS.fideClientList]: AuthAccessReadScope,
-  [WS_METHODS.fideClientConfigure]: AuthAccessWriteScope,
+  [WS_METHODS.fideA2aConfigure]: AuthAccessWriteScope,
   [WS_METHODS.fideEnvironmentApiKeyCreate]: AuthAccessWriteScope,
   [WS_METHODS.fideEnvironmentApiKeyUpdate]: AuthAccessWriteScope,
   [WS_METHODS.fideEnvironmentApiKeyRevoke]: AuthAccessWriteScope,
@@ -84,9 +83,6 @@ export const fideRequiredScopes = (
     return copy
       ? [AuthSettingsWriteScope, AuthProvidersManageScope]
       : [AuthSettingsWriteScope, AuthProvidersManageScope, AuthFilesystemWriteScope];
-  }
-  if (method === WS_METHODS.fideClientConfigure) {
-    return [AuthAccessWriteScope, AuthOrchestrationOperateScope];
   }
   if (
     method === WS_METHODS.fideEnvironmentApiKeyCreate ||

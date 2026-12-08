@@ -1,10 +1,11 @@
 import {
+  FIDE_CLIENT_DEFAULT_TURN_LIMIT_SECONDS,
   ProjectId,
   type AuthMcpClientAccess,
-  type FideClientA2ASettings,
-  type FideEnvironmentApiKey,
-  type FideClientProjectEntry,
   type FideClientThreadVisibility,
+  type FideEnvironmentApiKey,
+  type FideProjectA2ACard,
+  type ModelSelection,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Context from "effect/Context";
@@ -21,7 +22,11 @@ import * as SessionStore from "../../auth/SessionStore.ts";
 import { requestUrl } from "../../requestUrl.ts";
 import { OAuthAudienceStore } from "../auth/OAuthAudienceStore.ts";
 // `../client/*` is reserved for forge UI entries by lint, so name the folder from `src/`.
-import { ClientAccessStore, isFideEnvironmentApiKey } from "../../fide/client/ClientAccessStore.ts";
+import {
+  ClientAccessStore,
+  isFideEnvironmentApiKey,
+  type KeyDenialReason,
+} from "../../fide/client/ClientAccessStore.ts";
 import { HeadlessTurnRunner } from "../../fide/client/HeadlessTurnRunner.ts";
 import { mcpKeyCredentialId } from "../../fide/client/McpKeyAuth.ts";
 import { SandboxActivity } from "../SandboxActivity.ts";
@@ -55,6 +60,9 @@ export type A2ACaller =
       readonly key: FideEnvironmentApiKey;
       readonly accessLevel: AuthMcpClientAccess;
       readonly threadVisibility: FideClientThreadVisibility;
+      readonly turnLimitSeconds: number;
+      /** Overrides the project's default model for threads this caller starts. */
+      readonly modelSelection: ModelSelection | undefined;
       readonly credentialId: string;
     }
   | {
@@ -62,18 +70,18 @@ export type A2ACaller =
       readonly sessionId: string;
       readonly accessLevel: AuthMcpClientAccess;
       readonly threadVisibility: FideClientThreadVisibility;
+      readonly turnLimitSeconds: number;
+      readonly modelSelection: undefined;
       readonly credentialId: string;
     };
 
 const decodeJsonRpcRequest = Schema.decodeUnknownOption(JsonRpcRequest);
 
-/** A project whose Client API is on and which has A2A settings. */
-type A2AProject = FideClientProjectEntry & { readonly a2a: FideClientA2ASettings };
-
 /** An authenticated, version-checked JSON-RPC call for one project. */
 export interface A2ACall {
   readonly projectId: ProjectId;
-  readonly project: A2AProject;
+  /** The project's Agent Card, which is enabled. */
+  readonly card: FideProjectA2ACard;
   readonly caller: A2ACaller;
   readonly id: JsonRpcId;
   readonly params: unknown;
@@ -152,14 +160,22 @@ const presentedKey = (headers: Record<string, string | undefined>): string | nul
 };
 
 /** Store failures (a corrupt record file) surface as 500s rather than quietly reading as "off". */
-const loadA2AProject = Effect.fn("A2AServer.loadA2AProject")(function* (projectId: ProjectId) {
+const loadEnabledCard = Effect.fn("A2AServer.loadEnabledCard")(function* (projectId: ProjectId) {
   const store = yield* ClientAccessStore;
-  const entry = yield* store.get(projectId);
-  if (Option.isNone(entry) || !entry.value.enabled || entry.value.a2a === undefined) {
-    return Option.none<A2AProject>();
-  }
-  return Option.some({ ...entry.value, a2a: entry.value.a2a });
+  const card = yield* store.getA2ACard(projectId);
+  return Option.filter(card, (candidate) => candidate.enabled);
 });
+
+const keyDenied = (reason: KeyDenialReason, metadataUrl: string | undefined) =>
+  reason === "disabled"
+    ? unauthorized("This Environment API key is disabled.", metadataUrl)
+    : reason === "protocol-not-enabled"
+      ? httpError(403, "PROTOCOL_NOT_ENABLED", "This Environment API key is not enabled for A2A.")
+      : httpError(
+          403,
+          "PROJECT_NOT_IN_SCOPE",
+          "This Environment API key does not cover this project.",
+        );
 
 const authenticateCaller = Effect.fn("A2AServer.authenticateCaller")(function* (
   projectId: ProjectId,
@@ -172,26 +188,32 @@ const authenticateCaller = Effect.fn("A2AServer.authenticateCaller")(function* (
   if (secret === null) {
     return {
       ok: false as const,
-      response: unauthorized("Missing project API key or OAuth token.", metadataUrl),
+      response: unauthorized("Missing Environment API key or OAuth token.", metadataUrl),
     };
   }
   if (isFideEnvironmentApiKey(secret)) {
     const store = yield* ClientAccessStore;
-    const key = yield* store.authenticate(projectId, secret);
-    if (Option.isNone(key)) {
+    const verified = yield* store.verifyKey({ presented: secret, protocol: "a2a", projectId });
+    if (!verified.ok) {
       return {
         ok: false as const,
-        response: unauthorized("Invalid project API key.", metadataUrl),
+        response:
+          verified.reason === "invalid"
+            ? unauthorized("Invalid Environment API key.", metadataUrl)
+            : keyDenied(verified.reason, metadataUrl),
       };
     }
+    const key = verified.key;
     return {
       ok: true as const,
       caller: {
         kind: "key" as const,
-        key: key.value,
-        accessLevel: key.value.accessLevel,
-        threadVisibility: key.value.threadVisibility,
-        credentialId: mcpKeyCredentialId(key.value.id),
+        key,
+        accessLevel: key.accessLevel,
+        threadVisibility: key.threadVisibility,
+        turnLimitSeconds: key.turnLimitSeconds,
+        modelSelection: key.modelSelection,
+        credentialId: mcpKeyCredentialId(key.id),
       } satisfies A2ACaller,
     };
   }
@@ -227,6 +249,8 @@ const authenticateCaller = Effect.fn("A2AServer.authenticateCaller")(function* (
             sessionId: client.value.sessionId,
             accessLevel: client.value.access,
             threadVisibility: "own-threads" as const,
+            turnLimitSeconds: FIDE_CLIENT_DEFAULT_TURN_LIMIT_SECONDS,
+            modelSelection: undefined,
             credentialId: `session:${client.value.sessionId}`,
           } satisfies A2ACaller,
         };
@@ -235,11 +259,11 @@ const authenticateCaller = Effect.fn("A2AServer.authenticateCaller")(function* (
   }
   return {
     ok: false as const,
-    response: unauthorized("Invalid project API key or OAuth token.", metadataUrl),
+    response: unauthorized("Invalid Environment API key or OAuth token.", metadataUrl),
   };
 });
 
-/** Resolves the guards every A2A route shares: no browser origin, an A2A project, and a URL. */
+/** Resolves the guards every A2A route shares: no browser origin and a project with an enabled Agent Card. */
 const guardProject = Effect.fn("A2AServer.guardProject")(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.headers["origin"] !== undefined) {
@@ -247,9 +271,9 @@ const guardProject = Effect.fn("A2AServer.guardProject")(function* () {
   }
   const projectId = projectIdFromPath(request.url);
   if (projectId === null) return { ok: false as const, response: notEnabled() };
-  const project = yield* loadA2AProject(projectId);
-  if (Option.isNone(project)) return { ok: false as const, response: notEnabled() };
-  return { ok: true as const, projectId, project: project.value };
+  const card = yield* loadEnabledCard(projectId);
+  if (Option.isNone(card)) return { ok: false as const, response: notEnabled() };
+  return { ok: true as const, projectId, card: card.value };
 });
 
 const requestedVersion = (request: HttpServerRequest.HttpServerRequest): string => {
@@ -360,16 +384,16 @@ const jsonRpcHandler = Effect.gen(function* () {
   }
   return yield* methodHandlers[method]({
     projectId: guard.projectId,
-    project: guard.project,
+    card: guard.card,
     caller: auth.caller,
     id,
     params,
   });
 });
 
-const agentCard = (project: A2AProject, endpoint: string, origin: string): AgentCard => ({
-  name: project.a2a.title,
-  description: project.a2a.description,
+const agentCard = (card: FideProjectA2ACard, endpoint: string, origin: string): AgentCard => ({
+  name: card.title,
+  description: card.description,
   supportedInterfaces: [
     { url: endpoint, protocolBinding: "JSONRPC", protocolVersion: A2A_PROTOCOL_VERSION },
   ],
@@ -418,8 +442,8 @@ const agentCard = (project: A2AProject, endpoint: string, origin: string): Agent
   skills: [
     {
       id: "chat",
-      name: project.a2a.title,
-      description: project.a2a.description,
+      name: card.title,
+      description: card.description,
       tags: ["chat"],
     },
   ],
@@ -429,7 +453,7 @@ const agentCard = (project: A2AProject, endpoint: string, origin: string): Agent
 const agentCardHandler = Effect.gen(function* () {
   const guard = yield* guardProject();
   if (!guard.ok) return guard.response;
-  if (guard.project.a2a.requireAuthForCard) {
+  if (guard.card.requireAuthForCard) {
     const auth = yield* authenticateCaller(guard.projectId);
     if (!auth.ok) return auth.response;
   }
@@ -443,7 +467,7 @@ const agentCardHandler = Effect.gen(function* () {
     );
   }
   const endpoint = `${url.value.origin}${A2A_API_PATH_PREFIX}${encodeURIComponent(guard.projectId)}`;
-  return HttpServerResponse.jsonUnsafe(agentCard(guard.project, endpoint, url.value.origin), {
+  return HttpServerResponse.jsonUnsafe(agentCard(guard.card, endpoint, url.value.origin), {
     status: 200,
     headers: NO_STORE,
   });
@@ -475,8 +499,8 @@ const protectedResourceMetadataHandler = Effect.gen(function* () {
   }).pipe(Effect.option);
   if (Option.isNone(decoded)) return notEnabled();
   const projectId = decoded.value;
-  const project = yield* loadA2AProject(projectId);
-  if (Option.isNone(project)) return notEnabled();
+  const card = yield* loadEnabledCard(projectId);
+  if (Option.isNone(card)) return notEnabled();
   const resource = `${url.value.origin}${A2A_API_PATH_PREFIX}${encodeURIComponent(projectId)}`;
   return HttpServerResponse.jsonUnsafe(
     {

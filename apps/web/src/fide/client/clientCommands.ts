@@ -14,9 +14,9 @@ export const clientAccessList = createEnvironmentRpcQueryAtomFamily(connectionAt
   tag: WS_METHODS.fideClientList,
   idleTtlMs: 60_000,
 });
-export const configureClientAccessCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-command:fide-client:configure",
-  tag: WS_METHODS.fideClientConfigure,
+export const configureA2ACardCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-a2a:configure",
+  tag: WS_METHODS.fideA2aConfigure,
 });
 export const createEnvironmentApiKeyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-environment-api-key:create",

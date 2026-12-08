@@ -11,7 +11,8 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type FideClientProjectSettings,
+  type FideCreateEnvironmentApiKeyInput,
+  type ModelSelection,
   type OrchestrationProjectShell,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -38,6 +39,7 @@ import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 // `../client/*` is reserved for forge UI entries by lint, so name the folder from `src/`.
 import { ClientAccessStore } from "../../fide/client/ClientAccessStore.ts";
+import { makeKeyInput } from "../../fide/client/ClientAccessStore.testkit.ts";
 import { HeadlessTurnRunner } from "../../fide/client/HeadlessTurnRunner.ts";
 import { SandboxActivity } from "../SandboxActivity.ts";
 import * as A2AServer from "./A2AServer.ts";
@@ -45,14 +47,6 @@ import * as A2AServer from "./A2AServer.ts";
 export const projectA = ProjectId.make("project-a");
 export const projectB = ProjectId.make("project-b");
 const providerInstanceId = ProviderInstanceId.make("replay");
-
-export const clientSettings: FideClientProjectSettings = {
-  enabled: true,
-  runtimeMode: "full-access",
-  turnLimitSeconds: 600,
-  allowedOrigins: [],
-  a2a: { title: "Taylor", description: "Plans trips.", requireAuthForCard: false },
-};
 
 const shellFor = (id: ProjectId): OrchestrationProjectShell =>
   ({
@@ -102,6 +96,11 @@ export interface FakeOrchestration {
   readonly threads: Map<ThreadId, FakeThread>;
   readonly interrupts: Array<{ readonly threadId: ThreadId; readonly runId: RunId | undefined }>;
   readonly launches: Array<string>;
+  /** The model and runtime mode each new thread launched with. */
+  readonly launchSettings: Array<{
+    readonly modelSelection: ModelSelection;
+    readonly runtimeMode: string;
+  }>;
   readonly turnItemReads: Array<TurnItemId>;
   readonly fullItems: Map<TurnItemId, OrchestrationV2TurnItem>;
   sandboxActions: number;
@@ -184,6 +183,7 @@ export const makeA2ARuntime = Effect.gen(function* () {
     threads: new Map(),
     interrupts: [],
     launches: [],
+    launchSettings: [],
     turnItemReads: [],
     fullItems: new Map(),
     sandboxActions: 0,
@@ -372,6 +372,10 @@ export const makeA2ARuntime = Effect.gen(function* () {
       launch: (input) =>
         Effect.sync(() => {
           fake.launches.push(input.commandId);
+          fake.launchSettings.push({
+            modelSelection: input.modelSelection,
+            runtimeMode: input.runtimeMode,
+          });
           const existing = launchedThreads.get(input.commandId);
           if (existing !== undefined) {
             return { threadId: existing, resumed: true } as ThreadLaunchService.ThreadLaunchResult;
@@ -409,16 +413,31 @@ export const makeA2ARuntime = Effect.gen(function* () {
   const fetch = (path: string, init?: RequestInit) =>
     Effect.promise(() => handler(new Request(`http://localhost${path}`, init)));
 
-  /** Enables A2A on a project and returns a key for it. */
-  const enable = (projectId: ProjectId = projectA, settings = clientSettings) =>
+  /**
+   * Turns the project's A2A Agent Card on and returns a full-access A2A key for it; `overrides`
+   * adjust the key.
+   */
+  const enable = (
+    projectId: ProjectId = projectA,
+    overrides?: Partial<FideCreateEnvironmentApiKeyInput>,
+  ) =>
     Effect.gen(function* () {
-      yield* store.configure({ ...settings, projectId });
-      return yield* store.createKey({
-        name: `Caller-${projectId}`,
-        scope: { kind: "projects", projectIds: [projectId] },
-        threadVisibility: "own-threads",
-        accessLevel: settings.runtimeMode,
+      yield* store.configureA2ACard({
+        projectId,
+        enabled: true,
+        title: "Taylor",
+        description: "Plans trips.",
+        requireAuthForCard: false,
       });
+      return yield* store.createKey(
+        makeKeyInput({
+          name: `Caller-${projectId}`,
+          scope: { kind: "projects", projectIds: [projectId] },
+          protocols: ["a2a"],
+          accessLevel: "full-access",
+          ...overrides,
+        }),
+      );
     });
 
   let rpcId = 0;

@@ -2,8 +2,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ProjectId,
+  ProviderInstanceId,
   type FideCreateEnvironmentApiKeyInput,
-  type FideClientProjectSettings,
+  type FideProjectA2ACard,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -15,28 +16,30 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../../config.ts";
 import { normalizeAllowedOrigins } from "./ClientAccessRpc.ts";
 import { ClientAccessStore, type ClientAccessRevocationEvent } from "./ClientAccessStore.ts";
+import { makeKeyInput } from "./ClientAccessStore.testkit.ts";
 
 const projectA = ProjectId.make("project-a");
 const projectB = ProjectId.make("project-b");
 const projectC = ProjectId.make("project-c");
 
-const settings: FideClientProjectSettings = {
-  enabled: true,
-  runtimeMode: "approval-required",
-  turnLimitSeconds: 600,
-  allowedOrigins: ["https://app.example.com"],
-};
+const card = (projectId: ProjectId, enabled = true): FideProjectA2ACard => ({
+  projectId,
+  enabled,
+  title: "Taylor",
+  description: "Plans trips from a client brief.",
+  requireAuthForCard: false,
+});
 
 const projectKeyInput = (
   projectIds: ReadonlyArray<ProjectId>,
   name: string,
-  overrides?: Partial<Pick<FideCreateEnvironmentApiKeyInput, "threadVisibility" | "accessLevel">>,
-): FideCreateEnvironmentApiKeyInput => ({
-  name,
-  scope: { kind: "projects", projectIds: [...projectIds] },
-  threadVisibility: overrides?.threadVisibility ?? "own-threads",
-  accessLevel: overrides?.accessLevel ?? "auto",
-});
+  overrides?: Partial<FideCreateEnvironmentApiKeyInput>,
+) =>
+  makeKeyInput({
+    name,
+    scope: { kind: "projects", projectIds: [...projectIds] },
+    ...overrides,
+  });
 
 // A fresh service instance over the same state directory.
 const makeStore = (base: string) =>
@@ -65,92 +68,263 @@ const run = <A, E>(
   effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | import("effect/Scope").Scope>,
 ) => effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
-it.effect("authenticates project, multi-project, and environment keys on matching scopes", () =>
+it.effect("verifies project, multi-project, and environment keys on matching scopes", () =>
   run(
     Effect.gen(function* () {
       const { store } = yield* setup;
-      yield* store.configure({ ...settings, projectId: projectA });
-      yield* store.configure({ ...settings, projectId: projectB });
-      yield* store.configure({ ...settings, projectId: projectC });
+      const verify = (presented: string, projectId?: ProjectId) =>
+        store.verifyKey({ presented, protocol: "sdk", projectId });
 
       const { key: singleKey, secret: singleSecret } = yield* store.createKey(
         projectKeyInput([projectA], "Single"),
       );
       assert.strictEqual(singleKey.prefix, `fide_proj_${singleKey.id}_`);
       assert.isTrue(singleSecret.startsWith(singleKey.prefix));
-      assert.deepStrictEqual(
-        yield* store.authenticate(projectA, singleSecret),
-        Option.some(singleKey),
-      );
-      assert.deepStrictEqual(yield* store.authenticateAny(singleSecret), Option.some(singleKey));
-      assert.isTrue(yield* store.isKeyActive(projectA, singleKey.id));
-      assert.isFalse(yield* store.isKeyActive(projectB, singleKey.id));
-      assert.isTrue(Option.isNone(yield* store.authenticate(projectB, singleSecret)));
-      assert.isTrue(
-        Option.isNone(yield* store.authenticate(projectA, `${singleSecret.slice(0, -1)}A`)),
-      );
-      assert.isTrue(Option.isNone(yield* store.authenticate(projectA, "not-a-key")));
+      assert.isTrue(singleKey.enabled);
+      assert.deepStrictEqual(singleKey.protocols, ["mcp", "sdk", "a2a"]);
+      assert.deepStrictEqual(yield* verify(singleSecret, projectA), {
+        ok: true,
+        key: { ...singleKey, lastUsedAt: singleKey.createdAt },
+      });
+      assert.strictEqual((yield* verify(singleSecret)).ok, true);
+      assert.deepStrictEqual(yield* verify(singleSecret, projectB), {
+        ok: false,
+        reason: "out-of-scope",
+      });
+      assert.deepStrictEqual(yield* verify(`${singleSecret.slice(0, -1)}A`, projectA), {
+        ok: false,
+        reason: "invalid",
+      });
+      assert.deepStrictEqual(yield* verify("not-a-key", projectA), {
+        ok: false,
+        reason: "invalid",
+      });
 
-      const { key: multiKey, secret: multiSecret } = yield* store.createKey(
+      const { secret: multiSecret } = yield* store.createKey(
         projectKeyInput([projectA, projectB], "Multi"),
       );
-      assert.deepStrictEqual(
-        yield* store.authenticate(projectA, multiSecret),
-        Option.some(multiKey),
-      );
-      assert.deepStrictEqual(
-        yield* store.authenticate(projectB, multiSecret),
-        Option.some(multiKey),
-      );
-      assert.isTrue(Option.isNone(yield* store.authenticate(projectC, multiSecret)));
+      assert.isTrue((yield* verify(multiSecret, projectA)).ok);
+      assert.isTrue((yield* verify(multiSecret, projectB)).ok);
+      assert.isFalse((yield* verify(multiSecret, projectC)).ok);
 
-      const { key: envKey, secret: envSecret } = yield* store.createKey({
-        name: "Env",
-        scope: { kind: "environment" },
-        threadVisibility: "all-threads",
-        accessLevel: "full-access",
-      });
+      // An environment key reaches projects created after it.
+      const { key: envKey, secret: envSecret } = yield* store.createKey(
+        makeKeyInput({ name: "Env", threadVisibility: "all-threads", accessLevel: "full-access" }),
+      );
       assert.strictEqual(envKey.prefix, `fide_env_${envKey.id}_`);
-      assert.deepStrictEqual(yield* store.authenticate(projectC, envSecret), Option.some(envKey));
-      assert.deepStrictEqual(yield* store.authenticateAny(envSecret), Option.some(envKey));
-
-      yield* store.configure({ ...settings, enabled: false, projectId: projectA });
-      assert.isTrue(Option.isNone(yield* store.authenticate(projectA, singleSecret)));
-      assert.isFalse(yield* store.isKeyActive(projectA, singleKey.id));
-      // MCP key auth still works when a project's Client API is disabled.
-      assert.deepStrictEqual(yield* store.authenticateAny(singleSecret), Option.some(singleKey));
+      assert.isTrue((yield* verify(envSecret, projectC)).ok);
     }),
   ),
 );
 
-it.effect("never writes the secret and keeps keys across a fresh service instance", () =>
+it.effect("gates keys by protocol and rejects disabled keys with a clear reason", () =>
   run(
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const { base, store, recordFile } = yield* setup;
-      yield* store.configure({ ...settings, projectId: projectA });
-      const { key, secret } = yield* store.createKey(projectKeyInput([projectA], "Catalina"));
-
-      const text = yield* fs.readFileString(recordFile);
-      assert.notInclude(text, secret.slice(key.prefix.length));
-      assert.strictEqual((yield* fs.stat(recordFile)).mode & 0o777, 0o600);
-
-      const reopened = yield* makeStore(base);
-      assert.deepStrictEqual(
-        yield* reopened.store.authenticate(projectA, secret),
-        Option.some(key),
+      const { store } = yield* setup;
+      const { key, secret } = yield* store.createKey(
+        projectKeyInput([projectA], "SDK only", { protocols: ["sdk"] }),
       );
-      const { projects, keys } = yield* reopened.store.list();
-      assert.deepStrictEqual(projects[0]?.keys, [key]);
-      assert.deepStrictEqual(keys, [key]);
-      assert.deepStrictEqual(projects[0]?.allowedOrigins, ["https://app.example.com"]);
-      assert.strictEqual(projects[0]?.turnLimitSeconds, 600);
+      const verify = (protocol: "mcp" | "sdk" | "a2a") =>
+        store.verifyKey({ presented: secret, protocol, projectId: projectA });
+      assert.isTrue((yield* verify("sdk")).ok);
+      assert.deepStrictEqual(yield* verify("mcp"), { ok: false, reason: "protocol-not-enabled" });
+      assert.deepStrictEqual(yield* verify("a2a"), { ok: false, reason: "protocol-not-enabled" });
+
+      yield* store.updateKey({
+        keyId: key.id,
+        ...projectKeyInput([projectA], "SDK only", { protocols: ["sdk"], enabled: false }),
+      });
+      assert.deepStrictEqual(yield* verify("sdk"), { ok: false, reason: "disabled" });
+      // Disabling keeps the key and its secret; re-enabling restores access.
+      yield* store.updateKey({
+        keyId: key.id,
+        ...projectKeyInput([projectA], "SDK only", { protocols: ["sdk"] }),
+      });
+      assert.isTrue((yield* verify("sdk")).ok);
+    }),
+  ),
+);
+
+it.effect("allows an origin only while an enabled sdk key covering the project lists it", () =>
+  run(
+    Effect.gen(function* () {
+      const { store } = yield* setup;
+      const origin = "https://app.example.com";
+      const allowed = (projectId: ProjectId, candidate = origin) =>
+        store.isOriginAllowedForProject(projectId, candidate);
+
+      assert.isFalse(yield* allowed(projectA));
+      const { key } = yield* store.createKey(
+        projectKeyInput([projectA], "Browser", { allowedOrigins: [origin] }),
+      );
+      assert.isTrue(yield* allowed(projectA));
+      assert.isFalse(yield* allowed(projectB));
+      assert.isFalse(yield* allowed(projectA, "https://other.example.com"));
+
+      yield* store.updateKey({
+        keyId: key.id,
+        ...projectKeyInput([projectA], "Browser", {
+          allowedOrigins: [origin],
+          protocols: ["a2a"],
+        }),
+      });
+      assert.isFalse(yield* allowed(projectA));
+      yield* store.updateKey({
+        keyId: key.id,
+        ...projectKeyInput([projectA], "Browser", { allowedOrigins: [origin], enabled: false }),
+      });
+      assert.isFalse(yield* allowed(projectA));
+
+      // An environment key covers projects created later.
+      yield* store.createKey(makeKeyInput({ name: "Env", allowedOrigins: [origin] }));
+      assert.isTrue(yield* allowed(projectC));
     }),
   ),
 );
 
 it.effect(
-  "emits revocation events on key revoke, project disable, and retainProjects (failing closed on empty project set)",
+  "never writes the secret and keeps keys and Agent Cards across a fresh service instance",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { base, store, recordFile } = yield* setup;
+        const { key, secret } = yield* store.createKey(
+          projectKeyInput([projectA], "Catalina", {
+            turnLimitSeconds: 120,
+            allowedOrigins: ["https://app.example.com"],
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          }),
+        );
+        yield* store.configureA2ACard(card(projectA));
+
+        const text = yield* fs.readFileString(recordFile);
+        assert.notInclude(text, secret.slice(key.prefix.length));
+        assert.strictEqual((yield* fs.stat(recordFile)).mode & 0o777, 0o600);
+        assert.strictEqual(JSON.parse(text).version, 2);
+
+        const reopened = yield* makeStore(base);
+        const verified = yield* reopened.store.verifyKey({
+          presented: secret,
+          protocol: "sdk",
+          projectId: projectA,
+        });
+        assert.deepStrictEqual(verified, {
+          ok: true,
+          key: { ...key, lastUsedAt: key.createdAt },
+        });
+        const listed = yield* reopened.store.list();
+        assert.strictEqual(listed.keys[0]?.turnLimitSeconds, 120);
+        assert.deepStrictEqual(listed.keys[0]?.allowedOrigins, ["https://app.example.com"]);
+        assert.deepStrictEqual(listed.keys[0]?.modelSelection, key.modelSelection);
+        assert.deepStrictEqual(listed.a2aCards, [card(projectA)]);
+        assert.deepStrictEqual(
+          yield* reopened.store.getA2ACard(projectA),
+          Option.some(card(projectA)),
+        );
+        assert.isTrue(Option.isNone(yield* reopened.store.getA2ACard(projectB)));
+      }),
+    ),
+);
+
+it.effect(
+  "emits revocation events on revoke, disable, and access loss, and for deleted projects",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { store } = yield* setup;
+        const events: ClientAccessRevocationEvent[] = [];
+        const unsubscribe = store.onAccessRevoked((event) => events.push(event));
+        const base = (keyId: string, name: string) => ({
+          keyId,
+          ...projectKeyInput([projectA, projectB], name),
+        });
+
+        const { key } = yield* store.createKey(projectKeyInput([projectA, projectB], "Catalina"));
+        // Rename, turn limit, model, and widening keep open streams.
+        yield* store.updateKey({
+          ...base(key.id, "Renamed"),
+          turnLimitSeconds: 90,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          allowedOrigins: ["https://app.example.com"],
+        });
+        assert.deepStrictEqual(events, []);
+
+        const reductions: ReadonlyArray<Partial<FideCreateEnvironmentApiKeyInput>> = [
+          { enabled: false },
+          { protocols: ["mcp", "sdk"] },
+          { protocols: ["mcp", "a2a"] },
+          { scope: { kind: "projects", projectIds: [projectA] } },
+          { accessLevel: "read-only" },
+          { threadVisibility: "all-threads" },
+        ];
+        for (const reduction of reductions) {
+          // Restore full access first so each change is one reduction.
+          yield* store.updateKey({
+            ...base(key.id, "Renamed"),
+            allowedOrigins: ["https://app.example.com"],
+            accessLevel: "auto",
+          });
+          events.length = 0;
+          yield* store.updateKey({
+            ...base(key.id, "Renamed"),
+            allowedOrigins: ["https://app.example.com"],
+            ...reduction,
+          });
+          assert.deepStrictEqual(
+            events,
+            [{ kind: "key-revoked", keyId: key.id }],
+            JSON.stringify(reduction),
+          );
+        }
+
+        events.length = 0;
+        yield* store.updateKey({ ...base(key.id, "Renamed"), allowedOrigins: [] });
+        assert.deepStrictEqual(events, [{ kind: "key-revoked", keyId: key.id }]);
+
+        events.length = 0;
+        yield* store.revokeKey({ keyId: key.id });
+        assert.deepStrictEqual(events, [{ kind: "key-revoked", keyId: key.id }]);
+        unsubscribe();
+      }),
+    ),
+);
+
+it.effect("drops Agent Cards of deleted projects and fails closed on emptied keys", () =>
+  run(
+    Effect.gen(function* () {
+      const { store } = yield* setup;
+      const events: ClientAccessRevocationEvent[] = [];
+      const unsubscribe = store.onAccessRevoked((event) => events.push(event));
+
+      yield* store.configureA2ACard(card(projectA));
+      yield* store.configureA2ACard(card(projectB));
+      const { key: keyB, secret: secretB } = yield* store.createKey(
+        projectKeyInput([projectB], "OnlyB"),
+      );
+      yield* store.retainProjects([projectA]);
+      unsubscribe();
+
+      assert.deepStrictEqual(events, [
+        { kind: "a2a-disabled", projectId: projectB },
+        { kind: "key-revoked", keyId: keyB.id },
+      ]);
+      assert.deepStrictEqual((yield* store.list()).a2aCards, [card(projectA)]);
+      // Deleting projectB emptied keyB's scope: it never becomes environment-wide.
+      assert.deepStrictEqual(
+        yield* store.verifyKey({ presented: secretB, protocol: "sdk", projectId: projectB }),
+        { ok: false, reason: "out-of-scope" },
+      );
+      assert.deepStrictEqual(yield* store.verifyKey({ presented: secretB, protocol: "mcp" }), {
+        ok: false,
+        reason: "out-of-scope",
+      });
+    }),
+  ),
+);
+
+it.effect(
+  "emits a2a-disabled only when an enabled Agent Card is switched off, and keeps its metadata",
   () =>
     run(
       Effect.gen(function* () {
@@ -158,120 +332,27 @@ it.effect(
         const events: ClientAccessRevocationEvent[] = [];
         const unsubscribe = store.onAccessRevoked((event) => events.push(event));
 
-        yield* store.configure({ ...settings, projectId: projectA });
-        yield* store.configure({ ...settings, projectId: projectB });
-        const { key: keyA } = yield* store.createKey(projectKeyInput([projectA], "Catalina"));
-        const { key: keyB, secret: secretB } = yield* store.createKey(
-          projectKeyInput([projectB], "OnlyB"),
-        );
-
-        yield* store.revokeKey({ keyId: keyA.id });
-        yield* store.configure({ ...settings, enabled: false, projectId: projectA });
-        yield* store.retainProjects([projectA]);
+        yield* store.configureA2ACard(card(projectA));
+        yield* store.configureA2ACard(card(projectA, false));
+        // Already off: turning it off again emits nothing.
+        yield* store.configureA2ACard(card(projectA, false));
+        yield* store.configureA2ACard(card(projectA));
+        yield* store.configureA2ACard({ ...card(projectA), enabled: false });
         unsubscribe();
 
         assert.deepStrictEqual(events, [
-          { kind: "key-revoked", keyId: keyA.id },
-          { kind: "project-disabled", projectId: projectA },
-          { kind: "project-disabled", projectId: projectB },
-          { kind: "key-revoked", keyId: keyB.id },
+          { kind: "a2a-disabled", projectId: projectA },
+          { kind: "a2a-disabled", projectId: projectA },
         ]);
-        // Deleting projectB emptied keyB's scope -> fails closed (never becomes environment-wide).
-        assert.isTrue(Option.isNone(yield* store.authenticateAny(secretB)));
-        assert.isFalse(yield* store.isKeyActiveAny(keyB.id));
+        assert.deepStrictEqual((yield* store.list()).a2aCards, [card(projectA, false)]);
       }),
     ),
-);
-
-const a2a = {
-  title: "Taylor",
-  description: "Plans trips from a client brief.",
-  requireAuthForCard: false,
-} as const;
-
-it.effect("migrates a v1 record file (existing keys become single-project own-threads keys)", () =>
-  run(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { store, recordFile } = yield* setup;
-      yield* fs.makeDirectory(path.dirname(recordFile), { recursive: true });
-      yield* fs.writeFileString(
-        recordFile,
-        JSON.stringify({
-          version: 1,
-          projects: [
-            {
-              ...settings,
-              projectId: projectA,
-              keys: [
-                {
-                  id: "0123456789abcdef",
-                  name: "Legacy",
-                  salt: "AAAAAAAAAAAAAAAAAAAAAA",
-                  hash: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-                  createdAt: "2026-12-01T00:00:00.000Z",
-                },
-              ],
-            },
-          ],
-        }),
-      );
-      const { projects, keys } = yield* store.list();
-      assert.strictEqual(projects[0]?.enabled, true);
-      assert.isFalse(projects[0] !== undefined && "a2a" in projects[0]);
-      assert.strictEqual(keys.length, 1);
-      assert.deepStrictEqual(keys[0]?.scope, { kind: "projects", projectIds: [projectA] });
-      assert.strictEqual(keys[0]?.threadVisibility, "own-threads");
-      assert.strictEqual(keys[0]?.accessLevel, settings.runtimeMode);
-    }),
-  ),
-);
-
-it.effect("keeps A2A settings across a fresh service instance", () =>
-  run(
-    Effect.gen(function* () {
-      const { base, store } = yield* setup;
-      yield* store.configure({ ...settings, a2a, projectId: projectA });
-      const reopened = yield* makeStore(base);
-      const entry = yield* reopened.store.get(projectA);
-      assert.deepStrictEqual(
-        Option.map(entry, (value) => value.a2a),
-        Option.some(a2a),
-      );
-    }),
-  ),
-);
-
-it.effect("emits a2a-disabled when A2A is removed, and project-disabled when the project is", () =>
-  run(
-    Effect.gen(function* () {
-      const { store } = yield* setup;
-      const events: ClientAccessRevocationEvent[] = [];
-      const unsubscribe = store.onAccessRevoked((event) => events.push(event));
-
-      yield* store.configure({ ...settings, a2a, projectId: projectA });
-      yield* store.configure({ ...settings, projectId: projectA });
-      // Already off: removing it again emits nothing.
-      yield* store.configure({ ...settings, projectId: projectA });
-      yield* store.configure({ ...settings, a2a, projectId: projectA });
-      // Disabling the project ends every stream, so it is reported once, as project-disabled.
-      yield* store.configure({ ...settings, enabled: false, projectId: projectA });
-      unsubscribe();
-
-      assert.deepStrictEqual(events, [
-        { kind: "a2a-disabled", projectId: projectA },
-        { kind: "project-disabled", projectId: projectA },
-      ]);
-    }),
-  ),
 );
 
 it.effect("revokes a key, and fails loudly for unknown keys and duplicate names", () =>
   run(
     Effect.gen(function* () {
       const { store } = yield* setup;
-      yield* store.configure({ ...settings, projectId: projectA });
       const { key, secret } = yield* store.createKey(projectKeyInput([projectA], "Catalina"));
       const duplicate = yield* Effect.flip(
         store.createKey(projectKeyInput([projectA], "Catalina")),
@@ -279,8 +360,11 @@ it.effect("revokes a key, and fails loudly for unknown keys and duplicate names"
       assert.include(duplicate.message, "already exists");
 
       yield* store.revokeKey({ keyId: key.id });
-      assert.isTrue(Option.isNone(yield* store.authenticate(projectA, secret)));
-      assert.isFalse(yield* store.isKeyActive(projectA, key.id));
+      assert.deepStrictEqual(
+        yield* store.verifyKey({ presented: secret, protocol: "sdk", projectId: projectA }),
+        { ok: false, reason: "invalid" },
+      );
+      assert.isTrue(Option.isNone(yield* store.lookupKey(key.id)));
       const again = yield* Effect.flip(store.revokeKey({ keyId: key.id }));
       assert.include(again.message, "may already be revoked");
     }),
@@ -288,78 +372,53 @@ it.effect("revokes a key, and fails loudly for unknown keys and duplicate names"
 );
 
 it.effect(
-  "updates key name, scope, permissions, and thread visibility while keeping the secret valid",
+  "updates a key's settings, preserving its secret and prefix, and clears the model override",
   () =>
     run(
       Effect.gen(function* () {
         const { store } = yield* setup;
-        yield* store.configure({ ...settings, projectId: projectA });
-        yield* store.configure({ ...settings, projectId: projectB });
-        const { key, secret } = yield* store.createKey(projectKeyInput([projectA], "Catalina"));
+        const { key, secret } = yield* store.createKey(
+          projectKeyInput([projectA], "Catalina", {
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          }),
+        );
         yield* store.createKey(projectKeyInput([projectA], "Other"));
 
-        const events: ClientAccessRevocationEvent[] = [];
-        const unsubscribe = store.onAccessRevoked((event) => events.push(event));
-
-        // Pure rename keeps active streams untouched.
-        const renamed = yield* store.updateKey({
-          keyId: key.id,
-          name: "Catalina v2",
-          scope: { kind: "projects", projectIds: [projectA] },
-          accessLevel: "auto",
-          threadVisibility: "own-threads",
-        });
-        assert.strictEqual(renamed.name, "Catalina v2");
-        assert.strictEqual(renamed.prefix, key.prefix);
-        assert.deepStrictEqual(events, []);
-
-        // Switching from project-scoped to environment-scoped preserves prefix and keeps the original secret working.
         const widened = yield* store.updateKey({
           keyId: key.id,
-          name: "Catalina v2",
-          scope: { kind: "environment" },
-          accessLevel: "full-access",
-          threadVisibility: "all-threads",
+          ...makeKeyInput({
+            name: "Catalina v2",
+            accessLevel: "full-access",
+            threadVisibility: "all-threads",
+            turnLimitSeconds: 45,
+            protocols: ["sdk", "sdk"],
+          }),
         });
         assert.strictEqual(widened.prefix, key.prefix);
+        assert.strictEqual(widened.name, "Catalina v2");
         assert.deepStrictEqual(widened.scope, { kind: "environment" });
         assert.strictEqual(widened.accessLevel, "full-access");
         assert.strictEqual(widened.threadVisibility, "all-threads");
-        assert.deepStrictEqual(events, [{ kind: "key-revoked", keyId: key.id }]);
+        assert.strictEqual(widened.turnLimitSeconds, 45);
+        assert.deepStrictEqual(widened.protocols, ["sdk"]);
+        assert.isUndefined(widened.modelSelection);
+        assert.strictEqual(widened.createdAt, key.createdAt);
 
-        const authB = yield* store.authenticate(projectB, secret);
-        assert.isTrue(Option.isSome(authB));
-        if (Option.isSome(authB)) {
-          assert.strictEqual(authB.value.id, key.id);
-          assert.strictEqual(authB.value.accessLevel, "full-access");
-          assert.strictEqual(authB.value.threadVisibility, "all-threads");
-        }
+        const verified = yield* store.verifyKey({
+          presented: secret,
+          protocol: "sdk",
+          projectId: projectB,
+        });
+        assert.isTrue(verified.ok);
 
-        // Duplicate name against another key fails loudly.
         const dup = yield* Effect.flip(
-          store.updateKey({
-            keyId: key.id,
-            name: "Other",
-            scope: { kind: "environment" },
-            accessLevel: "full-access",
-            threadVisibility: "all-threads",
-          }),
+          store.updateKey({ keyId: key.id, ...makeKeyInput({ name: "Other" }) }),
         );
         assert.include(dup.message, "already exists");
-
-        // Unknown key fails loudly.
         const missing = yield* Effect.flip(
-          store.updateKey({
-            keyId: "0000000000000000",
-            name: "Missing",
-            scope: { kind: "environment" },
-            accessLevel: "auto",
-            threadVisibility: "own-threads",
-          }),
+          store.updateKey({ keyId: "0000000000000000", ...makeKeyInput({ name: "Missing" }) }),
         );
         assert.include(missing.message, "was not found");
-
-        unsubscribe();
       }),
     ),
 );
@@ -395,3 +454,24 @@ it("validates and deduplicates allowedOrigins", () => {
   const notUrl = normalizeAllowedOrigins(["not-a-url"]);
   assert.isFalse(notUrl.ok);
 });
+
+it.effect("records and throttles lastUsedAt on key verification", () =>
+  run(
+    Effect.gen(function* () {
+      const { store } = yield* setup;
+      const { key, secret } = yield* store.createKey(projectKeyInput([projectA], "Catalina"));
+      assert.isUndefined(key.lastUsedAt);
+
+      const first = yield* store.verifyKey({ presented: secret, protocol: "mcp" });
+      assert.isTrue(first.ok);
+      if (!first.ok) return;
+      assert.isString(first.key.lastUsedAt);
+      assert.strictEqual((yield* store.list()).keys[0]?.lastUsedAt, first.key.lastUsedAt);
+
+      // An immediate repeat is throttled and keeps the same timestamp.
+      const second = yield* store.verifyKey({ presented: secret, protocol: "mcp" });
+      assert.isTrue(second.ok);
+      if (second.ok) assert.strictEqual(second.key.lastUsedAt, first.key.lastUsedAt);
+    }),
+  ),
+);

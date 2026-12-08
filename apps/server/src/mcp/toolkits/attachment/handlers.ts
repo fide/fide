@@ -101,11 +101,6 @@ export const layer = McpToolAccess.toLayer(
               "t3_thread_send_attachments",
               projectId,
             );
-            yield* McpExternalRunGuard.checkMcpProjectRuntimeCeiling({
-              scope,
-              projectId,
-              targetRuntimeMode: projection.thread.runtimeMode,
-            });
             const attachments = yield* resolveAttachmentReferences(
               input.attachments,
               projection.messages.flatMap((message) => message.attachments),

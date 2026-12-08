@@ -68,7 +68,6 @@ export class ExternalTurnRegistry extends Context.Service<
     ) => Effect.Effect<void>;
     readonly releaseRun: (runId: RunId) => Effect.Effect<void>;
     readonly interruptForCredential: (credentialId: string) => Effect.Effect<void>;
-    readonly interruptForProject: (projectId: ProjectId) => Effect.Effect<void>;
     /**
      * Acquires the single personal-OAuth external turn slot when the environment is `Only me`
      * and `instanceId` resolves to personal OAuth. Returns a release effect (no-op for commercial
@@ -181,8 +180,6 @@ export class ExternalTurnRegistry extends Context.Service<
         if (event.kind === "key-revoked") {
           const credentialId = `key:${event.keyId}`;
           runFork(interruptMatching((run) => run.credentialId === credentialId));
-        } else if (event.kind === "project-disabled") {
-          runFork(interruptMatching((run) => run.projectId === event.projectId));
         }
       });
       yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
@@ -229,11 +226,6 @@ export class ExternalTurnRegistry extends Context.Service<
         interruptForCredential: Effect.fn("ExternalTurnRegistry.interruptForCredential")(
           function* (credentialId) {
             yield* interruptMatching((run) => run.credentialId === credentialId);
-          },
-        ),
-        interruptForProject: Effect.fn("ExternalTurnRegistry.interruptForProject")(
-          function* (projectId) {
-            yield* interruptMatching((run) => run.projectId === projectId);
           },
         ),
         acquirePersonalOAuthSlot: Effect.fn("ExternalTurnRegistry.acquirePersonalOAuthSlot")(

@@ -82,3 +82,11 @@ export function a2aAgentCardUrl(
     base.origin,
   ).toString();
 }
+
+/** The environment's MCP URL, or `null` for non-direct relay/SSH connections. */
+export function mcpEndpointUrl(connection: ClientEndpointConnection): string | null {
+  if (!isDirectConnection(connection)) {
+    return null;
+  }
+  return new URL("/mcp", new URL(connection.httpBaseUrl).origin).toString();
+}

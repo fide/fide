@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId, type FideEnvironmentApiKey } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -11,7 +11,7 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { eventStreamResponse } from "../../eventStreamResponse.ts";
 import { SandboxActivity } from "../SandboxActivity.ts";
-import { ClientAccessStore } from "./ClientAccessStore.ts";
+import { ClientAccessStore, keyAccessDenial, type KeyDenialReason } from "./ClientAccessStore.ts";
 import { ClientTokenError, ClientTokenService } from "./ClientTokenService.ts";
 import { type HeadlessStreamEvent } from "./HeadlessStreamProjector.ts";
 import { HeadlessTurnError, HeadlessTurnRunner } from "./HeadlessTurnRunner.ts";
@@ -123,37 +123,59 @@ const corsHeadersForOrigin = (origin: string): Record<string, string> => ({
   vary: "Origin",
 });
 
-const resolveCorsHeaders = Effect.fn("ClientApiServer.resolveCorsHeaders")(function* (
+const storeFailure = (cause: unknown) =>
+  Effect.logError("Client API could not read its access record.", cause).pipe(
+    Effect.as(
+      jsonError(500, "INTERNAL_ERROR", "The Client API could not read its access settings."),
+    ),
+  );
+
+const keyDenialResponse = (reason: KeyDenialReason, corsHeaders: Record<string, string>) =>
+  reason === "disabled"
+    ? jsonError(401, "KEY_DISABLED", "This Environment API key is disabled.", corsHeaders)
+    : reason === "protocol-not-enabled"
+      ? jsonError(
+          403,
+          "PROTOCOL_NOT_ENABLED",
+          "This Environment API key is not enabled for the Client SDK.",
+          corsHeaders,
+        )
+      : jsonError(
+          403,
+          "PROJECT_NOT_IN_SCOPE",
+          "This Environment API key does not cover this project.",
+          corsHeaders,
+        );
+
+const originNotAllowed = (corsHeaders: Record<string, string>) =>
+  jsonError(
+    403,
+    "ORIGIN_NOT_ALLOWED",
+    "Request origin is not allowed for this Environment API key.",
+    corsHeaders,
+  );
+
+/**
+ * CORS headers for `origin` while any enabled Client SDK key covering the project lists it, else
+ * none. Preflights are refused without them; token errors just go out unreadable to other origins.
+ */
+const projectCorsHeaders = Effect.fn("ClientApiServer.projectCorsHeaders")(function* (
   projectId: ProjectId,
-  originHeader: string | undefined,
+  origin: string | undefined,
 ) {
+  if (origin === undefined) {
+    return { ok: true as const, allowed: true, headers: {} as Record<string, string> };
+  }
   const store = yield* ClientAccessStore;
-  const entryOpt = yield* store.get(projectId).pipe(Effect.option);
-  if (Option.isNone(entryOpt) || Option.isNone(entryOpt.value) || !entryOpt.value.value.enabled) {
-    return {
-      ok: false as const,
-      response: jsonError(
-        404,
-        "PROJECT_NOT_ENABLED",
-        "Client API is not enabled for this project.",
-      ),
-    };
+  const allowed = yield* store.isOriginAllowedForProject(projectId, origin).pipe(Effect.result);
+  if (allowed._tag === "Failure") {
+    return { ok: false as const, response: yield* storeFailure(allowed.failure) };
   }
-  const entry = entryOpt.value.value;
-  if (!originHeader) {
-    return { ok: true as const, headers: {} as Record<string, string> };
-  }
-  if (!entry.allowedOrigins.includes(originHeader)) {
-    return {
-      ok: false as const,
-      response: jsonError(
-        403,
-        "ORIGIN_NOT_ALLOWED",
-        "Request origin is not allowed for this project.",
-      ),
-    };
-  }
-  return { ok: true as const, headers: corsHeadersForOrigin(originHeader) };
+  return {
+    ok: true as const,
+    allowed: allowed.success,
+    headers: allowed.success ? corsHeadersForOrigin(origin) : ({} as Record<string, string>),
+  };
 });
 
 const tokenErrorResponse = (error: ClientTokenError, corsHeaders: Record<string, string>) =>
@@ -161,7 +183,7 @@ const tokenErrorResponse = (error: ClientTokenError, corsHeaders: Record<string,
 
 const turnErrorResponse = (error: HeadlessTurnError, corsHeaders: Record<string, string>) => {
   const status =
-    error.code === "PROJECT_NOT_ENABLED" ||
+    error.code === "PROJECT_NOT_FOUND" ||
     error.code === "THREAD_NOT_FOUND" ||
     error.code === "RUN_NOT_FOUND"
       ? 404
@@ -182,17 +204,13 @@ const encodeHeadlessEvent = (event: HeadlessStreamEvent) => Effect.succeed(JSON.
 const makeRevocableSseResponse = Effect.fn("ClientApiServer.makeRevocableSseResponse")(
   function* (input: {
     readonly store: ClientAccessStore["Service"];
-    readonly projectId: ProjectId;
     readonly keyId: string;
     readonly events: Stream.Stream<HeadlessStreamEvent>;
     readonly corsHeaders: Record<string, string>;
   }) {
     const revoked = yield* Deferred.make<void>();
     const unsubscribe = input.store.onAccessRevoked((event) => {
-      if (
-        (event.kind === "project-disabled" && event.projectId === input.projectId) ||
-        (event.kind === "key-revoked" && event.keyId === input.keyId)
-      ) {
+      if (event.kind === "key-revoked" && event.keyId === input.keyId) {
         Deferred.doneUnsafe(revoked, Effect.void);
       }
     });
@@ -226,20 +244,21 @@ const mintTokenHandler = Effect.gen(function* () {
   if (projectId === null) {
     return jsonError(400, "INVALID_REQUEST", "Missing projectId.");
   }
-  const store = yield* ClientAccessStore;
-  const entryOpt = yield* store.get(projectId).pipe(Effect.option);
-  if (Option.isNone(entryOpt) || Option.isNone(entryOpt.value) || !entryOpt.value.value.enabled) {
-    return jsonError(404, "PROJECT_NOT_ENABLED", "Client API is not enabled for this project.");
-  }
   const apiKey = extractBearerOrApiKey(request.headers);
   if (apiKey === null) {
-    return jsonError(401, "UNAUTHORIZED", "Missing project API key.");
+    return jsonError(401, "UNAUTHORIZED", "Missing Environment API key.");
   }
-  const authKeyOpt = yield* store.authenticate(projectId, apiKey).pipe(Effect.option);
-  if (Option.isNone(authKeyOpt) || Option.isNone(authKeyOpt.value)) {
-    return jsonError(401, "UNAUTHORIZED", "Invalid project API key.");
+  const store = yield* ClientAccessStore;
+  const verified = yield* store
+    .verifyKey({ presented: apiKey, protocol: "sdk", projectId })
+    .pipe(Effect.result);
+  if (verified._tag === "Failure") return yield* storeFailure(verified.failure);
+  if (!verified.success.ok) {
+    return verified.success.reason === "invalid"
+      ? jsonError(401, "UNAUTHORIZED", "Invalid Environment API key.")
+      : keyDenialResponse(verified.success.reason, {});
   }
-  const key = authKeyOpt.value.value;
+  const key = verified.success.key;
   const rawBody = yield* readJsonBody;
   const parsedBody =
     Option.isSome(rawBody) && rawBody.value !== undefined
@@ -256,6 +275,7 @@ const mintTokenHandler = Effect.gen(function* () {
       ...(body.threadId ? { threadId: ThreadId.make(body.threadId) } : {}),
       ...(body.title ? { title: body.title } : {}),
       callerAccess: key.accessLevel,
+      modelSelection: key.modelSelection,
       threadVisibility: key.threadVisibility,
       credentialId: mcpKeyCredentialId(key.id),
     })
@@ -270,8 +290,6 @@ const mintTokenHandler = Effect.gen(function* () {
       keyId: key.id,
       threadId: threadIdResult.success,
       ttlSeconds: body.ttlSeconds,
-      accessLevel: key.accessLevel,
-      threadVisibility: key.threadVisibility,
       metadata: body.metadata,
     })
     .pipe(Effect.result);
@@ -286,8 +304,9 @@ const preflightHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const ids = extractProjectAndThreadIds(request.url);
   if (ids === null) return jsonError(400, "INVALID_REQUEST", "Missing project or thread ID.");
-  const cors = yield* resolveCorsHeaders(ids.projectId, request.headers["origin"]);
+  const cors = yield* projectCorsHeaders(ids.projectId, request.headers["origin"]);
   if (!cors.ok) return cors.response;
+  if (!cors.allowed) return originNotAllowed({});
   return HttpServerResponse.empty({ status: 204, headers: { ...NO_STORE, ...cors.headers } });
 });
 
@@ -302,7 +321,8 @@ const authenticateBrowserThreadRequest = Effect.fn(
       response: jsonError(400, "INVALID_REQUEST", "Missing project or thread ID."),
     };
   }
-  const cors = yield* resolveCorsHeaders(ids.projectId, request.headers["origin"]);
+  const origin = request.headers["origin"];
+  const cors = yield* projectCorsHeaders(ids.projectId, origin);
   if (!cors.ok) return { ok: false as const, response: cors.response };
   const token = extractBearerToken(request.headers);
   if (token === null) {
@@ -321,12 +341,43 @@ const authenticateBrowserThreadRequest = Effect.fn(
       response: tokenErrorResponse(claimsResult.failure, cors.headers),
     };
   }
+  const claims = claimsResult.success;
+  // Read per request, so a disabled, narrowed, or deleted key stops working at once.
+  const store = yield* ClientAccessStore;
+  const keyResult = yield* store.lookupKey(claims.keyId).pipe(Effect.result);
+  if (keyResult._tag === "Failure") {
+    return { ok: false as const, response: yield* storeFailure(keyResult.failure) };
+  }
+  if (Option.isNone(keyResult.success)) {
+    return {
+      ok: false as const,
+      response: jsonError(
+        401,
+        "KEY_REVOKED",
+        "The Environment API key that minted this token has been revoked.",
+        cors.headers,
+      ),
+    };
+  }
+  const key: FideEnvironmentApiKey = keyResult.success.value;
+  // Only an origin this key lists may read its responses, errors included.
+  const keyOriginAllowed = origin === undefined || key.allowedOrigins.includes(origin);
+  const keyCors =
+    origin !== undefined && keyOriginAllowed
+      ? corsHeadersForOrigin(origin)
+      : ({} as Record<string, string>);
+  const denial = keyAccessDenial(key, "sdk", ids.projectId);
+  if (denial !== undefined) {
+    return { ok: false as const, response: keyDenialResponse(denial, keyCors) };
+  }
+  if (!keyOriginAllowed) return { ok: false as const, response: originNotAllowed({}) };
   return {
     ok: true as const,
     projectId: ids.projectId,
     threadId: ids.threadId,
-    claims: claimsResult.success,
-    corsHeaders: cors.headers,
+    claims,
+    key,
+    corsHeaders: keyCors,
   };
 });
 
@@ -355,9 +406,10 @@ const sendMessageHandler = Effect.gen(function* () {
       text: body.text,
       messageId: body.messageId,
       metadata: mergedMetadata,
-      callerAccess: auth.claims.accessLevel,
-      threadVisibility: auth.claims.threadVisibility,
-      credentialId: mcpKeyCredentialId(auth.claims.keyId),
+      callerAccess: auth.key.accessLevel,
+      turnLimitSeconds: auth.key.turnLimitSeconds,
+      threadVisibility: auth.key.threadVisibility,
+      credentialId: mcpKeyCredentialId(auth.key.id),
     })
     .pipe(Effect.result);
   if (dispatched._tag === "Failure") {
@@ -374,8 +426,7 @@ const sendMessageHandler = Effect.gen(function* () {
   });
   return yield* makeRevocableSseResponse({
     store,
-    projectId: auth.projectId,
-    keyId: auth.claims.keyId,
+    keyId: auth.key.id,
     events,
     corsHeaders: auth.corsHeaders,
   });
@@ -390,8 +441,9 @@ const streamActiveRunHandler = Effect.gen(function* () {
     .subscribeActiveRun({
       projectId: auth.projectId,
       threadId: auth.threadId,
-      threadVisibility: auth.claims.threadVisibility,
-      credentialId: mcpKeyCredentialId(auth.claims.keyId),
+      turnLimitSeconds: auth.key.turnLimitSeconds,
+      threadVisibility: auth.key.threadVisibility,
+      credentialId: mcpKeyCredentialId(auth.key.id),
     })
     .pipe(Effect.result);
   if (subscribed._tag === "Failure") {
@@ -400,8 +452,7 @@ const streamActiveRunHandler = Effect.gen(function* () {
   const store = yield* ClientAccessStore;
   return yield* makeRevocableSseResponse({
     store,
-    projectId: auth.projectId,
-    keyId: auth.claims.keyId,
+    keyId: auth.key.id,
     events: subscribed.success.stream,
     corsHeaders: auth.corsHeaders,
   });
@@ -416,8 +467,8 @@ const historyHandler = Effect.gen(function* () {
     .getHistory({
       projectId: auth.projectId,
       threadId: auth.threadId,
-      threadVisibility: auth.claims.threadVisibility,
-      credentialId: mcpKeyCredentialId(auth.claims.keyId),
+      threadVisibility: auth.key.threadVisibility,
+      credentialId: mcpKeyCredentialId(auth.key.id),
     })
     .pipe(Effect.result);
   if (turns._tag === "Failure") {
@@ -438,9 +489,9 @@ const cancelHandler = Effect.gen(function* () {
     .cancelRun({
       projectId: auth.projectId,
       threadId: auth.threadId,
-      callerAccess: auth.claims.accessLevel,
-      threadVisibility: auth.claims.threadVisibility,
-      credentialId: mcpKeyCredentialId(auth.claims.keyId),
+      callerAccess: auth.key.accessLevel,
+      threadVisibility: auth.key.threadVisibility,
+      credentialId: mcpKeyCredentialId(auth.key.id),
     })
     .pipe(Effect.result);
   if (cancelled._tag === "Failure") {

@@ -1,10 +1,5 @@
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  AuthMcpClientAccess,
-  FideClientThreadVisibility,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -14,7 +9,6 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as PayloadSigner from "../../auth/PayloadSigner.ts";
-import { ClientAccessStore } from "./ClientAccessStore.ts";
 
 const DEFAULT_CLIENT_TOKEN_TTL_SECONDS = 900;
 const MIN_CLIENT_TOKEN_TTL_SECONDS = 60;
@@ -23,21 +17,10 @@ const MAX_CLIENT_TOKEN_TTL_SECONDS = 3600;
 const TOKEN_PREFIX = "fclt_";
 const SIGNING_SECRET_NAME = "fide-client-token-signing-key";
 
-export type ClientTokenErrorCode =
-  | "INVALID_TOKEN"
-  | "TOKEN_EXPIRED"
-  | "KEY_REVOKED"
-  | "PROJECT_DISABLED"
-  | "SIGNING_KEY_ERROR";
+export type ClientTokenErrorCode = "INVALID_TOKEN" | "TOKEN_EXPIRED" | "SIGNING_KEY_ERROR";
 
 export class ClientTokenError extends Schema.TaggedError<ClientTokenError>()("ClientTokenError", {
-  code: Schema.Literals([
-    "INVALID_TOKEN",
-    "TOKEN_EXPIRED",
-    "KEY_REVOKED",
-    "PROJECT_DISABLED",
-    "SIGNING_KEY_ERROR",
-  ]),
+  code: Schema.Literals(["INVALID_TOKEN", "TOKEN_EXPIRED", "SIGNING_KEY_ERROR"]),
   message: Schema.String,
 }) {}
 
@@ -48,8 +31,6 @@ const TokenPayload = Schema.Struct({
   threadId: ThreadId,
   iat: Schema.Number,
   exp: Schema.Number,
-  accessLevel: Schema.optional(AuthMcpClientAccess),
-  threadVisibility: Schema.optional(FideClientThreadVisibility),
   metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 });
 export type ClientTokenClaims = typeof TokenPayload.Type;
@@ -72,8 +53,6 @@ export class ClientTokenService extends Context.Service<
       readonly keyId: string;
       readonly threadId: ThreadId;
       readonly ttlSeconds?: number | undefined;
-      readonly accessLevel?: AuthMcpClientAccess | undefined;
-      readonly threadVisibility?: FideClientThreadVisibility | undefined;
       readonly metadata?: Readonly<Record<string, unknown>> | undefined;
     }) => Effect.Effect<
       {
@@ -84,6 +63,7 @@ export class ClientTokenService extends Context.Service<
       },
       ClientTokenError
     >;
+    /** Checks the token's signature, project, thread, and expiry; whether its key may still act is the caller's check. */
     readonly verifyThreadToken: (input: {
       readonly token: string;
       readonly projectId: ProjectId;
@@ -94,7 +74,6 @@ export class ClientTokenService extends Context.Service<
   static readonly layer = Layer.effect(
     ClientTokenService,
     Effect.gen(function* () {
-      const store = yield* ClientAccessStore;
       const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
 
       return ClientTokenService.of({
@@ -114,10 +93,6 @@ export class ClientTokenService extends Context.Service<
             threadId: input.threadId,
             iat: nowSec,
             exp: expSec,
-            ...(input.accessLevel === undefined ? {} : { accessLevel: input.accessLevel }),
-            ...(input.threadVisibility === undefined
-              ? {}
-              : { threadVisibility: input.threadVisibility }),
             ...(input.metadata === undefined ? {} : { metadata: { ...input.metadata } }),
           };
           // Metadata arrives from a decoded JSON body, so it always encodes.
@@ -195,22 +170,6 @@ export class ClientTokenService extends Context.Service<
             return yield* new ClientTokenError({
               code: "TOKEN_EXPIRED",
               message: "Client token has expired.",
-            });
-          }
-          const active = yield* store.isKeyActive(claims.projectId, claims.keyId).pipe(
-            Effect.mapError(
-              () =>
-                new ClientTokenError({
-                  code: "PROJECT_DISABLED",
-                  message: "Could not verify project key status.",
-                }),
-            ),
-          );
-          if (!active) {
-            return yield* new ClientTokenError({
-              code: "KEY_REVOKED",
-              message:
-                "The project is disabled or the key that minted this token has been revoked.",
             });
           }
           return claims;

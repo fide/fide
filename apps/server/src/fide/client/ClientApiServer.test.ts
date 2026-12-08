@@ -1,7 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId, RunId, ThreadId, type FideClientProjectSettings } from "@t3tools/contracts";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type FideCreateEnvironmentApiKeyInput,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -15,6 +21,7 @@ import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerHttp from "../../http.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
+import { makeKeyInput } from "./ClientAccessStore.testkit.ts";
 import * as ClientApiServer from "./ClientApiServer.ts";
 import { ClientTokenService } from "./ClientTokenService.ts";
 import type { HeadlessHistoryTurn, HeadlessStreamEvent } from "./HeadlessStreamProjector.ts";
@@ -24,12 +31,15 @@ const projectId = ProjectId.make("project-1");
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
-const enabledSettings: FideClientProjectSettings = {
-  enabled: true,
-  runtimeMode: "approval-required",
-  turnLimitSeconds: 600,
-  allowedOrigins: ["https://catalina.example.com"],
-};
+const origin = "https://catalina.example.com";
+const sdkKeyInput = (overrides?: Partial<FideCreateEnvironmentApiKeyInput>) =>
+  makeKeyInput({
+    name: "Catalina",
+    scope: { kind: "projects", projectIds: [projectId] },
+    protocols: ["sdk"],
+    allowedOrigins: [origin],
+    ...overrides,
+  });
 
 const makeTestHarness = (runnerOverrides?: Partial<HeadlessTurnRunner["Service"]>) =>
   Effect.gen(function* () {
@@ -109,22 +119,15 @@ it.effect(
       Effect.gen(function* () {
         const { store, handler } = yield* makeTestHarness();
 
-        // Disabled project -> 404
-        const disabledRes = yield* Effect.promise(() =>
+        // No key -> 401; there is no per-project switch to flip first.
+        const unauthenticatedRes = yield* Effect.promise(() =>
           handler(
             new Request(`http://localhost/api/client/${projectId}/tokens`, { method: "POST" }),
           ),
         );
-        assert.strictEqual(disabledRes.status, 404);
+        assert.strictEqual(unauthenticatedRes.status, 401);
 
-        // Enable project and create key
-        yield* store.configure({ ...enabledSettings, projectId });
-        const { secret } = yield* store.createKey({
-          name: "Catalina",
-          scope: { kind: "projects", projectIds: [projectId] },
-          threadVisibility: "own-threads",
-          accessLevel: "auto",
-        });
+        const { secret } = yield* store.createKey(sdkKeyInput());
 
         // Unknown subpath -> 404 (default-deny)
         const unknownRes = yield* Effect.promise(() =>
@@ -278,13 +281,7 @@ it.effect("cuts active SSE streams immediately when the minting key is revoked",
           ),
       });
 
-      yield* store.configure({ ...enabledSettings, projectId });
-      const { key, secret } = yield* store.createKey({
-        name: "Catalina",
-        scope: { kind: "projects", projectIds: [projectId] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
+      const { key, secret } = yield* store.createKey(sdkKeyInput());
       const mintRes = yield* Effect.promise(() =>
         handler(
           new Request(`http://localhost/api/client/${projectId}/tokens`, {
@@ -329,6 +326,211 @@ it.effect("cuts active SSE streams immediately when the minting key is revoked",
         ),
       );
       assert.strictEqual(afterRevoke.status, 401);
+    }),
+  ),
+);
+
+const mintToken = (handler: (request: Request) => Promise<Response>, secret: string) =>
+  Effect.promise(async () => {
+    const response = await handler(
+      new Request(`http://localhost/api/client/${projectId}/tokens`, {
+        method: "POST",
+        headers: { "x-api-key": secret },
+      }),
+    );
+    return { status: response.status, body: (await response.json()) as { token: string } };
+  });
+
+const browserRequest = (
+  path: string,
+  token: string,
+  init: { readonly method?: string; readonly origin?: string; readonly body?: string } = {},
+) =>
+  new Request(`http://localhost/api/client/${projectId}/threads/${threadId}/${path}`, {
+    method: init.method ?? "GET",
+    headers: {
+      origin: init.origin ?? origin,
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+    ...(init.body === undefined ? {} : { body: init.body }),
+  });
+
+it.effect(
+  "applies the key's access level, turn limit, and model, and checks the key's own origins",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const calls: Array<Record<string, unknown>> = [];
+        const { store, handler } = yield* makeTestHarness({
+          ensureThread: (input) =>
+            Effect.sync(() => calls.push({ ...input })).pipe(Effect.as(threadId)),
+          dispatchTurn: (input) =>
+            Effect.sync(() => calls.push({ ...input })).pipe(
+              Effect.as({
+                threadId,
+                runId,
+                afterSequence: 0,
+                turnLimitSeconds: input.turnLimitSeconds,
+              }),
+            ),
+          streamRun: (input) => {
+            calls.push({ ...input });
+            return Stream.fromIterable<HeadlessStreamEvent>([
+              { type: "run.completed", threadId, runId },
+            ]);
+          },
+        });
+        const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
+        const { secret } = yield* store.createKey(
+          sdkKeyInput({
+            accessLevel: "approval-required",
+            turnLimitSeconds: 90,
+            modelSelection,
+            threadVisibility: "all-threads",
+          }),
+        );
+        // A second key lists another origin; its origin must not work for the first key's tokens.
+        yield* store.createKey(
+          sdkKeyInput({ name: "Other", allowedOrigins: ["https://other.example.com"] }),
+        );
+
+        const minted = yield* mintToken(handler, secret);
+        assert.strictEqual(minted.status, 200);
+        assert.strictEqual(calls[0]?.callerAccess, "approval-required");
+        assert.deepStrictEqual(calls[0]?.modelSelection, modelSelection);
+        assert.strictEqual(calls[0]?.threadVisibility, "all-threads");
+
+        // Both keys' origins pass the project-level preflight...
+        for (const preflightOrigin of [origin, "https://other.example.com"]) {
+          const preflight = yield* Effect.promise(() =>
+            handler(
+              new Request(`http://localhost/api/client/${projectId}/threads/${threadId}/messages`, {
+                method: "OPTIONS",
+                headers: { origin: preflightOrigin },
+              }),
+            ),
+          );
+          assert.strictEqual(preflight.status, 204);
+        }
+        // ...but an authenticated request is checked against its own key's list.
+        const wrongOrigin = yield* Effect.promise(() =>
+          handler(
+            browserRequest("history", minted.body.token, {
+              origin: "https://other.example.com",
+            }),
+          ),
+        );
+        assert.strictEqual(wrongOrigin.status, 403);
+        assert.strictEqual(
+          ((yield* Effect.promise(() => wrongOrigin.json())) as { error: { code: string } }).error
+            .code,
+          "ORIGIN_NOT_ALLOWED",
+        );
+
+        const sent = yield* Effect.promise(() =>
+          handler(
+            browserRequest("messages", minted.body.token, {
+              method: "POST",
+              body: '{"text":"hi"}',
+            }),
+          ),
+        );
+        assert.strictEqual(sent.status, 200);
+        yield* Effect.promise(() => sent.text());
+        const dispatch = calls.find((call) => "text" in call);
+        assert.strictEqual(dispatch?.callerAccess, "approval-required");
+        assert.strictEqual(dispatch?.turnLimitSeconds, 90);
+        assert.strictEqual(calls.at(-1)?.turnLimitSeconds, 90);
+      }),
+    ),
+);
+
+it.effect("rejects keys that are disabled, lack sdk, or do not cover the project", () =>
+  run(
+    Effect.gen(function* () {
+      const { store, handler } = yield* makeTestHarness();
+      const { key, secret } = yield* store.createKey(sdkKeyInput());
+      const { secret: mcpOnlySecret } = yield* store.createKey(
+        sdkKeyInput({ name: "MCP only", protocols: ["mcp", "a2a"] }),
+      );
+      const { secret: otherProjectSecret } = yield* store.createKey(
+        sdkKeyInput({
+          name: "Elsewhere",
+          scope: { kind: "projects", projectIds: [ProjectId.make("project-2")] },
+        }),
+      );
+
+      assert.strictEqual((yield* mintToken(handler, mcpOnlySecret)).status, 403);
+      assert.strictEqual((yield* mintToken(handler, otherProjectSecret)).status, 403);
+
+      const minted = yield* mintToken(handler, secret);
+      assert.strictEqual(minted.status, 200);
+      const history = () =>
+        Effect.promise(() => handler(browserRequest("history", minted.body.token)));
+      assert.strictEqual((yield* history()).status, 200);
+
+      yield* store.updateKey({ keyId: key.id, ...sdkKeyInput({ enabled: false }) });
+      const disabled = yield* history();
+      assert.strictEqual(disabled.status, 401);
+      assert.strictEqual(
+        ((yield* Effect.promise(() => disabled.json())) as { error: { code: string } }).error.code,
+        "KEY_DISABLED",
+      );
+      assert.strictEqual((yield* mintToken(handler, secret)).status, 401);
+
+      // Re-enabling restores the same key and token; dropping sdk does not.
+      yield* store.updateKey({ keyId: key.id, ...sdkKeyInput() });
+      assert.strictEqual((yield* history()).status, 200);
+      yield* store.updateKey({ keyId: key.id, ...sdkKeyInput({ protocols: ["mcp"] }) });
+      assert.strictEqual((yield* history()).status, 403);
+    }),
+  ),
+);
+
+it.effect("serves a new project through an environment-wide key with no per-project setup", () =>
+  run(
+    Effect.gen(function* () {
+      const { store, handler } = yield* makeTestHarness();
+      const { secret } = yield* store.createKey(
+        makeKeyInput({ name: "Env", protocols: ["sdk"], allowedOrigins: [origin] }),
+      );
+      const response = yield* Effect.promise(() =>
+        handler(
+          new Request("http://localhost/api/client/project-created-later/tokens", {
+            method: "POST",
+            headers: { "x-api-key": secret },
+          }),
+        ),
+      );
+      assert.strictEqual(response.status, 200);
+    }),
+  ),
+);
+
+it.effect("cuts active SSE streams immediately when the minting key is disabled", () =>
+  run(
+    Effect.gen(function* () {
+      const streamStarted = yield* Deferred.make<void>();
+      const queue = yield* Queue.unbounded<HeadlessStreamEvent>();
+      yield* Queue.offer(queue, { type: "run.started", threadId, runId });
+      const { store, handler } = yield* makeTestHarness({
+        streamRun: () =>
+          Stream.unwrap(
+            Deferred.succeed(streamStarted, undefined).pipe(Effect.as(Stream.fromQueue(queue))),
+          ),
+      });
+      const { key, secret } = yield* store.createKey(sdkKeyInput());
+      const minted = yield* mintToken(handler, secret);
+      const sse = yield* Effect.promise(() =>
+        handler(
+          browserRequest("messages", minted.body.token, { method: "POST", body: '{"text":"go"}' }),
+        ),
+      );
+      const reading = sse.text();
+      yield* Deferred.await(streamStarted);
+      yield* store.updateKey({ keyId: key.id, ...sdkKeyInput({ enabled: false }) });
+      assert.include(yield* Effect.promise(() => reading), `"type":"run.started"`);
     }),
   ),
 );

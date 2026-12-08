@@ -513,7 +513,7 @@ export const layerBrowserApiCors = Layer.unwrap(
         const withDevCors = devCors ? devCors(httpEffect) : undefined;
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
           const path = request.url.split("?", 1)[0] ?? "";
-          // The Client API answers CORS per project from its allowed origins; A2A refuses browsers.
+          // The Client API answers CORS from its keys' allowed origins; A2A refuses browsers.
           if (
             path === MCP_HTTP_PATH ||
             path.startsWith(`${MCP_HTTP_PATH}/up/`) ||

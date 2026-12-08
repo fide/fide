@@ -46,8 +46,22 @@ const stubProjectStore = (activeIds: ReadonlyArray<ProjectId>): ProjectStoreV2["
 
 /** Neither OAuth tests' bearer token nor a missing key reaches the key store. */
 const noKeys = {
-  authenticateAny: () => Effect.succeedNone,
+  verifyKey: () => Effect.succeed({ ok: false, reason: "invalid" }),
 } as unknown as ClientAccessStore["Service"];
+
+const botKey = {
+  id: "key-1",
+  name: "Bot",
+  prefix: "fide_proj_abc",
+  enabled: true,
+  createdAt: "2026-12-07T00:00:00.000Z",
+  scope: { kind: "projects" as const, projectIds: [projA, projB] },
+  threadVisibility: "own-threads" as const,
+  accessLevel: "auto" as const,
+  protocols: ["mcp" as const],
+  turnLimitSeconds: 600,
+  allowedOrigins: [],
+};
 
 const stores = (input: {
   readonly audienceStore: OAuthAudienceStore["Service"];
@@ -150,15 +164,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const store = {
-        authenticateAny: () =>
-          Effect.succeedSome({
-            id: "key-1",
-            name: "Bot",
-            prefix: "fide_proj_abc",
-            createdAt: "2026-12-07T00:00:00.000Z",
-            scope: { kind: "projects" as const, projectIds: [projA, projB] },
-            threadVisibility: "own-threads" as const,
-            accessLevel: "auto" as const,
+        verifyKey: ({ protocol }: { readonly protocol: string }) =>
+          Effect.succeed({
+            ok: true,
+            key: { ...botKey, protocols: [protocol] },
           }),
       } as unknown as ClientAccessStore["Service"];
 
@@ -193,6 +202,38 @@ it.effect(
       });
       assert.isUndefined(emptyScope);
     }),
+);
+
+it.effect("asks for the mcp protocol and refuses a key the store denies", () =>
+  Effect.gen(function* () {
+    const asked: string[] = [];
+    const denying = (reason: "disabled" | "protocol-not-enabled") =>
+      ({
+        verifyKey: ({ protocol }: { readonly protocol: string }) => {
+          asked.push(protocol);
+          return Effect.succeed({ ok: false, reason });
+        },
+      }) as unknown as ClientAccessStore["Service"];
+    const validKeySecret = `fide_proj_${"0123456789abcdef"}_${"A".repeat(43)}`;
+    for (const reason of ["disabled", "protocol-not-enabled"] as const) {
+      const scope = yield* authenticateFideMcpRequest({
+        request: makeRequest({ "x-api-key": validKeySecret }),
+        environmentId: envId,
+        // A key is not an OAuth session, so the fallback to session auth refuses it too.
+        environmentAuth: stubEnvAuth({
+          authenticateMcpClient: () => Effect.fail({ _tag: "NotASession" } as never),
+        }),
+        fide: stores({
+          audienceStore: legacyAudience(),
+          projectStore: stubProjectStore([projA]),
+          clientAccessStore: denying(reason),
+        }),
+        hostedAppUrl: undefined,
+      });
+      assert.isUndefined(scope);
+    }
+    assert.deepEqual(asked, ["mcp", "mcp"]);
+  }),
 );
 
 it.effect("refuses an OAuth grant whose granted projects were all deleted", () =>

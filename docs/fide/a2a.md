@@ -10,31 +10,29 @@ For browser-facing web apps, use [Custom clients](./custom-clients.md) instead�
 
 ## Enable A2A v1.0 on a project
 
-A2A reuses the project's **Client API** permission mode, model, turn limit, and **Environment API keys** (`fide_proj_...`).
+Each project publishes its own independent **A2A Agent Card** at `/a2a/<projectId>` (separate from Client SDK). Access, permission mode, turn limit, and optional model override live on each **Environment API key** (or OAuth 2.1 grant).
 
 1. Open **Settings → Sharing & access** → **External access** (or run **Use Fide in another app** from the command palette) and click **Connect an app**.
 2. Choose the target environment, pick **A2A**, choose a project, and click **Next**.
-3. Configure:
-   - **Permission mode:** Required; there is no default. Choices are constrained by your managed policy and provider support. Use **Full access** only on a dedicated sandbox environment that holds nothing else.
-   - **Model:** Optional project-level override. When left unset, turns use the project's default model (if neither is configured, turns fail loudly).
-   - **Turn limit (seconds):** Automatically interrupts stalled unattended turns (whole number from `30` to `3600`).
+3. Configure the project's Agent Card:
    - **Agent name:** Published as the Agent Card `name`.
    - **Description:** Required. Published as the Agent Card `description`, which A2A requires.
-4. Click **Save & continue**. On the **Connect** step, when connected directly to the environment, Fide displays copyable URLs for:
+   - **Require authentication for Agent Card:** Optional (off by default so standard A2A clients can discover `agent-card.json` before authenticating; projects without an enabled A2A card always return `404`).
+4. Click **Save & continue**. On the **Connect** step, Fide displays copyable URLs for:
    - **A2A endpoint:** `https://<host>/a2a/<projectId>`
    - **Agent Card:** `https://<host>/a2a/<projectId>/.well-known/agent-card.json`
-5. Under **Environment API keys**, create a named key (`fide_proj_...`) if you do not already have one—the secret is shown once; store it only on your backend, never in browser code. Calls to the A2A endpoint always require a key. Optionally toggle **Require API key for Agent Card** on to require a key for `agent-card.json` as well (off by default so standard A2A clients can fetch the Agent Card before authenticating; projects without A2A enabled always return `404`).
+5. Create a named **Environment API key** enabled for **A2A** (`fide_proj_...` or `fide_env_...`) with your chosen permission mode, turn limit (`30`–`3600s`), and thread visibility—or connect via OAuth 2.1. The secret is shown once; store it only on your backend, never in browser code. You can edit or toggle a project's A2A Agent Card and manage keys any time under **Settings → Sharing & access → External access**.
 
 > External client turns run on this environment's signed-in provider account. For multi-user or customer-facing apps, use an API key or commercial provider account whose terms allow it.
 
 ## Authentication and protocol version
 
-- **Environment API keys and OAuth 2.1:** Authenticate JSON-RPC calls (and Agent Card requests when **Require API key for Agent Card** is enabled) by sending an Environment API key (`fide_proj_...` or `fide_env_...` whose scope includes the project) in `x-api-key` or `Authorization: Bearer`, or an OAuth 2.1 bearer token bound to this project's A2A endpoint (`resource_metadata` is advertised in `401` responses and `oauth2SecurityScheme` in the Agent Card). Each key has its own permission level (clamped by the project ceiling and managed policy) and thread visibility (**Own threads** by default, or **All threads**). Read-only credentials may only call `GetTask`, `ListTasks`, and `SubscribeToTask`.
+- **Environment API keys and OAuth 2.1:** Authenticate JSON-RPC calls (and Agent Card requests when **Require authentication for Agent Card** is enabled) by sending an enabled Environment API key (`fide_proj_...` or `fide_env_...` with the **A2A** protocol enabled and whose scope includes the project) in `x-api-key` or `Authorization: Bearer`, or an OAuth 2.1 bearer token bound to this project's A2A endpoint (`resource_metadata` is advertised in `401` responses and `oauth2SecurityScheme` in the Agent Card). Each key has its own permission level (clamped by managed policy), turn limit, optional model override, and thread visibility (**Own threads** by default, or **All threads**). Read-only credentials may only call `GetTask`, `ListTasks`, and `SubscribeToTask`.
 - **Personal OAuth concurrency limit (`Only me` environments):** On `Only me` environments using a personal OAuth provider subscription, external key-authenticated turns are capped to 1 active turn at a time across A2A, Client API, and `/mcp`. Configuring a commercial API key, Bedrock, or Vertex credential lifts the cap automatically.
 - **No browser requests:** Requests carrying a browser `Origin` header—including `OPTIONS` preflights—are rejected with `403 BROWSER_ORIGIN_FORBIDDEN` and no CORS headers.
 - **`A2A-Version: 1.0` required on JSON-RPC:** Every `POST /a2a/<projectId>` request must specify `A2A-Version: 1.0` in an HTTP header or query parameter (`?A2A-Version=1.0`). Missing or unsupported versions (such as `0.3`) return JSON-RPC error `-32009` (`VersionNotSupportedError`).
 - **Agent Card discovery:** `GET /a2a/<projectId>/.well-known/agent-card.json` does not require `A2A-Version`. It returns a v1.0 Agent Card advertising `supportedInterfaces` (`protocolBinding: "JSONRPC"`, `protocolVersion: "1.0"`), `capabilities.streaming: true`, and API-key, Bearer, and OAuth 2.1 `securitySchemes`.
-- **Immediate revocation:** Revoking an Environment API key or OAuth session, clicking **Turn off A2A**, or disabling the project immediately rejects new requests, terminates open SSE streams, and interrupts active runs started by that credential.
+- **Immediate revocation:** Disabling or revoking an Environment API key, revoking an OAuth session, or turning off the project's A2A Agent Card immediately rejects new requests, terminates open SSE streams, and interrupts active runs started by that credential.
 
 ## JSON-RPC methods
 
@@ -65,7 +63,7 @@ Unsupported A2A features—including A2A 0.3, gRPC and HTTP+JSON/REST bindings, 
 - **Idempotent retries:** Send a caller-generated `messageId` on every request. Retrying the same `messageId` after a lost response reuses the existing thread and run instead of creating a duplicate turn.
 - **One active task per context:** Sending a new message while a task is still running in that `contextId` fails with `-32004` (`ErrorInfo` reason `CONTEXT_BUSY`, domain `fide.work`). Wait for completion or call `CancelTask` first.
 - **Client disconnects:** Closing an SSE stream detaches the listener while the run finishes in the background so stateful tool calls are not cut off mid-write. Reattach with `SubscribeToTask` or read the result with `GetTask`.
-- **Approvals and turn limits:** Unattended A2A callers cannot answer interactive approval prompts. If a run pauses waiting for approval, Fide interrupts it automatically and ends the task in `TASK_STATE_FAILED` (`WAITING_FOR_APPROVAL`). If a run exceeds the project's **Turn limit (seconds)**, Fide interrupts it and ends the task in `TASK_STATE_FAILED` (`TURN_LIMIT_EXCEEDED`).
+- **Approvals and turn limits:** Unattended A2A callers cannot answer interactive approval prompts. If a run pauses waiting for approval, Fide interrupts it automatically and ends the task in `TASK_STATE_FAILED` (`WAITING_FOR_APPROVAL`). If a run exceeds the credential's **Turn limit (seconds)**, Fide interrupts it and ends the task in `TASK_STATE_FAILED` (`TURN_LIMIT_EXCEEDED`).
 
 ## Connect with `@a2a-js/sdk`
 

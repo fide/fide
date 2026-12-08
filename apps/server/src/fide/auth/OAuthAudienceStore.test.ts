@@ -9,11 +9,7 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../../config.ts";
 // oxlint-disable-next-line no-restricted-imports -- Server-side Fide McpKeyAuth, not a forge UI client entry.
-import {
-  clampAccessToRuntimeMode,
-  runtimeModeWithinCap,
-  toMcpKeyInvocationScope,
-} from "../client/McpKeyAuth.ts";
+import { runtimeModeWithinCap, toMcpKeyInvocationScope } from "../client/McpKeyAuth.ts";
 import { OAuthAudienceStore, parseOAuthResourceTarget } from "./OAuthAudienceStore.ts";
 
 const projectA = ProjectId.make("project-a");
@@ -142,13 +138,7 @@ it.effect(
     ),
 );
 
-it("clamps caller access against ceiling and maps Environment API keys to McpInvocationScope", () => {
-  assert.strictEqual(clampAccessToRuntimeMode("read-only", "full-access"), null);
-  assert.strictEqual(clampAccessToRuntimeMode("auto", "full-access"), "auto");
-  assert.strictEqual(
-    clampAccessToRuntimeMode("full-access", "approval-required"),
-    "approval-required",
-  );
+it("compares runtime modes and maps Environment API keys to McpInvocationScope", () => {
   assert.isTrue(runtimeModeWithinCap("approval-required", "auto"));
   assert.isFalse(runtimeModeWithinCap("full-access", "auto"));
 
@@ -156,9 +146,13 @@ it("clamps caller access against ceiling and maps Environment API keys to McpInv
     id: "0123456789abcdef",
     name: "Frontend+Backend",
     prefix: "fide_proj_0123456789abcdef_",
+    enabled: true,
     scope: { kind: "projects", projectIds: [projectA, projectB] },
     threadVisibility: "own-threads",
     accessLevel: "auto",
+    protocols: ["mcp"],
+    turnLimitSeconds: 600,
+    allowedOrigins: [],
     createdAt: "2026-12-07T00:00:00.000Z",
   };
   const scope = toMcpKeyInvocationScope({

@@ -5,6 +5,8 @@ import {
   resolveEnvironmentMachineKind,
   type EnvironmentId,
   type FideClientListResult,
+  type FideCreateEnvironmentApiKeyScope,
+  type FideProjectA2ACard,
   type ProjectId,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -17,9 +19,17 @@ import { settingsScopeEnvironmentLabel } from "~/components/settings/settingsSco
 import { useAccessEnvironment } from "~/components/settings/useAccessEnvironment";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { DialogPopup } from "~/components/ui/dialog";
 import { RadioGroup } from "~/components/ui/radio-group";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
 import { WizardFooter, WizardHeader, WizardSteps } from "~/components/ui/wizard";
 import { cn } from "~/lib/utils";
@@ -30,13 +40,16 @@ import {
   FideClientConfigureStep,
   FideClientConnectStep,
   useClientAccessText,
+  type CreatedKeySecret,
 } from "./FideClientSettings";
 import { clientAccessList } from "./clientCommands";
 import {
+  resolveSdkTargets,
   resolveSelectedEnvironmentId,
   resolveSelectedProjectId,
   selectClientProjects,
   type ClientProjectTarget,
+  type SdkProjectScopeMode,
   type UseInAnotherAppMethod,
 } from "./clientSettings.logic";
 
@@ -103,6 +116,17 @@ export function FideUseInAnotherApp({
   const [pickedEnvironmentId, setPickedEnvironmentId] = useState<EnvironmentId | null>(null);
   const [method, setMethod] = useState<UseInAnotherAppMethod | null>(null);
   const [pickedProjectId, setPickedProjectId] = useState<ProjectId | null>(null);
+  const [sdkScopeMode, setSdkScopeMode] = useState<SdkProjectScopeMode>(
+    requestedProjectId !== null ? "selected" : "all",
+  );
+  const [pickedSdkProjectIds, setPickedSdkProjectIds] = useState<ReadonlyArray<ProjectId> | null>(
+    null,
+  );
+  // A key secret is shown once, so it lives here, tagged with the setup it was created for.
+  const [createdKey, setCreatedKey] = useState<{
+    readonly stepKey: string;
+    readonly key: CreatedKeySecret;
+  } | null>(null);
 
   const selectedEnvironmentId = resolveSelectedEnvironmentId(
     candidates,
@@ -134,9 +158,27 @@ export function FideUseInAnotherApp({
       ? null
       : (environmentProjects.find((project) => project.projectId === selectedProjectId) ?? null);
 
+  const resolvedSdk = resolveSdkTargets(
+    environmentProjects,
+    sdkScopeMode,
+    pickedSdkProjectIds,
+    effectiveRequestedProjectId,
+  );
+
   const selectEnvironment = (environmentId: EnvironmentId) => {
     setPickedEnvironmentId(environmentId);
     setPickedProjectId(null);
+    setPickedSdkProjectIds(null);
+  };
+
+  const toggleSdkProject = (projectId: ProjectId) => {
+    const current = new Set(resolvedSdk.selectedProjectIds);
+    if (current.has(projectId)) {
+      current.delete(projectId);
+    } else {
+      current.add(projectId);
+    }
+    setPickedSdkProjectIds([...current]);
   };
 
   const isFideServer =
@@ -166,26 +208,47 @@ export function FideUseInAnotherApp({
     );
   }
 
+  const activeClientTarget: ClientProjectTarget | null =
+    effectiveMethod === "sdk" ? (resolvedSdk.targets[0] ?? null) : selectedProject;
+  const activeClientTargets: ReadonlyArray<ClientProjectTarget> =
+    effectiveMethod === "sdk"
+      ? resolvedSdk.targets
+      : selectedProject !== null
+        ? [selectedProject]
+        : [];
+  const activeClientKeyScope: FideCreateEnvironmentApiKeyScope | undefined =
+    effectiveMethod === "sdk" ? (resolvedSdk.keyScope ?? undefined) : undefined;
+
   const handleAdvanceFromTarget = () => {
     if (selectedEnvironment === null || effectiveMethod === null) return;
     if (effectiveMethod === "mcp") {
       setStage("mcp");
       return;
     }
-    if (selectedProject !== null) {
+    if (activeClientTarget !== null && activeClientTargets.length > 0) {
       setStage("configure");
     }
   };
 
+  const sdkScopeSummary =
+    sdkScopeMode === "all"
+      ? "All projects"
+      : resolvedSdk.targets.length === 1
+        ? resolvedSdk.targets[0]!.title
+        : `${resolvedSdk.targets.length} projects`;
+
+  const clientScopeLabel =
+    effectiveMethod === "sdk" ? sdkScopeSummary : (selectedProject?.title ?? null);
+
   const clientTitle =
-    selectedProject !== null && selectedEnvironmentLabel !== null
-      ? `${effectiveMethod === "a2a" ? "Connect via A2A" : "Connect with Client SDK"} · ${selectedProject.title}`
+    clientScopeLabel !== null && selectedEnvironmentLabel !== null
+      ? `${effectiveMethod === "a2a" ? "Connect via A2A" : "Connect with Client SDK"} · ${clientScopeLabel}`
       : "Use Fide in another app";
 
   const clientStepIndex = stage === "connect" ? 2 : 1;
   const clientStepSummaries = [
-    selectedEnvironmentLabel && selectedProject
-      ? `${selectedEnvironmentLabel} · ${selectedProject.title}`
+    selectedEnvironmentLabel && clientScopeLabel
+      ? `${selectedEnvironmentLabel} · ${clientScopeLabel}`
       : null,
     effectiveMethod === "a2a" ? "A2A" : "SDK",
     null,
@@ -197,6 +260,11 @@ export function FideUseInAnotherApp({
     isFideServer &&
     selectedEnvironment.connection.phase === "connected" &&
     (effectiveMethod === "a2a" || effectiveMethod === "sdk");
+
+  const clientStepKey =
+    effectiveMethod === "sdk"
+      ? `${selectedEnvironment?.environmentId ?? ""}:sdk:${sdkScopeMode}:${activeClientTargets.map((item) => item.projectId).join(",")}`
+      : `${selectedEnvironment?.environmentId ?? ""}:${selectedProject?.projectId ?? ""}:a2a`;
 
   return (
     <DialogPopup className="max-w-3xl sm:h-[min(42rem,calc(100dvh-4rem))]">
@@ -210,7 +278,7 @@ export function FideUseInAnotherApp({
         ) : (stage === "configure" || stage === "connect") &&
           selectedEnvironment !== null &&
           selectedEnvironmentLabel !== null &&
-          selectedProject !== null &&
+          activeClientTarget !== null &&
           (effectiveMethod === "a2a" || effectiveMethod === "sdk") ? (
           <>
             <WizardHeader title={clientTitle}>
@@ -227,21 +295,27 @@ export function FideUseInAnotherApp({
             </WizardHeader>
             {stage === "configure" ? (
               <FideClientConfigureStep
-                key={`${selectedEnvironment.environmentId}:${selectedProject.projectId}:${effectiveMethod}`}
+                key={clientStepKey}
                 environment={selectedEnvironment}
                 environmentLabel={selectedEnvironmentLabel}
-                target={selectedProject}
+                target={activeClientTarget}
+                targets={effectiveMethod === "sdk" ? activeClientTargets : undefined}
+                keyScope={activeClientKeyScope}
                 surface={effectiveMethod}
                 onBack={() => setStage("target")}
                 onCancel={onClose}
                 onContinue={() => setStage("connect")}
+                onKeyCreated={(key) => setCreatedKey({ stepKey: clientStepKey, key })}
               />
             ) : (
               <FideClientConnectStep
-                key={`${selectedEnvironment.environmentId}:${selectedProject.projectId}:${effectiveMethod}`}
+                key={clientStepKey}
                 environment={selectedEnvironment}
-                target={selectedProject}
+                target={activeClientTarget}
+                targets={effectiveMethod === "sdk" ? activeClientTargets : undefined}
+                keyScope={activeClientKeyScope}
                 surface={effectiveMethod}
+                newKey={createdKey?.stepKey === clientStepKey ? createdKey.key : null}
                 onBack={() => setStage("configure")}
                 onDone={onClose}
               />
@@ -256,10 +330,15 @@ export function FideUseInAnotherApp({
             method={effectiveMethod}
             projects={environmentProjects}
             selectedProjectId={selectedProjectId}
+            sdkScopeMode={sdkScopeMode}
+            selectedSdkProjectIds={resolvedSdk.selectedProjectIds}
+            canAdvanceSdk={resolvedSdk.targets.length > 0}
             stepLabels={targetStepLabels}
             onSelectEnvironment={selectEnvironment}
             onSelectMethod={setMethod}
             onSelectProject={setPickedProjectId}
+            onSelectSdkScopeMode={setSdkScopeMode}
+            onToggleSdkProject={toggleSdkProject}
             onCancel={onClose}
             onNext={handleAdvanceFromTarget}
           />
@@ -272,11 +351,16 @@ export function FideUseInAnotherApp({
             method={effectiveMethod}
             projects={environmentProjects}
             selectedProjectId={selectedProjectId}
+            sdkScopeMode={sdkScopeMode}
+            selectedSdkProjectIds={resolvedSdk.selectedProjectIds}
+            canAdvanceSdk={resolvedSdk.targets.length > 0}
             accessResult={null}
             stepLabels={targetStepLabels}
             onSelectEnvironment={selectEnvironment}
             onSelectMethod={setMethod}
             onSelectProject={setPickedProjectId}
+            onSelectSdkScopeMode={setSdkScopeMode}
+            onToggleSdkProject={toggleSdkProject}
             onCancel={onClose}
             onNext={handleAdvanceFromTarget}
           />
@@ -294,10 +378,15 @@ function TargetStageWithClientAccess(props: {
   readonly method: "a2a" | "sdk";
   readonly projects: ReadonlyArray<ClientProjectTarget>;
   readonly selectedProjectId: ProjectId | null;
+  readonly sdkScopeMode: SdkProjectScopeMode;
+  readonly selectedSdkProjectIds: ReadonlyArray<ProjectId>;
+  readonly canAdvanceSdk: boolean;
   readonly stepLabels: readonly string[];
   readonly onSelectEnvironment: (environmentId: EnvironmentId) => void;
   readonly onSelectMethod: (method: UseInAnotherAppMethod) => void;
   readonly onSelectProject: (projectId: ProjectId) => void;
+  readonly onSelectSdkScopeMode: (mode: SdkProjectScopeMode) => void;
+  readonly onToggleSdkProject: (projectId: ProjectId) => void;
   readonly onCancel: () => void;
   readonly onNext: () => void;
 }) {
@@ -315,11 +404,16 @@ function TargetStageLayout({
   method,
   projects,
   selectedProjectId,
+  sdkScopeMode,
+  selectedSdkProjectIds,
+  canAdvanceSdk,
   accessResult,
   stepLabels,
   onSelectEnvironment,
   onSelectMethod,
   onSelectProject,
+  onSelectSdkScopeMode,
+  onToggleSdkProject,
   onCancel,
   onNext,
 }: {
@@ -330,20 +424,25 @@ function TargetStageLayout({
   readonly method: UseInAnotherAppMethod | null;
   readonly projects: ReadonlyArray<ClientProjectTarget>;
   readonly selectedProjectId: ProjectId | null;
+  readonly sdkScopeMode: SdkProjectScopeMode;
+  readonly selectedSdkProjectIds: ReadonlyArray<ProjectId>;
+  readonly canAdvanceSdk: boolean;
   readonly accessResult: AsyncResult.AsyncResult<FideClientListResult, unknown> | null;
   readonly stepLabels: readonly string[];
   readonly onSelectEnvironment: (environmentId: EnvironmentId) => void;
   readonly onSelectMethod: (method: UseInAnotherAppMethod) => void;
   readonly onSelectProject: (projectId: ProjectId) => void;
+  readonly onSelectSdkScopeMode: (mode: SdkProjectScopeMode) => void;
+  readonly onToggleSdkProject: (projectId: ProjectId) => void;
   readonly onCancel: () => void;
   readonly onNext: () => void;
 }) {
   const messages = useMessages();
   const isProjectMethod = method === "a2a" || method === "sdk";
   const clientApiFailed = accessResult !== null && AsyncResult.isFailure(accessResult);
-  const entriesByProject =
+  const a2aCardsByProject =
     accessResult !== null && AsyncResult.isSuccess(accessResult)
-      ? new Map(accessResult.value.projects.map((entry) => [entry.projectId, entry]))
+      ? new Map(accessResult.value.a2aCards.map((card) => [card.projectId, card]))
       : null;
 
   const canAdvance =
@@ -352,7 +451,22 @@ function TargetStageLayout({
     (method === "mcp" ||
       (selectedEnvironment.connection.phase === "connected" &&
         !clientApiFailed &&
-        selectedProjectId !== null));
+        (method === "sdk" ? canAdvanceSdk : selectedProjectId !== null)));
+
+  const selectedMachineKind =
+    selectedEnvironment === null
+      ? null
+      : resolveEnvironmentMachineKind(selectedEnvironment.serverConfig);
+
+  const selectedEnvStatus =
+    selectedEnvironment === null
+      ? null
+      : selectedEnvironment.connection.phase === "connected"
+        ? (() => {
+            const count = projectCountByEnv.get(selectedEnvironment.environmentId) ?? 0;
+            return count === 0 ? "No projects" : count === 1 ? "1 project" : `${count} projects`;
+          })()
+        : connectionStatusTitle(selectedEnvironment.connection, messages);
 
   return (
     <>
@@ -365,78 +479,72 @@ function TargetStageLayout({
         className="flex min-h-0 min-w-0 flex-1 flex-col bg-background/80 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5"
       >
         <ScrollArea>
-          <div className="space-y-6 px-6 py-5">
-            <section className="space-y-2.5">
-              <div className="space-y-0.5">
-                <h3 className="text-sm font-medium text-foreground">
-                  Which environment do you want to connect to?
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Choose the environment hosting your agents and projects.
-                </p>
+          <div className="space-y-5 px-6 py-5">
+            <section className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-center gap-2">
+                {selectedMachineKind ? (
+                  <EnvironmentMachineIcon
+                    aria-hidden
+                    kind={selectedMachineKind}
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                ) : (
+                  <MonitorIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                )}
+                <span className="text-xs font-medium text-muted-foreground">Environment</span>
               </div>
               {candidates.length === 0 ? (
-                <p className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-3 text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Connect to an environment first.
-                </p>
+                </span>
+              ) : candidates.length === 1 && selectedEnvironment !== null ? (
+                <div className="flex min-w-0 items-center gap-2 text-xs">
+                  <span className="truncate font-medium text-foreground">
+                    {selectedEnvironmentLabel}
+                  </span>
+                  {selectedEnvStatus ? (
+                    <span className="shrink-0 text-muted-foreground">· {selectedEnvStatus}</span>
+                  ) : null}
+                </div>
               ) : (
-                <RadioGroup
-                  aria-label="Target environment"
-                  value={selectedEnvironment?.environmentId ?? null}
-                  onValueChange={(value) => onSelectEnvironment(value as EnvironmentId)}
-                  className={cn(
-                    "grid",
-                    candidates.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1",
-                  )}
-                >
-                  {candidates.map((environment) => {
-                    const selected =
-                      selectedEnvironment?.environmentId === environment.environmentId;
-                    const label = settingsScopeEnvironmentLabel(environment, candidates);
-                    const machineKind = resolveEnvironmentMachineKind(environment.serverConfig);
-                    const count = projectCountByEnv.get(environment.environmentId) ?? 0;
-                    const projectLabel =
-                      count === 0 ? "No projects" : count === 1 ? "1 project" : `${count} projects`;
-                    const statusLabel =
-                      environment.connection.phase === "connected"
-                        ? projectLabel
-                        : connectionStatusTitle(environment.connection, messages);
-                    return (
-                      <RadioPrimitive.Root
-                        key={environment.environmentId}
-                        value={environment.environmentId}
-                        className={optionCardClassName(selected)}
-                      >
-                        {machineKind ? (
-                          <EnvironmentMachineIcon
-                            aria-hidden
-                            kind={machineKind}
-                            className={cn(
-                              "mt-0.5 size-4 shrink-0",
-                              selected ? "text-primary" : "text-muted-foreground",
-                            )}
-                          />
-                        ) : (
-                          <MonitorIcon
-                            aria-hidden
-                            className={cn(
-                              "mt-0.5 size-4 shrink-0",
-                              selected ? "text-primary" : "text-muted-foreground",
-                            )}
-                          />
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium text-foreground">
-                            {label}
-                          </span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {statusLabel}
-                          </span>
-                        </span>
-                      </RadioPrimitive.Root>
-                    );
-                  })}
-                </RadioGroup>
+                <div className="sm:w-64">
+                  <Select
+                    value={selectedEnvironment?.environmentId ?? null}
+                    onValueChange={(value) => {
+                      if (value) onSelectEnvironment(value as EnvironmentId);
+                    }}
+                  >
+                    <SelectTrigger aria-label="Target environment" size="sm">
+                      <SelectValue placeholder="Choose an environment…">
+                        {selectedEnvironmentLabel ?? "Choose an environment…"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup>
+                      {candidates.map((environment) => {
+                        const label = settingsScopeEnvironmentLabel(environment, candidates);
+                        const count = projectCountByEnv.get(environment.environmentId) ?? 0;
+                        const projectLabel =
+                          count === 0
+                            ? "No projects"
+                            : count === 1
+                              ? "1 project"
+                              : `${count} projects`;
+                        const statusLabel =
+                          environment.connection.phase === "connected"
+                            ? projectLabel
+                            : connectionStatusTitle(environment.connection, messages);
+                        return (
+                          <SelectItem
+                            key={environment.environmentId}
+                            value={environment.environmentId}
+                          >
+                            {label} ({statusLabel})
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectPopup>
+                  </Select>
+                </div>
               )}
             </section>
 
@@ -446,7 +554,7 @@ function TargetStageLayout({
                 <p className="text-xs text-muted-foreground">
                   {selectedEnvironment === null ||
                   selectedEnvironment.serverConfig?.environment.capabilities.fideServer === true
-                    ? "MCP connects an AI app to all or selected projects; A2A and Client SDK connect to one project."
+                    ? "MCP and Client SDK can cover one, several, or all projects; A2A publishes an Agent Card for one project."
                     : "Connect an AI app to this environment over MCP."}
                 </p>
               </div>
@@ -473,18 +581,18 @@ function TargetStageLayout({
                 selectedEnvironment.serverConfig?.environment.capabilities.fideServer === true ? (
                   <>
                     <MethodOptionCard
-                      value="a2a"
-                      selected={method === "a2a"}
-                      icon={BotIcon}
-                      title="A2A"
-                      description="A2A v1.0 JSON-RPC endpoint & Agent Card"
-                    />
-                    <MethodOptionCard
                       value="sdk"
                       selected={method === "sdk"}
                       icon={Code2Icon}
                       title="Client SDK"
                       description="@fide-work/client HTTP & SSE API"
+                    />
+                    <MethodOptionCard
+                      value="a2a"
+                      selected={method === "a2a"}
+                      icon={BotIcon}
+                      title="A2A"
+                      description="A2A v1.0 Agent Card at /a2a/<project>"
                     />
                   </>
                 ) : null}
@@ -492,16 +600,28 @@ function TargetStageLayout({
             </section>
 
             {isProjectMethod && selectedEnvironment !== null ? (
-              <ProjectTargetSection
-                environment={selectedEnvironment}
-                environmentLabel={selectedEnvironmentLabel ?? selectedEnvironment.label}
-                method={method}
-                projects={projects}
-                selectedProjectId={selectedProjectId}
-                accessResult={accessResult}
-                entriesByProject={entriesByProject}
-                onSelectProject={onSelectProject}
-              />
+              method === "sdk" ? (
+                <SdkScopeSection
+                  environment={selectedEnvironment}
+                  environmentLabel={selectedEnvironmentLabel ?? selectedEnvironment.label}
+                  projects={projects}
+                  scopeMode={sdkScopeMode}
+                  selectedProjectIds={selectedSdkProjectIds}
+                  accessResult={accessResult}
+                  onSelectScopeMode={onSelectSdkScopeMode}
+                  onToggleProject={onToggleSdkProject}
+                />
+              ) : (
+                <A2aProjectTargetSection
+                  environment={selectedEnvironment}
+                  environmentLabel={selectedEnvironmentLabel ?? selectedEnvironment.label}
+                  projects={projects}
+                  selectedProjectId={selectedProjectId}
+                  accessResult={accessResult}
+                  a2aCardsByProject={a2aCardsByProject}
+                  onSelectProject={onSelectProject}
+                />
+              )
             ) : method === "mcp" && selectedEnvironmentLabel !== null ? (
               <p className="text-xs text-muted-foreground">
                 {selectedEnvironment?.serverConfig?.environment.capabilities.fideServer === true ? (
@@ -535,45 +655,42 @@ function TargetStageLayout({
   );
 }
 
-function ProjectTargetSection({
+function SdkScopeSection({
   environment,
   environmentLabel,
-  method,
   projects,
-  selectedProjectId,
+  scopeMode,
+  selectedProjectIds,
   accessResult,
-  entriesByProject,
-  onSelectProject,
+  onSelectScopeMode,
+  onToggleProject,
 }: {
   readonly environment: EnvironmentPresentation;
   readonly environmentLabel: string;
-  readonly method: "a2a" | "sdk";
   readonly projects: ReadonlyArray<ClientProjectTarget>;
-  readonly selectedProjectId: ProjectId | null;
+  readonly scopeMode: SdkProjectScopeMode;
+  readonly selectedProjectIds: ReadonlyArray<ProjectId>;
   readonly accessResult: AsyncResult.AsyncResult<FideClientListResult, unknown> | null;
-  readonly entriesByProject: ReadonlyMap<
-    ProjectId,
-    FideClientListResult["projects"][number]
-  > | null;
-  readonly onSelectProject: (projectId: ProjectId) => void;
+  readonly onSelectScopeMode: (mode: SdkProjectScopeMode) => void;
+  readonly onToggleProject: (projectId: ProjectId) => void;
 }) {
   const accessText = useClientAccessText(environment);
-  const methodLabel = method === "a2a" ? "A2A" : "the Client SDK";
+  const selectedSet = new Set(selectedProjectIds);
+  const projectCountText = projects.length === 1 ? "1 project" : `${projects.length} projects`;
 
   return (
-    <section className="space-y-2.5">
+    <section className="space-y-3">
       <div className="space-y-0.5">
-        <h3 className="text-sm font-medium text-foreground">Which project?</h3>
+        <h3 className="text-sm font-medium text-foreground">Which projects can this app access?</h3>
         <p className="text-xs text-muted-foreground">
-          {method === "a2a"
-            ? "Each project gets its own A2A endpoint, Agent Card, and Environment API keys."
-            : "Each project gets its own Client API endpoint, CORS origins, and Environment API keys."}
+          Your backend holds one Client SDK key for the selected scope and mints per-thread browser
+          tokens. The Client SDK has no per-project switch.
         </p>
       </div>
 
       {environment.connection.phase !== "connected" ? (
         <p className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-3 text-xs text-muted-foreground">
-          Connect to {environmentLabel} first to configure {methodLabel}.
+          Connect to {environmentLabel} first to configure the Client SDK.
         </p>
       ) : accessResult !== null && AsyncResult.isFailure(accessResult) ? (
         <p className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-3 text-xs text-muted-foreground">
@@ -581,7 +698,111 @@ function ProjectTargetSection({
         </p>
       ) : projects.length === 0 ? (
         <p className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-3 text-xs text-muted-foreground">
-          No projects on {environmentLabel}. Add a project there to configure {methodLabel}.
+          No projects on {environmentLabel}. Add a project there to configure the Client SDK.
+        </p>
+      ) : (
+        <>
+          <RadioGroup
+            aria-label="Client SDK project scope"
+            value={scopeMode}
+            onValueChange={(value) => onSelectScopeMode(value as SdkProjectScopeMode)}
+            className="grid grid-cols-1 sm:grid-cols-2"
+          >
+            <RadioPrimitive.Root value="all" className={optionCardClassName(scopeMode === "all")}>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-foreground">All projects</span>
+                <span className="block text-xs text-muted-foreground">
+                  Covers all {projectCountText} with an environment-wide key
+                </span>
+              </span>
+            </RadioPrimitive.Root>
+            <RadioPrimitive.Root
+              value="selected"
+              className={optionCardClassName(scopeMode === "selected")}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-foreground">Selected projects</span>
+                <span className="block text-xs text-muted-foreground">
+                  Limit this app to specific projects
+                </span>
+              </span>
+            </RadioPrimitive.Root>
+          </RadioGroup>
+
+          {scopeMode === "selected" ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {projects.map((project) => {
+                const checked = selectedSet.has(project.projectId);
+                return (
+                  <label
+                    key={project.projectId}
+                    className={cn(optionCardClassName(checked), "items-center")}
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={() => onToggleProject(project.projectId)}
+                    />
+                    <FolderIcon
+                      aria-hidden
+                      className={cn(
+                        "size-4 shrink-0",
+                        checked ? "text-primary" : "text-muted-foreground",
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                      {project.title}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+function A2aProjectTargetSection({
+  environment,
+  environmentLabel,
+  projects,
+  selectedProjectId,
+  accessResult,
+  a2aCardsByProject,
+  onSelectProject,
+}: {
+  readonly environment: EnvironmentPresentation;
+  readonly environmentLabel: string;
+  readonly projects: ReadonlyArray<ClientProjectTarget>;
+  readonly selectedProjectId: ProjectId | null;
+  readonly accessResult: AsyncResult.AsyncResult<FideClientListResult, unknown> | null;
+  readonly a2aCardsByProject: ReadonlyMap<ProjectId, FideProjectA2ACard> | null;
+  readonly onSelectProject: (projectId: ProjectId) => void;
+}) {
+  const accessText = useClientAccessText(environment);
+
+  return (
+    <section className="space-y-2.5">
+      <div className="space-y-0.5">
+        <h3 className="text-sm font-medium text-foreground">Which project?</h3>
+        <p className="text-xs text-muted-foreground">
+          Each project gets its own <code className="font-mono">/a2a/&lt;project&gt;</code> endpoint
+          and Agent Card.
+        </p>
+      </div>
+
+      {environment.connection.phase !== "connected" ? (
+        <p className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-3 text-xs text-muted-foreground">
+          Connect to {environmentLabel} first to configure A2A.
+        </p>
+      ) : accessResult !== null && AsyncResult.isFailure(accessResult) ? (
+        <p className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-3 text-xs text-muted-foreground">
+          {accessText(accessResult.cause)}
+        </p>
+      ) : projects.length === 0 ? (
+        <p className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-3 text-xs text-muted-foreground">
+          No projects on {environmentLabel}. Add a project there to configure A2A.
         </p>
       ) : (
         <RadioGroup
@@ -592,11 +813,7 @@ function ProjectTargetSection({
         >
           {projects.map((project) => {
             const selected = project.projectId === selectedProjectId;
-            const entry = entriesByProject?.get(project.projectId);
-            const active =
-              method === "a2a"
-                ? entry?.enabled === true && entry.a2a !== undefined
-                : entry?.enabled === true;
+            const active = a2aCardsByProject?.get(project.projectId)?.enabled === true;
             return (
               <RadioPrimitive.Root
                 key={project.projectId}
@@ -613,9 +830,9 @@ function ProjectTargetSection({
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
                   {project.title}
                 </span>
-                {entriesByProject === null ? null : active ? (
+                {a2aCardsByProject === null ? null : active ? (
                   <Badge size="sm" variant="outline">
-                    {method === "a2a" ? "A2A" : "SDK"}
+                    A2A
                   </Badge>
                 ) : (
                   <span className="shrink-0 text-xs text-muted-foreground/70">Off</span>

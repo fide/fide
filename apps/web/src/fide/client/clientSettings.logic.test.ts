@@ -2,14 +2,24 @@ import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
-  type FideClientProjectEntry,
+  type FideEnvironmentApiKey,
+  type FideProjectA2ACard,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  isClientConfigDirty,
-  isClientConfigReady,
+  changedKeyAccessFields,
+  isA2ACardDraftDirty,
+  isA2ACardDraftReady,
+  isSdkKeySetupReady,
+  keyCoversScope,
+  keyDraftFromKey,
+  keyDraftSettings,
+  keyUpdateInput,
+  newKeyDraft,
   normalizeAllowedOrigins,
+  parseTurnLimitSeconds,
+  resolveSdkTargets,
   resolveSelectedEnvironmentId,
   resolveSelectedProjectId,
   selectClientProjects,
@@ -31,18 +41,26 @@ const projects = [
   project("scratch", envA, "Scratch", true),
 ];
 
-const savedEntry: FideClientProjectEntry = {
+const savedCard: FideProjectA2ACard = {
   projectId: ProjectId.make("p1"),
   enabled: true,
-  runtimeMode: "auto-accept-edits",
+  title: "Alpha agent",
+  description: "Helps with Alpha",
+  requireAuthForCard: false,
+};
+
+const savedKey: FideEnvironmentApiKey = {
+  id: "key-1",
+  name: "Backend",
+  prefix: "fide_proj_p1_",
+  enabled: true,
+  scope: { kind: "projects", projectIds: [ProjectId.make("p1")] },
+  threadVisibility: "own-threads",
+  accessLevel: "auto",
+  protocols: ["sdk", "a2a"],
   turnLimitSeconds: 300,
   allowedOrigins: ["https://app.example.com"],
-  a2a: {
-    title: "Alpha agent",
-    description: "Helps with Alpha",
-    requireAuthForCard: false,
-  },
-  keys: [],
+  createdAt: "2026-01-01T00:00:00.000Z",
 };
 
 describe("selectClientProjects", () => {
@@ -77,6 +95,42 @@ describe("resolveSelectedProjectId", () => {
   });
 });
 
+describe("resolveSdkTargets", () => {
+  it("resolves all-projects scope as an environment-wide key covering every project", () => {
+    const listA = selectClientProjects(projects, envA);
+    const resolved = resolveSdkTargets(listA, "all", null, null);
+    expect(resolved.targets.map((t) => t.projectId)).toEqual(["p1", "p2"]);
+    expect(resolved.keyScope).toEqual({ kind: "environment" });
+    expect(resolveSdkTargets([], "all", null, null).keyScope).toBeNull();
+  });
+
+  it("resolves selected-projects scope from explicit picks, requested project, or lone project", () => {
+    const listA = selectClientProjects(projects, envA);
+    const listB = selectClientProjects(projects, envB);
+
+    const requested = resolveSdkTargets(listA, "selected", null, ProjectId.make("p2"));
+    expect(requested.targets.map((t) => t.projectId)).toEqual(["p2"]);
+    expect(requested.keyScope).toEqual({ kind: "projects", projectIds: ["p2"] });
+
+    const multi = resolveSdkTargets(
+      listA,
+      "selected",
+      [ProjectId.make("p2"), ProjectId.make("p1"), ProjectId.make("missing")],
+      null,
+    );
+    expect(multi.targets.map((t) => t.projectId)).toEqual(["p1", "p2"]);
+    expect(multi.keyScope).toEqual({ kind: "projects", projectIds: ["p1", "p2"] });
+
+    const none = resolveSdkTargets(listA, "selected", [], null);
+    expect(none.targets).toEqual([]);
+    expect(none.keyScope).toBeNull();
+
+    const lone = resolveSdkTargets(listB, "selected", null, null);
+    expect(lone.targets.map((t) => t.projectId)).toEqual(["p1"]);
+    expect(lone.keyScope).toEqual({ kind: "projects", projectIds: ["p1"] });
+  });
+});
+
 describe("normalizeAllowedOrigins", () => {
   it("splits on newlines and commas and trims blanks", () => {
     expect(
@@ -85,95 +139,166 @@ describe("normalizeAllowedOrigins", () => {
   });
 });
 
-describe("isClientConfigDirty", () => {
-  const customModel = {
-    instanceId: ProviderInstanceId.make("codex"),
-    model: "gpt-5-codex",
-  };
-
-  it("detects clean and dirty SDK drafts", () => {
-    const cleanDraft = {
-      surface: "sdk" as const,
-      runtimeMode: "auto-accept-edits" as const,
-      turnLimitSeconds: "300",
-      modelSelection: undefined,
-      allowedOriginsText: "https://app.example.com",
-      a2aTitle: "",
-      a2aDescription: "",
-    };
-    expect(isClientConfigDirty(savedEntry, cleanDraft)).toBe(false);
-    expect(isClientConfigDirty(savedEntry, { ...cleanDraft, turnLimitSeconds: "600" })).toBe(true);
-    expect(isClientConfigDirty(savedEntry, { ...cleanDraft, modelSelection: customModel })).toBe(
-      true,
-    );
-    expect(isClientConfigDirty({ ...savedEntry, enabled: false }, cleanDraft)).toBe(true);
-    expect(isClientConfigDirty(undefined, cleanDraft)).toBe(true);
-  });
-
-  it("detects clean and dirty A2A drafts", () => {
-    const cleanA2a = {
-      surface: "a2a" as const,
-      runtimeMode: "auto-accept-edits" as const,
-      turnLimitSeconds: "300",
-      modelSelection: undefined,
-      allowedOriginsText: "",
-      a2aTitle: "Alpha agent",
-      a2aDescription: "Helps with Alpha",
-    };
-    expect(isClientConfigDirty(savedEntry, cleanA2a)).toBe(false);
-    expect(isClientConfigDirty(savedEntry, { ...cleanA2a, modelSelection: customModel })).toBe(
-      true,
-    );
-    expect(
-      isClientConfigDirty(
-        { ...savedEntry, modelSelection: customModel },
-        { ...cleanA2a, modelSelection: customModel },
-      ),
-    ).toBe(false);
-    expect(isClientConfigDirty({ ...savedEntry, enabled: false }, cleanA2a)).toBe(true);
-    expect(isClientConfigDirty(undefined, cleanA2a)).toBe(true);
+describe("parseTurnLimitSeconds", () => {
+  it("accepts whole numbers in range only", () => {
+    expect(parseTurnLimitSeconds("600")).toBe(600);
+    expect(parseTurnLimitSeconds("")).toBeNull();
+    expect(parseTurnLimitSeconds("10")).toBeNull();
+    expect(parseTurnLimitSeconds("90.5")).toBeNull();
+    expect(parseTurnLimitSeconds("99999")).toBeNull();
   });
 });
 
-describe("isClientConfigReady", () => {
-  const validA2a = {
-    surface: "a2a" as const,
-    runtimeMode: "auto-accept-edits" as const,
+describe("keyDraftSettings", () => {
+  const p1 = ProjectId.make("p1");
+
+  it("round-trips a saved key through the form draft", () => {
+    const result = keyDraftSettings(keyDraftFromKey(savedKey));
+    expect(result).toEqual({
+      settings: {
+        name: "Backend",
+        enabled: true,
+        scope: { kind: "projects", projectIds: [p1] },
+        threadVisibility: "own-threads",
+        accessLevel: "auto",
+        protocols: ["sdk", "a2a"],
+        turnLimitSeconds: 300,
+        allowedOrigins: ["https://app.example.com"],
+      },
+    });
+  });
+
+  it("keeps origins and model override when a protocol is unchecked", () => {
+    const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" };
+    const result = keyDraftSettings({
+      ...keyDraftFromKey({ ...savedKey, modelSelection }),
+      protocols: ["mcp"],
+    });
+    expect(result).toMatchObject({
+      settings: {
+        protocols: ["mcp"],
+        allowedOrigins: ["https://app.example.com"],
+        modelSelection,
+      },
+    });
+  });
+
+  it("names what is missing", () => {
+    const draft = { ...newKeyDraft([p1]), name: "Key" };
+    expect(keyDraftSettings({ ...draft, name: "  " })).toHaveProperty("error");
+    expect(keyDraftSettings({ ...draft, protocols: [] })).toHaveProperty("error");
+    expect(keyDraftSettings({ ...draft, projectIds: [] })).toHaveProperty("error");
+    expect(keyDraftSettings({ ...draft, scopeMode: "environment", projectIds: [] })).toHaveProperty(
+      "settings",
+    );
+    expect(keyDraftSettings({ ...draft, turnLimitSeconds: "1" })).toHaveProperty("error");
+  });
+});
+
+describe("keyUpdateInput", () => {
+  it("restates the key's settings with the new enabled state", () => {
+    expect(keyUpdateInput(savedKey, { enabled: false })).toEqual({
+      keyId: "key-1",
+      name: "Backend",
+      enabled: false,
+      scope: savedKey.scope,
+      threadVisibility: "own-threads",
+      accessLevel: "auto",
+      protocols: ["sdk", "a2a"],
+      turnLimitSeconds: 300,
+      allowedOrigins: ["https://app.example.com"],
+    });
+  });
+});
+
+describe("changedKeyAccessFields", () => {
+  it("lists only the settings that drop open streams", () => {
+    const draft = keyDraftFromKey(savedKey);
+    expect(changedKeyAccessFields(savedKey, draft)).toEqual([]);
+    expect(
+      changedKeyAccessFields(savedKey, { ...draft, name: "Renamed", turnLimitSeconds: "900" }),
+    ).toEqual([]);
+    expect(
+      changedKeyAccessFields(savedKey, {
+        ...draft,
+        scopeMode: "environment",
+        accessLevel: "read-only",
+        protocols: ["sdk"],
+      }),
+    ).toEqual(["projects", "permissions", "protocols"]);
+  });
+});
+
+describe("keyCoversScope", () => {
+  const p1 = ProjectId.make("p1");
+  const p2 = ProjectId.make("p2");
+  const environmentKey = { ...savedKey, scope: { kind: "environment" } as const };
+
+  it("requires an environment-wide key for an all-projects setup", () => {
+    expect(keyCoversScope(environmentKey, { kind: "environment" }, [p1, p2])).toBe(true);
+    expect(keyCoversScope(savedKey, { kind: "environment" }, [p1])).toBe(false);
+  });
+
+  it("requires every selected project to be reachable", () => {
+    const scope = { kind: "projects", projectIds: [p1, p2] } as const;
+    expect(keyCoversScope(environmentKey, scope, [p1, p2])).toBe(true);
+    expect(keyCoversScope(savedKey, scope, [p1, p2])).toBe(false);
+    expect(keyCoversScope(savedKey, { kind: "projects", projectIds: [p1] }, [p1])).toBe(true);
+  });
+});
+
+describe("isSdkKeySetupReady", () => {
+  const customModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" };
+  const draft = {
+    name: "Backend",
+    accessLevel: "auto" as const,
     turnLimitSeconds: "600",
     modelSelection: undefined,
-    allowedOriginsText: "",
-    a2aTitle: "Alpha agent",
-    a2aDescription: "Plans trips.",
   };
 
-  it("requires mode, turn limit, agent name, and description for A2A", () => {
-    expect(isClientConfigReady(validA2a)).toBe(true);
-    expect(isClientConfigReady({ ...validA2a, runtimeMode: null })).toBe(false);
-    expect(isClientConfigReady({ ...validA2a, turnLimitSeconds: "" })).toBe(false);
-    expect(isClientConfigReady({ ...validA2a, turnLimitSeconds: "10" })).toBe(false);
-    expect(isClientConfigReady({ ...validA2a, a2aTitle: "   " })).toBe(false);
-    expect(isClientConfigReady({ ...validA2a, a2aDescription: "  " })).toBe(false);
+  it("requires a name, permissions, and a valid turn limit", () => {
+    expect(isSdkKeySetupReady(draft, { hasProjectDefaultModel: true })).toBe(true);
+    expect(isSdkKeySetupReady({ ...draft, name: " " }, { hasProjectDefaultModel: true })).toBe(
+      false,
+    );
+    expect(
+      isSdkKeySetupReady({ ...draft, accessLevel: null }, { hasProjectDefaultModel: true }),
+    ).toBe(false);
+    expect(
+      isSdkKeySetupReady({ ...draft, turnLimitSeconds: "10" }, { hasProjectDefaultModel: true }),
+    ).toBe(false);
   });
 
-  it("does not require agent name or description for SDK drafts", () => {
+  it("requires an explicit model when a project has no default model", () => {
+    expect(isSdkKeySetupReady(draft, { hasProjectDefaultModel: false })).toBe(false);
     expect(
-      isClientConfigReady({ ...validA2a, surface: "sdk", a2aTitle: "", a2aDescription: "" }),
-    ).toBe(true);
-    expect(isClientConfigReady({ ...validA2a, surface: "sdk", runtimeMode: null })).toBe(false);
-  });
-
-  it("requires an explicit model when the project has no saved default model", () => {
-    const customModel = {
-      instanceId: ProviderInstanceId.make("codex"),
-      model: "gpt-5-codex",
-    };
-    expect(isClientConfigReady(validA2a, { hasProjectDefaultModel: false })).toBe(false);
-    expect(
-      isClientConfigReady(
-        { ...validA2a, modelSelection: customModel },
+      isSdkKeySetupReady(
+        { ...draft, modelSelection: customModel },
         { hasProjectDefaultModel: false },
       ),
     ).toBe(true);
-    expect(isClientConfigReady(validA2a, { hasProjectDefaultModel: true })).toBe(true);
+  });
+});
+
+describe("A2A Agent Card drafts", () => {
+  const draft = {
+    title: "Alpha agent",
+    description: "Helps with Alpha",
+    requireAuthForCard: false,
+  };
+
+  it("requires a name and description", () => {
+    expect(isA2ACardDraftReady(draft)).toBe(true);
+    expect(isA2ACardDraftReady({ ...draft, title: "   " })).toBe(false);
+    expect(isA2ACardDraftReady({ ...draft, description: "  " })).toBe(false);
+    expect(isA2ACardDraftReady({ ...draft, title: "x".repeat(201) })).toBe(false);
+  });
+
+  it("is dirty when unpublished, off, or edited", () => {
+    expect(isA2ACardDraftDirty(savedCard, draft)).toBe(false);
+    expect(isA2ACardDraftDirty(savedCard, { ...draft, requireAuthForCard: true })).toBe(true);
+    expect(isA2ACardDraftDirty(savedCard, { ...draft, description: "Other" })).toBe(true);
+    expect(isA2ACardDraftDirty({ ...savedCard, enabled: false }, draft)).toBe(true);
+    expect(isA2ACardDraftDirty(undefined, draft)).toBe(true);
   });
 });

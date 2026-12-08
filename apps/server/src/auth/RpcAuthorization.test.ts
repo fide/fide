@@ -969,11 +969,8 @@ it.effect(
                 Effect.succeed({
                   key: {
                     id: "0123456789abcdef",
-                    name: input.name,
                     prefix: "fide_proj_0123456789abcdef_",
-                    scope: input.scope,
-                    threadVisibility: input.threadVisibility,
-                    accessLevel: input.accessLevel,
+                    ...input,
                     createdAt: "2026-12-03T00:00:00.000Z",
                   },
                   secret: "fide_proj_0123456789abcdef_secret",
@@ -986,8 +983,12 @@ it.effect(
       const input = {
         name: "Catalina",
         scope: { kind: "projects" as const, projectIds: [ProjectId.make("project-a")] },
+        enabled: true,
         threadVisibility: "own-threads" as const,
         accessLevel: "auto" as const,
+        protocols: ["sdk" as const],
+        turnLimitSeconds: 600,
+        allowedOrigins: [],
       };
 
       const accessOnly = yield* makeClient([AuthAccessWriteScope]);
@@ -1020,11 +1021,8 @@ it.effect(
               group.toLayerHandler(method, (input) =>
                 Effect.succeed({
                   id: input.keyId,
-                  name: input.name,
                   prefix: "fide_proj_0123456789abcdef_",
-                  scope: input.scope,
-                  threadVisibility: input.threadVisibility,
-                  accessLevel: input.accessLevel,
+                  ...input,
                   createdAt: "2026-12-03T00:00:00.000Z",
                 }),
               ),
@@ -1036,8 +1034,12 @@ it.effect(
         keyId: "0123456789abcdef",
         name: "Catalina",
         scope: { kind: "projects" as const, projectIds: [ProjectId.make("project-a")] },
+        enabled: true,
         threadVisibility: "own-threads" as const,
         accessLevel: "auto" as const,
+        protocols: ["sdk" as const],
+        turnLimitSeconds: 600,
+        allowedOrigins: [],
       };
 
       const accessOnly = yield* makeClient([AuthAccessWriteScope]);

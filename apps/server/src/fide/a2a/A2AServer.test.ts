@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId, type FideClientProjectSettings } from "@t3tools/contracts";
+import { ProjectId, type FideProjectA2ACard } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -11,19 +11,30 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerHttp from "../../http.ts";
 // `../client/*` is reserved for forge UI entries by lint, so name the folder from `src/`.
 import { ClientAccessStore } from "../../fide/client/ClientAccessStore.ts";
+import { makeKeyInput } from "../../fide/client/ClientAccessStore.testkit.ts";
 import { HeadlessTurnRunner } from "../../fide/client/HeadlessTurnRunner.ts";
 import * as A2AServer from "./A2AServer.ts";
 
 const projectA = ProjectId.make("project-a");
 const projectB = ProjectId.make("project-b");
 
-const settings: FideClientProjectSettings = {
+const agentCard = (
+  projectId: ProjectId,
+  overrides?: Partial<FideProjectA2ACard>,
+): FideProjectA2ACard => ({
+  projectId,
   enabled: true,
-  runtimeMode: "approval-required",
-  turnLimitSeconds: 600,
-  allowedOrigins: ["https://app.example.com"],
-};
-const a2a = { title: "Taylor", description: "Plans trips.", requireAuthForCard: false };
+  title: "Taylor",
+  description: "Plans trips.",
+  requireAuthForCard: false,
+  ...overrides,
+});
+const a2aKey = (projectId: ProjectId, name = "Caller") =>
+  makeKeyInput({
+    name,
+    scope: { kind: "projects", projectIds: [projectId] },
+    protocols: ["a2a"],
+  });
 
 const makeHarness = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -63,38 +74,32 @@ const rpc = (
 
 const json = (response: Response) => Effect.promise(() => response.json() as Promise<unknown>);
 
-it.effect("hides projects without A2A, and refuses browsers before CORS", () =>
+it.effect("hides projects without an enabled Agent Card, and refuses browsers before CORS", () =>
   run(
     Effect.gen(function* () {
       const { store, send } = yield* makeHarness;
-      const card = `/a2a/${projectA}/.well-known/agent-card.json`;
+      const cardPath = `/a2a/${projectA}/.well-known/agent-card.json`;
 
-      assert.strictEqual((yield* send(card)).status, 404);
-      // Client API on, A2A off.
-      yield* store.configure({ ...settings, projectId: projectA });
-      const { secret } = yield* store.createKey({
-        name: "Caller",
-        scope: { kind: "projects", projectIds: [projectA] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
-      assert.strictEqual((yield* send(card)).status, 404);
+      assert.strictEqual((yield* send(cardPath)).status, 404);
+      // A key that covers the project does not serve A2A without an Agent Card.
+      const { secret } = yield* store.createKey(a2aKey(projectA));
+      assert.strictEqual((yield* send(cardPath)).status, 404);
       assert.strictEqual(
         (yield* send(`/a2a/${projectA}`, rpc({ "x-api-key": secret, "a2a-version": "1.0" })))
           .status,
         404,
       );
-      // A2A settings kept while the project is disabled.
-      yield* store.configure({ ...settings, enabled: false, a2a, projectId: projectA });
-      assert.strictEqual((yield* send(card)).status, 404);
+      // A disabled Agent Card keeps its metadata but serves nothing.
+      yield* store.configureA2ACard(agentCard(projectA, { enabled: false }));
+      assert.strictEqual((yield* send(cardPath)).status, 404);
 
-      yield* store.configure({ ...settings, a2a, projectId: projectA });
+      yield* store.configureA2ACard(agentCard(projectA));
       for (const response of [
         yield* send(
           `/a2a/${projectA}`,
           rpc({ origin: "https://app.example.com", "x-api-key": secret, "a2a-version": "1.0" }),
         ),
-        yield* send(card, { headers: { origin: "https://app.example.com" } }),
+        yield* send(cardPath, { headers: { origin: "https://app.example.com" } }),
         yield* send(`/a2a/${projectA}`, {
           method: "OPTIONS",
           headers: {
@@ -112,30 +117,75 @@ it.effect("hides projects without A2A, and refuses browsers before CORS", () =>
   ),
 );
 
+it.effect("serves A2A without any Client SDK key, and an SDK key does not serve A2A", () =>
+  run(
+    Effect.gen(function* () {
+      const { store, send } = yield* makeHarness;
+      yield* store.configureA2ACard(agentCard(projectA));
+      const { secret: a2aSecret } = yield* store.createKey(a2aKey(projectA));
+      const { secret: sdkSecret } = yield* store.createKey({
+        ...a2aKey(projectA, "SDK"),
+        protocols: ["sdk"],
+        allowedOrigins: ["https://app.example.com"],
+      });
+      const call = (secret: string) =>
+        send(`/a2a/${projectA}`, rpc({ "x-api-key": secret, "a2a-version": "1.0" }));
+
+      assert.strictEqual((yield* call(a2aSecret)).status, 200);
+      assert.strictEqual((yield* call(sdkSecret)).status, 403);
+
+      // Turning the Agent Card off does not touch the SDK key, and back on restores A2A.
+      yield* store.configureA2ACard(agentCard(projectA, { enabled: false }));
+      assert.strictEqual((yield* call(a2aSecret)).status, 404);
+      assert.isTrue(yield* store.isOriginAllowedForProject(projectA, "https://app.example.com"));
+      yield* store.configureA2ACard(agentCard(projectA));
+      assert.strictEqual((yield* call(a2aSecret)).status, 200);
+    }),
+  ),
+);
+
+it.effect("rejects keys that are disabled, lack a2a, or do not cover the project", () =>
+  run(
+    Effect.gen(function* () {
+      const { store, send } = yield* makeHarness;
+      yield* store.configureA2ACard(agentCard(projectA));
+      const { key, secret } = yield* store.createKey(a2aKey(projectA));
+      const { secret: mcpOnly } = yield* store.createKey({
+        ...a2aKey(projectA, "MCP"),
+        protocols: ["mcp", "sdk"],
+      });
+      const { secret: elsewhere } = yield* store.createKey(a2aKey(projectB, "Other"));
+      const call = (presented: string) =>
+        send(`/a2a/${projectA}`, rpc({ "x-api-key": presented, "a2a-version": "1.0" }));
+
+      assert.strictEqual((yield* call(mcpOnly)).status, 403);
+      assert.strictEqual((yield* call(elsewhere)).status, 403);
+      assert.strictEqual((yield* call("fide_env_0123456789abcdef_bad")).status, 401);
+
+      assert.strictEqual((yield* call(secret)).status, 200);
+      yield* store.updateKey({ keyId: key.id, ...a2aKey(projectA), enabled: false });
+      const disabled = yield* call(secret);
+      assert.strictEqual(disabled.status, 401);
+      yield* store.updateKey({ keyId: key.id, ...a2aKey(projectA) });
+      assert.strictEqual((yield* call(secret)).status, 200);
+    }),
+  ),
+);
+
 it.effect("authenticates per project and requires A2A-Version 1.0 on JSON-RPC calls", () =>
   run(
     Effect.gen(function* () {
       const { store, send } = yield* makeHarness;
-      yield* store.configure({ ...settings, a2a, projectId: projectA });
-      yield* store.configure({ ...settings, a2a, projectId: projectB });
-      const { secret } = yield* store.createKey({
-        name: "Caller",
-        scope: { kind: "projects", projectIds: [projectA] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
-      const { secret: otherSecret } = yield* store.createKey({
-        name: "Caller B",
-        scope: { kind: "projects", projectIds: [projectB] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
+      yield* store.configureA2ACard(agentCard(projectA));
+      yield* store.configureA2ACard(agentCard(projectB));
+      const { secret } = yield* store.createKey(a2aKey(projectA));
+      const { secret: otherSecret } = yield* store.createKey(a2aKey(projectB, "Caller B"));
       const endpoint = `/a2a/${projectA}`;
 
       assert.strictEqual((yield* send(endpoint, rpc({ "a2a-version": "1.0" }))).status, 401);
       assert.strictEqual(
         (yield* send(endpoint, rpc({ "x-api-key": otherSecret, "a2a-version": "1.0" }))).status,
-        401,
+        403,
       );
 
       for (const headers of [
@@ -187,16 +237,11 @@ it.effect("serves a v1.0 Agent Card without A2A-Version, keyed when the project 
   run(
     Effect.gen(function* () {
       const { store, send } = yield* makeHarness;
-      yield* store.configure({ ...settings, a2a, projectId: projectA });
-      const { secret } = yield* store.createKey({
-        name: "Caller",
-        scope: { kind: "projects", projectIds: [projectA] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
-      const card = `/a2a/${projectA}/.well-known/agent-card.json`;
+      yield* store.configureA2ACard(agentCard(projectA));
+      const { secret } = yield* store.createKey(a2aKey(projectA));
+      const cardPath = `/a2a/${projectA}/.well-known/agent-card.json`;
 
-      const response = yield* send(card, {
+      const response = yield* send(cardPath, {
         headers: { host: "env.example.com", "x-forwarded-proto": "https" },
       });
       assert.strictEqual(response.status, 200);
@@ -233,13 +278,9 @@ it.effect("serves a v1.0 Agent Card without A2A-Version, keyed when the project 
         { schemes: { oauth2: { list: [] } } },
       ]);
 
-      yield* store.configure({
-        ...settings,
-        a2a: { ...a2a, requireAuthForCard: true },
-        projectId: projectA,
-      });
-      assert.strictEqual((yield* send(card)).status, 401);
-      assert.strictEqual((yield* send(card, { headers: { "x-api-key": secret } })).status, 200);
+      yield* store.configureA2ACard(agentCard(projectA, { requireAuthForCard: true }));
+      assert.strictEqual((yield* send(cardPath)).status, 401);
+      assert.strictEqual((yield* send(cardPath, { headers: { "x-api-key": secret } })).status, 200);
     }),
   ),
 );

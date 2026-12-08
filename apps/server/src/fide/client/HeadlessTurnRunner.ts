@@ -6,7 +6,6 @@ import {
   ThreadId,
   managedRuntimeModeDenial,
   type AuthMcpClientAccess,
-  type FideClientProjectEntry,
   type FideClientThreadVisibility,
   type ModelSelection,
   type OrchestrationV2Run,
@@ -33,9 +32,8 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { ExternalThreadScopeStore } from "../mcp/ExternalThreadScopeStore.ts";
 import { FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
 import { FideTurnGate } from "../turnGate.ts";
-import { ClientAccessStore } from "./ClientAccessStore.ts";
 import { ExternalTurnRegistry } from "./ExternalTurnRegistry.ts";
-import { clampAccessToRuntimeMode, runtimeModeWithinCap } from "./McpKeyAuth.ts";
+import { runtimeModeWithinCap } from "./McpKeyAuth.ts";
 import {
   buildHistoryTurns,
   createHeadlessRunProjector,
@@ -46,7 +44,7 @@ import {
 } from "./HeadlessStreamProjector.ts";
 
 export type HeadlessTurnErrorCode =
-  | "PROJECT_NOT_ENABLED"
+  | "PROJECT_NOT_FOUND"
   | "MODEL_NOT_CONFIGURED"
   | "RUNTIME_MODE_UNSUPPORTED"
   | "ACCESS_DENIED"
@@ -61,7 +59,7 @@ export class HeadlessTurnError extends Schema.TaggedError<HeadlessTurnError>()(
   "HeadlessTurnError",
   {
     code: Schema.Literals([
-      "PROJECT_NOT_ENABLED",
+      "PROJECT_NOT_FOUND",
       "MODEL_NOT_CONFIGURED",
       "RUNTIME_MODE_UNSUPPORTED",
       "ACCESS_DENIED",
@@ -101,7 +99,10 @@ export class HeadlessTurnRunner extends Context.Service<
        * first attempt created. Ignored when `threadId` is given.
        */
       readonly idempotencyKey?: string | undefined;
-      readonly callerAccess?: AuthMcpClientAccess | undefined;
+      /** The caller's access level, which is also the runtime mode of threads and turns it starts. */
+      readonly callerAccess: AuthMcpClientAccess;
+      /** Overrides the project's default model for a new thread. */
+      readonly modelSelection?: ModelSelection | undefined;
       readonly threadVisibility?: FideClientThreadVisibility | undefined;
       readonly credentialId?: string | undefined;
     }) => Effect.Effect<ThreadId, HeadlessTurnError>;
@@ -111,7 +112,8 @@ export class HeadlessTurnRunner extends Context.Service<
       readonly text: string;
       readonly messageId?: string | undefined;
       readonly metadata?: Readonly<Record<string, unknown>> | undefined;
-      readonly callerAccess?: AuthMcpClientAccess | undefined;
+      readonly callerAccess: AuthMcpClientAccess;
+      readonly turnLimitSeconds: number;
       readonly threadVisibility?: FideClientThreadVisibility | undefined;
       readonly credentialId?: string | undefined;
     }) => Effect.Effect<DispatchedHeadlessTurn, HeadlessTurnError>;
@@ -127,6 +129,7 @@ export class HeadlessTurnRunner extends Context.Service<
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
       readonly runId?: RunId | undefined;
+      readonly turnLimitSeconds: number;
       readonly threadVisibility?: FideClientThreadVisibility | undefined;
       readonly credentialId?: string | undefined;
     }) => Effect.Effect<
@@ -142,7 +145,7 @@ export class HeadlessTurnRunner extends Context.Service<
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
       readonly runId?: RunId | undefined;
-      readonly callerAccess?: AuthMcpClientAccess | undefined;
+      readonly callerAccess: AuthMcpClientAccess;
       readonly threadVisibility?: FideClientThreadVisibility | undefined;
       readonly credentialId?: string | undefined;
     }) => Effect.Effect<
@@ -162,7 +165,6 @@ export class HeadlessTurnRunner extends Context.Service<
   static readonly layer = Layer.effect(
     HeadlessTurnRunner,
     Effect.gen(function* () {
-      const accessStore = yield* ClientAccessStore;
       const projectStore = yield* ProjectStore.ProjectStoreV2;
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -200,12 +202,11 @@ export class HeadlessTurnRunner extends Context.Service<
                     ),
               ),
             );
+      /** The access level is the runtime mode of everything the caller starts; read-only starts nothing. */
       const requireWriteCap = (
-        callerAccess: AuthMcpClientAccess | undefined,
-        projectCeiling: RuntimeMode,
+        callerAccess: AuthMcpClientAccess,
       ): Effect.Effect<RuntimeMode, HeadlessTurnError> => {
-        const effective = clampAccessToRuntimeMode(callerAccess, projectCeiling);
-        if (effective === null) {
+        if (callerAccess === "read-only") {
           return Effect.fail(
             new HeadlessTurnError({
               code: "ACCESS_DENIED",
@@ -213,7 +214,7 @@ export class HeadlessTurnRunner extends Context.Service<
             }),
           );
         }
-        const denial = managedRuntimeModeDenial(serverSettings.managedPolicy, effective);
+        const denial = managedRuntimeModeDenial(serverSettings.managedPolicy, callerAccess);
         if (denial !== undefined) {
           return Effect.fail(
             new HeadlessTurnError({
@@ -222,43 +223,32 @@ export class HeadlessTurnRunner extends Context.Service<
             }),
           );
         }
-        return Effect.succeed(effective);
+        return Effect.succeed(callerAccess);
       };
       const resolveTurnGate = Effect.gen(function* () {
         if (Option.isSome(remoteTurnGate)) return remoteTurnGate.value;
         return yield* FideTurnGate;
       });
 
-      const resolveEnabledProject = Effect.fn("HeadlessTurnRunner.resolveEnabledProject")(
-        function* (projectId: ProjectId) {
-          const entryOpt = yield* accessStore.get(projectId).pipe(
-            Effect.mapError(
-              () =>
-                new HeadlessTurnError({
-                  code: "PROJECT_NOT_ENABLED",
-                  message: "Could not read Client API settings for this project.",
-                }),
-            ),
-          );
-          if (Option.isNone(entryOpt) || !entryOpt.value.enabled) {
-            return yield* new HeadlessTurnError({
-              code: "PROJECT_NOT_ENABLED",
-              message: "Client API is not enabled for this project.",
-            });
-          }
-          const entry: FideClientProjectEntry = entryOpt.value;
+      /** The model a new thread starts with: the caller's override, else the project's default. */
+      const resolveNewThreadModel = Effect.fn("HeadlessTurnRunner.resolveNewThreadModel")(
+        function* (
+          projectId: ProjectId,
+          override: ModelSelection | undefined,
+          runtimeMode: RuntimeMode,
+        ) {
           const projectOpt = yield* projectStore.getShell(projectId).pipe(
             Effect.mapError(
               () =>
                 new HeadlessTurnError({
-                  code: "PROJECT_NOT_ENABLED",
+                  code: "PROJECT_NOT_FOUND",
                   message: "Project could not be loaded.",
                 }),
             ),
           );
           if (Option.isNone(projectOpt)) {
             return yield* new HeadlessTurnError({
-              code: "PROJECT_NOT_ENABLED",
+              code: "PROJECT_NOT_FOUND",
               message: "Project does not exist.",
             });
           }
@@ -267,18 +257,19 @@ export class HeadlessTurnRunner extends Context.Service<
             Effect.mapError(
               () =>
                 new HeadlessTurnError({
-                  code: "PROJECT_NOT_ENABLED",
+                  code: "TURN_FAILED",
                   message: "Could not read server settings.",
                 }),
             ),
           );
           const modelSelection: ModelSelection | null =
-            entry.modelSelection ??
+            override ??
             resolveProjectSettings(settings, project.id, project).settings.defaultModelSelection;
           if (modelSelection === null) {
             return yield* new HeadlessTurnError({
               code: "MODEL_NOT_CONFIGURED",
-              message: "Project has no model configured for external clients.",
+              message:
+                "Project has no default model; set one on the project or choose a model on the Environment API key.",
             });
           }
           const providers = yield* providerRegistry.getProviders;
@@ -290,29 +281,13 @@ export class HeadlessTurnRunner extends Context.Service<
             });
           }
           const supported = provider.supportedRuntimeModes;
-          if (
-            supported !== undefined &&
-            supported.length > 0 &&
-            !supported.includes(entry.runtimeMode)
-          ) {
+          if (supported !== undefined && supported.length > 0 && !supported.includes(runtimeMode)) {
             return yield* new HeadlessTurnError({
               code: "RUNTIME_MODE_UNSUPPORTED",
-              message: `Configured runtime mode ${entry.runtimeMode} is not supported by this provider.`,
+              message: `Runtime mode ${runtimeMode} is not supported by this provider.`,
             });
           }
-          const denial = managedRuntimeModeDenial(serverSettings.managedPolicy, entry.runtimeMode);
-          if (denial !== undefined) {
-            return yield* new HeadlessTurnError({
-              code: "RUNTIME_MODE_UNSUPPORTED",
-              message: denial,
-            });
-          }
-          return {
-            entry,
-            project,
-            modelSelection,
-            runtimeMode: entry.runtimeMode as RuntimeMode,
-          };
+          return modelSelection;
         },
       );
 
@@ -462,10 +437,7 @@ export class HeadlessTurnRunner extends Context.Service<
 
       return HeadlessTurnRunner.of({
         ensureThread: Effect.fn("HeadlessTurnRunner.ensureThread")(function* (input) {
-          const { modelSelection, runtimeMode: projectCeiling } = yield* resolveEnabledProject(
-            input.projectId,
-          );
-          const effectiveRuntimeMode = yield* requireWriteCap(input.callerAccess, projectCeiling);
+          const effectiveRuntimeMode = yield* requireWriteCap(input.callerAccess);
           if (input.threadId !== undefined) {
             yield* requireVisibleThread(input.threadId, input.threadVisibility, input.credentialId);
             const records = yield* loadProjectThread(input.projectId, input.threadId);
@@ -483,6 +455,11 @@ export class HeadlessTurnRunner extends Context.Service<
             }
             return input.threadId;
           }
+          const modelSelection = yield* resolveNewThreadModel(
+            input.projectId,
+            input.modelSelection,
+            effectiveRuntimeMode,
+          );
           const gate = yield* resolveTurnGate;
           yield* gate.checkTarget({ instanceId: modelSelection.instanceId }).pipe(
             Effect.mapError(
@@ -529,10 +506,7 @@ export class HeadlessTurnRunner extends Context.Service<
         }),
 
         dispatchTurn: Effect.fn("HeadlessTurnRunner.dispatchTurn")(function* (input) {
-          const { entry, runtimeMode: projectCeiling } = yield* resolveEnabledProject(
-            input.projectId,
-          );
-          const effectiveRuntimeMode = yield* requireWriteCap(input.callerAccess, projectCeiling);
+          const effectiveRuntimeMode = yield* requireWriteCap(input.callerAccess);
           yield* requireVisibleThread(input.threadId, input.threadVisibility, input.credentialId);
           const records = yield* loadProjectThread(input.projectId, input.threadId);
           if (records.thread.deletedAt !== null || records.thread.archivedAt !== null) {
@@ -557,7 +531,7 @@ export class HeadlessTurnRunner extends Context.Service<
                 threadId: input.threadId,
                 runId: existingRun.id,
                 afterSequence: 0,
-                turnLimitSeconds: entry.turnLimitSeconds,
+                turnLimitSeconds: input.turnLimitSeconds,
               };
             }
           }
@@ -656,7 +630,7 @@ export class HeadlessTurnRunner extends Context.Service<
                   projectId: input.projectId,
                   threadId: input.threadId,
                   runId: sent.run.id,
-                  timeoutMs: (entry.turnLimitSeconds + 30) * 1000,
+                  timeoutMs: (input.turnLimitSeconds + 30) * 1000,
                 })
                 .pipe(
                   Effect.ignore,
@@ -672,7 +646,7 @@ export class HeadlessTurnRunner extends Context.Service<
           // Server-side turn-limit watchdog so a disconnected client never leaves a stalled run forever.
           yield* Effect.forkDetach(
             Effect.gen(function* () {
-              yield* Effect.sleep(Duration.seconds(entry.turnLimitSeconds));
+              yield* Effect.sleep(Duration.seconds(input.turnLimitSeconds));
               const latest = yield* threadManagement
                 .getProjectThreadRecords({ projectId: input.projectId, threadId: input.threadId }, [
                   "runs",
@@ -690,14 +664,13 @@ export class HeadlessTurnRunner extends Context.Service<
             threadId: input.threadId,
             runId: sent.run.id,
             afterSequence,
-            turnLimitSeconds: entry.turnLimitSeconds,
+            turnLimitSeconds: input.turnLimitSeconds,
           };
         }),
 
         streamRun: streamRunImpl,
 
         subscribeActiveRun: Effect.fn("HeadlessTurnRunner.subscribeActiveRun")(function* (input) {
-          const { entry } = yield* resolveEnabledProject(input.projectId);
           yield* requireVisibleThread(input.threadId, input.threadVisibility, input.credentialId);
           const records = yield* loadProjectThread(input.projectId, input.threadId);
           const target =
@@ -728,14 +701,13 @@ export class HeadlessTurnRunner extends Context.Service<
               threadId: input.threadId,
               runId: active.id,
               afterSequence: 0,
-              turnLimitSeconds: entry.turnLimitSeconds,
+              turnLimitSeconds: input.turnLimitSeconds,
             }),
           };
         }),
 
         cancelRun: Effect.fn("HeadlessTurnRunner.cancelRun")(function* (input) {
-          const { runtimeMode: projectCeiling } = yield* resolveEnabledProject(input.projectId);
-          yield* requireWriteCap(input.callerAccess, projectCeiling);
+          yield* requireWriteCap(input.callerAccess);
           yield* requireVisibleThread(input.threadId, input.threadVisibility, input.credentialId);
           yield* loadProjectThread(input.projectId, input.threadId);
           const result = yield* threadManagement
@@ -781,7 +753,6 @@ export class HeadlessTurnRunner extends Context.Service<
         }),
 
         getHistory: Effect.fn("HeadlessTurnRunner.getHistory")(function* (input) {
-          yield* resolveEnabledProject(input.projectId);
           yield* requireVisibleThread(input.threadId, input.threadVisibility, input.credentialId);
           const records = yield* loadProjectThread(input.projectId, input.threadId);
           // Hydrate omitted tool outputs so reloaded history matches streamed tool cards.

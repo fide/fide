@@ -1,5 +1,4 @@
 import {
-  type AuthMcpClientAccess,
   type EnvironmentId,
   type FideEnvironmentApiKey,
   type RuntimeMode,
@@ -15,6 +14,7 @@ import {
   ClientAccessStore,
   type ClientAccessStoreError,
   isFideEnvironmentApiKey,
+  keyAccessDenial,
 } from "./ClientAccessStore.ts";
 
 const RUNTIME_MODE_RANK: Record<RuntimeMode, number> = {
@@ -22,19 +22,6 @@ const RUNTIME_MODE_RANK: Record<RuntimeMode, number> = {
   "auto-accept-edits": 1,
   auto: 2,
   "full-access": 3,
-};
-
-/**
- * Clamps `callerAccess` against a `ceiling` runtime mode.
- * Returns `null` when `callerAccess === "read-only"` (writes are not permitted).
- */
-export const clampAccessToRuntimeMode = (
-  callerAccess: AuthMcpClientAccess | undefined,
-  ceiling: RuntimeMode,
-): RuntimeMode | null => {
-  if (callerAccess === undefined) return ceiling;
-  if (callerAccess === "read-only") return null;
-  return RUNTIME_MODE_RANK[callerAccess] < RUNTIME_MODE_RANK[ceiling] ? callerAccess : ceiling;
 };
 
 /** True when `threadMode` does not exceed `effectiveCap`. */
@@ -92,18 +79,25 @@ export const authenticateMcpKeyRequest = Effect.fn("McpKeyAuth.authenticate")(fu
 }): Effect.fn.Return<McpInvocationScope | undefined, ClientAccessStoreError> {
   const secret = extractMcpPresentedSecret(input.request);
   if (secret === null || !isFideEnvironmentApiKey(secret)) return undefined;
-  const key = yield* input.store.authenticateAny(secret);
-  if (Option.isNone(key)) return undefined;
+  const verified = yield* input.store.verifyKey({ presented: secret, protocol: "mcp" });
+  if (!verified.ok) {
+    if (verified.reason !== "invalid") {
+      yield* Effect.logWarning("Rejected an Environment API key on /mcp.", {
+        reason: verified.reason,
+      });
+    }
+    return undefined;
+  }
   const issuedAt = yield* Clock.currentTimeMillis;
   return toMcpKeyInvocationScope({
     environmentId: input.environmentId,
-    key: key.value,
+    key: verified.key,
     hostedAppUrl: input.hostedAppUrl,
     issuedAt,
   });
 });
 
-/** Resolves as soon as `keyId` is revoked or becomes inactive (e.g. all its projects deleted). */
+/** Resolves as soon as `keyId` is revoked, disabled, or no longer usable on `/mcp` (e.g. all its projects deleted). */
 export const awaitKeyRevocation = Effect.fn("McpKeyAuth.awaitKeyRevocation")(function* (
   store: ClientAccessStore["Service"],
   keyId: string,
@@ -114,7 +108,10 @@ export const awaitKeyRevocation = Effect.fn("McpKeyAuth.awaitKeyRevocation")(fun
       Deferred.doneUnsafe(revoked, Effect.void);
     }
   });
-  const active = yield* store.isKeyActiveAny(keyId).pipe(Effect.orElseSucceed(() => false));
+  const active = yield* store.lookupKey(keyId).pipe(
+    Effect.map((key) => Option.isSome(key) && keyAccessDenial(key.value, "mcp") === undefined),
+    Effect.orElseSucceed(() => false),
+  );
   if (!active) {
     unsubscribe();
     return;

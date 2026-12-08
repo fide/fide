@@ -317,7 +317,7 @@ export const noteSandboxActivity = Effect.gen(function* () {
   if (Option.isSome(activity)) activity.value.noteUserAction();
 });
 
-/** Resolves once this key, OAuth session, project, or its A2A endpoint loses access. */
+/** Resolves once this key, OAuth session, or the project's A2A Agent Card loses access. */
 const watchRevocation = Effect.fn("A2AStreamAdapter.watchRevocation")(function* (call: A2ACall) {
   const store = yield* ClientAccessStore;
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
@@ -326,8 +326,7 @@ const watchRevocation = Effect.fn("A2AStreamAdapter.watchRevocation")(function* 
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const unsubscribeStore = store.onAccessRevoked((event) => {
     if (
-      ((event.kind === "project-disabled" || event.kind === "a2a-disabled") &&
-        event.projectId === call.projectId) ||
+      (event.kind === "a2a-disabled" && event.projectId === call.projectId) ||
       (event.kind === "key-revoked" &&
         call.caller.kind === "key" &&
         event.keyId === call.caller.key.id)
@@ -482,6 +481,7 @@ const dispatchSend = Effect.fn("A2AStreamAdapter.dispatchSend")(function* (
         projectId: call.projectId,
         idempotencyKey: send.messageId,
         callerAccess: call.caller.accessLevel,
+        modelSelection: call.caller.modelSelection,
         threadVisibility: call.caller.threadVisibility,
         credentialId: call.caller.credentialId,
       })
@@ -494,6 +494,7 @@ const dispatchSend = Effect.fn("A2AStreamAdapter.dispatchSend")(function* (
       messageId: send.messageId,
       metadata: send.metadata,
       callerAccess: call.caller.accessLevel,
+      turnLimitSeconds: call.caller.turnLimitSeconds,
       threadVisibility: call.caller.threadVisibility,
       credentialId: call.caller.credentialId,
     })
@@ -607,6 +608,7 @@ export const subscribeToTask = (call: A2ACall) =>
           projectId: call.projectId,
           threadId: ref.value.threadId,
           runId: ref.value.runId,
+          turnLimitSeconds: call.caller.turnLimitSeconds,
           threadVisibility: call.caller.threadVisibility,
           credentialId: call.caller.credentialId,
         })

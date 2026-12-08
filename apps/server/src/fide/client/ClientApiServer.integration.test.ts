@@ -9,7 +9,6 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-  type FideClientProjectSettings,
   type OrchestrationProjectShell,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -38,6 +37,7 @@ import { FideProviderTurnRejectedError, FideRemoteMcpTurnGate } from "../provide
 import { ExternalThreadScopeStore } from "../mcp/ExternalThreadScopeStore.ts";
 import type { FideTurnGateShape } from "../turnGate.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
+import { makeKeyInput } from "./ClientAccessStore.testkit.ts";
 import * as ClientApiServer from "./ClientApiServer.ts";
 import { ClientTokenService } from "./ClientTokenService.ts";
 import { HeadlessTurnRunner } from "./HeadlessTurnRunner.ts";
@@ -63,12 +63,14 @@ const replayProvider: ServerProvider = {
   supportedRuntimeModes: ["approval-required", "full-access"],
 } as unknown as ServerProvider;
 
-const enabledSettings: FideClientProjectSettings = {
-  enabled: true,
-  runtimeMode: "full-access",
-  turnLimitSeconds: 600,
-  allowedOrigins: ["https://catalina.example.com"],
-};
+const sdkKeyInput = () =>
+  makeKeyInput({
+    name: "Catalina",
+    scope: { kind: "projects", projectIds: [projectId] },
+    protocols: ["sdk"],
+    accessLevel: "full-access",
+    allowedOrigins: ["https://catalina.example.com"],
+  });
 
 /** The run fields the Client API reads, so a renamed field fails to typecheck here. */
 const makeRun = (
@@ -312,13 +314,7 @@ it.effect(
     run(
       Effect.gen(function* () {
         const { store, handler, state } = yield* makeIntegrationHarness("complete");
-        yield* store.configure({ ...enabledSettings, projectId });
-        const { secret } = yield* store.createKey({
-          name: "Catalina",
-          scope: { kind: "projects", projectIds: [projectId] },
-          threadVisibility: "own-threads",
-          accessLevel: "auto",
-        });
+        const { secret } = yield* store.createKey(sdkKeyInput());
 
         // Mint thread token with server-signed metadata
         const mintRes = yield* Effect.promise(() =>
@@ -411,13 +407,7 @@ it.effect("interrupts and fails waiting turns and rejects busy threads with 409 
   run(
     Effect.gen(function* () {
       const { store, handler, state } = yield* makeIntegrationHarness("waiting");
-      yield* store.configure({ ...enabledSettings, projectId });
-      const { secret } = yield* store.createKey({
-        name: "Catalina",
-        scope: { kind: "projects", projectIds: [projectId] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
+      const { secret } = yield* store.createKey(sdkKeyInput());
 
       const mintRes = yield* Effect.promise(() =>
         handler(
@@ -480,13 +470,7 @@ it.effect("ends the SSE stream with STREAM_FAILED when the run's events cannot b
   run(
     Effect.gen(function* () {
       const { store, handler } = yield* makeIntegrationHarness("stream-error");
-      yield* store.configure({ ...enabledSettings, projectId });
-      const { secret } = yield* store.createKey({
-        name: "Catalina",
-        scope: { kind: "projects", projectIds: [projectId] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
+      const { secret } = yield* store.createKey(sdkKeyInput());
       const mintRes = yield* Effect.promise(() =>
         handler(
           new Request(`http://localhost/api/client/${projectId}/tokens`, {
@@ -534,13 +518,7 @@ it.effect("enforces FideRemoteMcpTurnGate on shared environments", () =>
         checkCommand: () => Effect.fail(rejectError),
         checkTarget: () => Effect.fail(rejectError),
       });
-      yield* store.configure({ ...enabledSettings, projectId });
-      const { secret } = yield* store.createKey({
-        name: "Shared caller",
-        scope: { kind: "projects", projectIds: [projectId] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
+      const { secret } = yield* store.createKey(sdkKeyInput());
 
       const mintRes = yield* Effect.promise(() =>
         handler(
@@ -570,13 +548,7 @@ it.effect("marks threads it starts as external and refuses to continue interacti
       );
       assert.isTrue(Option.isSome(externalThreads));
       if (Option.isNone(externalThreads)) return;
-      yield* store.configure({ ...enabledSettings, projectId });
-      const { secret } = yield* store.createKey({
-        name: "Catalina",
-        scope: { kind: "projects", projectIds: [projectId] },
-        threadVisibility: "own-threads",
-        accessLevel: "auto",
-      });
+      const { secret } = yield* store.createKey(sdkKeyInput());
 
       const mintRes = yield* Effect.promise(() =>
         handler(
@@ -606,9 +578,17 @@ it.effect("marks threads it starts as external and refuses to continue interacti
 
       const interactive = ThreadId.make("thread-interactive");
       for (const refused of [
-        yield* runner.ensureThread({ projectId, threadId: interactive }).pipe(Effect.flip),
         yield* runner
-          .dispatchTurn({ projectId, threadId: interactive, text: "Take over" })
+          .ensureThread({ projectId, threadId: interactive, callerAccess: "full-access" })
+          .pipe(Effect.flip),
+        yield* runner
+          .dispatchTurn({
+            projectId,
+            threadId: interactive,
+            text: "Take over",
+            callerAccess: "full-access",
+            turnLimitSeconds: 600,
+          })
           .pipe(Effect.flip),
       ]) {
         assert.strictEqual(refused.code, "THREAD_NOT_FOUND");
@@ -618,6 +598,26 @@ it.effect("marks threads it starts as external and refuses to continue interacti
         );
       }
       assert.isFalse(yield* externalThreads.value.isExternal(interactive));
+    }),
+  ),
+);
+
+it.effect("refuses to start threads for a read-only key with 403 ACCESS_DENIED", () =>
+  run(
+    Effect.gen(function* () {
+      const { store, handler } = yield* makeIntegrationHarness("complete");
+      const { secret } = yield* store.createKey({ ...sdkKeyInput(), accessLevel: "read-only" });
+      const response = yield* Effect.promise(() =>
+        handler(
+          new Request(`http://localhost/api/client/${projectId}/tokens`, {
+            method: "POST",
+            headers: { "x-api-key": secret },
+          }),
+        ),
+      );
+      assert.strictEqual(response.status, 403);
+      const body = (yield* Effect.promise(() => response.json())) as { error: { code: string } };
+      assert.strictEqual(body.error.code, "ACCESS_DENIED");
     }),
   ),
 );
