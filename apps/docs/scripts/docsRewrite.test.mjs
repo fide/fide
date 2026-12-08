@@ -15,6 +15,12 @@ NodeTest.test(
       "Run `fide up` to link Fide with Fide Connect at https://fide.work.",
     );
     NodeAssert.equal(
+      toFideDocsText(
+        "[Terms](https://t3.codes/terms-of-service) and [liability](https://t3.codes/terms-of-service#liability).",
+      ),
+      "[Terms](https://fide.work/terms) and [liability](https://fide.work/terms#liability-limitation).",
+    );
+    NodeAssert.equal(
       toFideDocsText("Run `t3 up`, t3 workflow list, and t3 theme set nightfall."),
       "Run `fide up`, fide workflow list, and fide theme set nightfall.",
     );
@@ -111,6 +117,7 @@ NodeTest.test(
       "install.md": [/Existing `T3CODE_\*` environment variable names still work/],
       "faq.md": [/How does Fide relate to T3 Code\?/, forkCredit],
       "environments.md": [/Fide or T3 Code/],
+      "custom-frontends.md": [/If you want to try Fide with an existing T3 Code server/],
       "plugins.md": [/Environments running T3 Code can’t install plugins\./],
       "tools.md": [/environments running stock T3 Code/],
       "workflows.md": [/= T3;/, /`T3`, `Effect`/],

@@ -41,6 +41,11 @@ const DOCS_REWRITES = [
   [/\bfrom T3 or Effect\b/g, "from Fide or Effect"],
 
   // URLs (specific before general)
+  [
+    /https:\/\/(?:app\.)?t3\.codes\/terms-of-service\/?#liability\b/g,
+    "https://fide.work/terms#liability-limitation",
+  ],
+  [/https:\/\/(?:app\.)?t3\.codes\/terms-of-service\b/g, "https://fide.work/terms"],
   [/https:\/\/app\.t3\.codes/g, "https://fide.work"],
   [/\bapp\.t3\.codes\b/g, "fide.work"],
   [/https:\/\/t3\.codes\/download/g, "https://fide.work"],
@@ -61,7 +66,6 @@ const DOCS_REWRITES = [
   [/\bt3_(thread|worktree|project)_([a-z_]+)\b/g, "fide_$1_$2"],
   [/\bt3-workflows\b/g, "fide-workflows"],
   [/\(\.\/t3-connect-troubleshooting\.md\b/g, "(./fide-connect-troubleshooting.md"],
-  [/\(\.\.\/operations\/00_development\.md\)/g, "(https://github.com/fide/fide/blob/main/docs/operations/00_development.md)"],
   [/https:\/\/it\.example\.com\/t3\b/g, "https://it.example.com/fide"],
   [/https:\/\/updates\.example\.com\/t3code\//g, "https://updates.example.com/fide/"],
   [/\b(claude mcp (?:add --transport http|login)|codex mcp (?:add|login)) t3\b/g, "$1 fide"],
