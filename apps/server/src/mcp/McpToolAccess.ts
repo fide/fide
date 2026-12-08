@@ -247,7 +247,7 @@ export const writesThreads = <P, A, E, R>(
             .pipe(Effect.mapError(unavailable));
           if (target !== null && target.deletedAt === null) {
             yield* ProjectBoundaryGuard.requireThreadInScope(target.projectId, target.id);
-            yield* assertTargetWithinLimits(caller.limits, target);
+            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
             yield* assertSameLink(caller, target);
           }
         }
