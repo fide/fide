@@ -165,6 +165,8 @@ import {
 } from "~/fide/FideConnectControls";
 import { FideSandboxList } from "~/fide/FideSandboxList";
 import { FideSavedRelayRows } from "~/fide/FideSavedRelayRows";
+import { FideServerKeysSection } from "~/fide/client/FideServerKeysSection";
+import { FideEnvironmentAgentAccessSection } from "~/fide/tools/FideProjectAccessSection";
 import { FideEnvironmentsWorkspaceScope } from "~/fide/FideWorkspaceSettingsPages";
 import {
   type ConnectDeviceRevokeRequest,
@@ -1516,6 +1518,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
           </SettingsSection>
 
+          {accessEnvironment ? (
+            <FideEnvironmentAgentAccessSection environment={accessEnvironment} />
+          ) : null}
+
           {canReadAccess || canWriteAccess ? (
             <FoldedSettingsSection
               id="authorized-clients"
@@ -1566,6 +1572,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 )}
               </ScrollArea>
             </FoldedSettingsSection>
+          ) : null}
+          {canReadAccess ? (
+            <FideServerKeysSection environmentId={accessEnvironmentId} canWrite={canWriteAccess} />
           ) : null}
           {canReadAccess &&
           connectDevices !== null &&

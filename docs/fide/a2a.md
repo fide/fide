@@ -29,11 +29,12 @@ A2A reuses the project's **Client API** permission mode, model, turn limit, and 
 
 ## Authentication and protocol version
 
-- **Server-to-server API keys:** Authenticate JSON-RPC calls (and Agent Card requests when **Require API key for Agent Card** is enabled) by sending a project Server API key in either `x-api-key: fide_proj_...` or `Authorization: Bearer fide_proj_...`.
+- **Server API keys and OAuth 2.1:** Authenticate JSON-RPC calls (and Agent Card requests when **Require API key for Agent Card** is enabled) by sending a Server API key (`fide_proj_...` or `fide_env_...` whose scope includes the project) in `x-api-key` or `Authorization: Bearer`, or an OAuth 2.1 bearer token bound to this project's A2A endpoint (`resource_metadata` is advertised in `401` responses and `oauth2SecurityScheme` in the Agent Card). Each key has its own permission level (clamped by the project ceiling and managed policy) and thread visibility (**Own threads** by default, or **All threads**). Read-only credentials may only call `GetTask`, `ListTasks`, and `SubscribeToTask`.
+- **Personal OAuth concurrency limit (`Only me` environments):** On `Only me` environments using a personal OAuth provider subscription, external key-authenticated turns are capped to 1 active turn at a time across A2A, Client API, and `/mcp`. Configuring a commercial API key, Bedrock, or Vertex credential lifts the cap automatically.
 - **No browser requests:** Requests carrying a browser `Origin` header—including `OPTIONS` preflights—are rejected with `403 BROWSER_ORIGIN_FORBIDDEN` and no CORS headers.
 - **`A2A-Version: 1.0` required on JSON-RPC:** Every `POST /api/a2a/<projectId>` request must specify `A2A-Version: 1.0` in an HTTP header or query parameter (`?A2A-Version=1.0`). Missing or unsupported versions (such as `0.3`) return JSON-RPC error `-32009` (`VersionNotSupportedError`).
-- **Agent Card discovery:** `GET /api/a2a/<projectId>/.well-known/agent-card.json` does not require `A2A-Version`. It returns a v1.0 Agent Card advertising `supportedInterfaces` (`protocolBinding: "JSONRPC"`, `protocolVersion: "1.0"`), `capabilities.streaming: true`, and both API-key and Bearer `securitySchemes`.
-- **Immediate revocation:** Revoking a Server API key, clicking **Turn off A2A**, or disabling the project immediately rejects new requests and terminates any open SSE streams.
+- **Agent Card discovery:** `GET /api/a2a/<projectId>/.well-known/agent-card.json` does not require `A2A-Version`. It returns a v1.0 Agent Card advertising `supportedInterfaces` (`protocolBinding: "JSONRPC"`, `protocolVersion: "1.0"`), `capabilities.streaming: true`, and API-key, Bearer, and OAuth 2.1 `securitySchemes`.
+- **Immediate revocation:** Revoking a Server API key or OAuth session, clicking **Turn off A2A**, or disabling the project immediately rejects new requests, terminates open SSE streams, and interrupts active runs started by that credential.
 
 ## JSON-RPC methods
 

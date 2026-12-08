@@ -6,6 +6,7 @@ import {
   AuthMcpAuthorizationRequest,
   isRuntimeModeAbove,
   parseMcpApprovalCode,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { managedRuntimeModeCeilingMessage } from "@t3tools/client-runtime/contract-labels";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
@@ -28,6 +29,7 @@ import {
   resolveMcpAccess,
 } from "./ConnectAgentSurface.logic";
 import { runtimeModeConfig } from "../chat/runtimeModeConfig";
+import { FideOAuthScopePicker } from "~/fide/client/FideOAuthScopePicker";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -164,6 +166,8 @@ export function McpConsent({
         );
   const [errorMessage, setErrorMessage] = useState("");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
+  const [scopeMode, setScopeMode] = useState<"all" | "selected">("all");
+  const [selectedProjectIds, setSelectedProjectIds] = useState<ReadonlyArray<ProjectId>>([]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the MCP OAuth approval and redirects the window or stores details, ignoring stale answers
   useEffect(() => {
@@ -205,14 +209,21 @@ export function McpConsent({
     };
   }, [loaded.status]);
 
+  const effectivePairingCode = scopeMode === "selected" ? "" : pairingCode;
   const decide = async (choice: "approve" | "deny", details: AuthMcpApprovalDetails) => {
-    const decision: AuthMcpApprovalDecision | null =
+    const baseDecision: AuthMcpApprovalDecision | null =
       choice === "deny"
         ? { _tag: "deny" }
         : access === null
           ? null
-          : resolveApprovalDecision({ code: pairingCode, access, details });
-    if (decision === null) return;
+          : resolveApprovalDecision({ code: effectivePairingCode, access, details });
+    if (baseDecision === null) return;
+    const decision: AuthMcpApprovalDecision =
+      baseDecision._tag === "browser-session" &&
+      details.protocol !== "a2a" &&
+      scopeMode === "selected"
+        ? { ...baseDecision, projectIds: [...selectedProjectIds] }
+        : baseDecision;
     setPending(choice);
     setErrorMessage("");
     const answer = await transport.decide(authorization, decision);
@@ -255,10 +266,13 @@ export function McpConsent({
   }
 
   const { details } = loaded;
+  const projectSelectionValid =
+    details.protocol === "a2a" || scopeMode === "all" || selectedProjectIds.length > 0;
   const canApprove =
     armed &&
     pending === null &&
     access !== null &&
+    projectSelectionValid &&
     resolveApprovalDecision({ code: pairingCode, access, details }) !== null;
   // A code from "Use T3 Code in another app" names its level, so the page does not ask again.
   const codeAccess = parseMcpApprovalCode(pairingCode)?.access;
@@ -332,7 +346,7 @@ export function McpConsent({
           if (canApprove) void decide("approve", details);
         }}
       >
-        {acceptsCode ? (
+        {acceptsCode && details.protocol !== "a2a" ? (
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="connect-agent-pairing-code">
               <T>Sign-in code</T>
@@ -344,7 +358,13 @@ export function McpConsent({
               autoCorrect="off"
               disabled={pending !== null}
               nativeInput
-              onChange={(event) => setPairingCode(event.currentTarget.value)}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                setPairingCode(next);
+                if (next.trim().length > 0 && scopeMode === "selected") {
+                  setScopeMode("all");
+                }
+              }}
               placeholder={gt`Paste a code`}
               spellCheck={false}
               value={pairingCode}
@@ -392,6 +412,26 @@ export function McpConsent({
             </p>
           </div>
         )}
+
+        <FideOAuthScopePicker
+          details={details}
+          scopeMode={scopeMode}
+          selectedProjectIds={selectedProjectIds}
+          disabled={pending !== null}
+          onScopeModeChange={(mode) => {
+            setScopeMode(mode);
+            if (mode === "selected") setPairingCode("");
+          }}
+          onToggleProject={(projectId, checked) =>
+            setSelectedProjectIds((current) =>
+              checked
+                ? current.includes(projectId)
+                  ? current
+                  : [...current, projectId]
+                : current.filter((id) => id !== projectId),
+            )
+          }
+        />
 
         {errorMessage ? (
           <Alert variant="error">

@@ -139,14 +139,21 @@ export function FideUseInAnotherApp({
     setPickedProjectId(null);
   };
 
+  const isFideServer =
+    selectedEnvironment?.serverConfig?.environment.capabilities.fideServer === true;
+  const effectiveMethod: UseInAnotherAppMethod | null =
+    selectedEnvironment !== null && !isFideServer && (method === "a2a" || method === "sdk")
+      ? null
+      : method;
+
   const hostedApproval =
     selectedEnvironment?.serverConfig?.environment.capabilities.mcpHostedApproval === true;
   const targetStepLabels =
-    method === "mcp"
+    effectiveMethod === "mcp"
       ? hostedApproval
         ? ["Target", "App", "Connect"]
         : ["Target", "App", "Access", "Connect"]
-      : method === "a2a" || method === "sdk"
+      : effectiveMethod === "a2a" || effectiveMethod === "sdk"
         ? ["Target", "Configure", "Connect"]
         : ["Target", "Setup", "Connect"];
 
@@ -160,8 +167,8 @@ export function FideUseInAnotherApp({
   }
 
   const handleAdvanceFromTarget = () => {
-    if (selectedEnvironment === null || method === null) return;
-    if (method === "mcp") {
+    if (selectedEnvironment === null || effectiveMethod === null) return;
+    if (effectiveMethod === "mcp") {
       setStage("mcp");
       return;
     }
@@ -172,7 +179,7 @@ export function FideUseInAnotherApp({
 
   const clientTitle =
     selectedProject !== null && selectedEnvironmentLabel !== null
-      ? `${method === "a2a" ? "Connect via A2A" : "Connect with Client SDK"} · ${selectedProject.title}`
+      ? `${effectiveMethod === "a2a" ? "Connect via A2A" : "Connect with Client SDK"} · ${selectedProject.title}`
       : "Use Fide in another app";
 
   const clientStepIndex = stage === "connect" ? 2 : 1;
@@ -180,15 +187,16 @@ export function FideUseInAnotherApp({
     selectedEnvironmentLabel && selectedProject
       ? `${selectedEnvironmentLabel} · ${selectedProject.title}`
       : null,
-    method === "a2a" ? "A2A" : "SDK",
+    effectiveMethod === "a2a" ? "A2A" : "SDK",
     null,
   ];
 
   const needsClientAccess =
     stage === "target" &&
     selectedEnvironment !== null &&
+    isFideServer &&
     selectedEnvironment.connection.phase === "connected" &&
-    (method === "a2a" || method === "sdk");
+    (effectiveMethod === "a2a" || effectiveMethod === "sdk");
 
   return (
     <DialogPopup className="max-w-3xl sm:h-[min(42rem,calc(100dvh-4rem))]">
@@ -203,7 +211,7 @@ export function FideUseInAnotherApp({
           selectedEnvironment !== null &&
           selectedEnvironmentLabel !== null &&
           selectedProject !== null &&
-          (method === "a2a" || method === "sdk") ? (
+          (effectiveMethod === "a2a" || effectiveMethod === "sdk") ? (
           <>
             <WizardHeader title={clientTitle}>
               <WizardSteps
@@ -219,21 +227,21 @@ export function FideUseInAnotherApp({
             </WizardHeader>
             {stage === "configure" ? (
               <FideClientConfigureStep
-                key={`${selectedEnvironment.environmentId}:${selectedProject.projectId}:${method}`}
+                key={`${selectedEnvironment.environmentId}:${selectedProject.projectId}:${effectiveMethod}`}
                 environment={selectedEnvironment}
                 environmentLabel={selectedEnvironmentLabel}
                 target={selectedProject}
-                surface={method}
+                surface={effectiveMethod}
                 onBack={() => setStage("target")}
                 onCancel={onClose}
                 onContinue={() => setStage("connect")}
               />
             ) : (
               <FideClientConnectStep
-                key={`${selectedEnvironment.environmentId}:${selectedProject.projectId}:${method}`}
+                key={`${selectedEnvironment.environmentId}:${selectedProject.projectId}:${effectiveMethod}`}
                 environment={selectedEnvironment}
                 target={selectedProject}
-                surface={method}
+                surface={effectiveMethod}
                 onBack={() => setStage("configure")}
                 onDone={onClose}
               />
@@ -245,7 +253,7 @@ export function FideUseInAnotherApp({
             selectedEnvironment={selectedEnvironment}
             selectedEnvironmentLabel={selectedEnvironmentLabel ?? selectedEnvironment.label}
             projectCountByEnv={projectCountByEnv}
-            method={method}
+            method={effectiveMethod}
             projects={environmentProjects}
             selectedProjectId={selectedProjectId}
             stepLabels={targetStepLabels}
@@ -261,7 +269,7 @@ export function FideUseInAnotherApp({
             selectedEnvironment={selectedEnvironment}
             selectedEnvironmentLabel={selectedEnvironmentLabel}
             projectCountByEnv={projectCountByEnv}
-            method={method}
+            method={effectiveMethod}
             projects={environmentProjects}
             selectedProjectId={selectedProjectId}
             accessResult={null}
@@ -436,15 +444,23 @@ function TargetStageLayout({
               <div className="space-y-0.5">
                 <h3 className="text-sm font-medium text-foreground">How do you want to connect?</h3>
                 <p className="text-xs text-muted-foreground">
-                  MCP connects an AI app to the whole environment; A2A and Client SDK connect to one
-                  project.
+                  {selectedEnvironment === null ||
+                  selectedEnvironment.serverConfig?.environment.capabilities.fideServer === true
+                    ? "MCP connects an AI app to all or selected projects; A2A and Client SDK connect to one project."
+                    : "Connect an AI app to this environment over MCP."}
                 </p>
               </div>
               <RadioGroup
                 aria-label="Connection method"
                 value={method}
                 onValueChange={(value) => onSelectMethod(value as UseInAnotherAppMethod)}
-                className="grid grid-cols-1 sm:grid-cols-3"
+                className={cn(
+                  "grid grid-cols-1",
+                  selectedEnvironment === null ||
+                    selectedEnvironment.serverConfig?.environment.capabilities.fideServer === true
+                    ? "sm:grid-cols-3"
+                    : undefined,
+                )}
               >
                 <MethodOptionCard
                   value="mcp"
@@ -453,20 +469,25 @@ function TargetStageLayout({
                   title="MCP"
                   description="Claude, ChatGPT, Cursor, or another MCP app"
                 />
-                <MethodOptionCard
-                  value="a2a"
-                  selected={method === "a2a"}
-                  icon={BotIcon}
-                  title="A2A"
-                  description="A2A v1.0 JSON-RPC endpoint & Agent Card"
-                />
-                <MethodOptionCard
-                  value="sdk"
-                  selected={method === "sdk"}
-                  icon={Code2Icon}
-                  title="Client SDK"
-                  description="@fide-work/client HTTP & SSE API"
-                />
+                {selectedEnvironment === null ||
+                selectedEnvironment.serverConfig?.environment.capabilities.fideServer === true ? (
+                  <>
+                    <MethodOptionCard
+                      value="a2a"
+                      selected={method === "a2a"}
+                      icon={BotIcon}
+                      title="A2A"
+                      description="A2A v1.0 JSON-RPC endpoint & Agent Card"
+                    />
+                    <MethodOptionCard
+                      value="sdk"
+                      selected={method === "sdk"}
+                      icon={Code2Icon}
+                      title="Client SDK"
+                      description="@fide-work/client HTTP & SSE API"
+                    />
+                  </>
+                ) : null}
               </RadioGroup>
             </section>
 
@@ -483,8 +504,19 @@ function TargetStageLayout({
               />
             ) : method === "mcp" && selectedEnvironmentLabel !== null ? (
               <p className="text-xs text-muted-foreground">
-                MCP connects to all projects on{" "}
-                <span className="font-medium text-foreground">{selectedEnvironmentLabel}</span>.
+                {selectedEnvironment?.serverConfig?.environment.capabilities.fideServer === true ? (
+                  <>
+                    MCP connects to{" "}
+                    <span className="font-medium text-foreground">{selectedEnvironmentLabel}</span>{" "}
+                    via <code className="font-mono">/mcp</code>. Choose All projects or specific
+                    projects when approving access.
+                  </>
+                ) : (
+                  <>
+                    MCP connects to all projects on{" "}
+                    <span className="font-medium text-foreground">{selectedEnvironmentLabel}</span>.
+                  </>
+                )}
               </p>
             ) : null}
           </div>

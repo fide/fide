@@ -2,13 +2,16 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthAccessWriteScope,
+  AuthMcpClientAccess,
   AuthOrchestrationOperateScope,
   FIDE_CLIENT_DEFAULT_TURN_LIMIT_SECONDS,
   FIDE_CLIENT_MAX_TURN_LIMIT_SECONDS,
   FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS,
   type EnvironmentId,
   type FideClientA2ASettings,
+  type FideClientKey,
   type FideClientProjectEntry,
+  type FideClientThreadVisibility,
   type ModelSelection,
   type ProjectId,
   type RuntimeMode,
@@ -35,6 +38,7 @@ import {
 } from "~/components/settings/settingsLayout";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import {
@@ -53,6 +57,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "~/modelSelection";
 import { providerInstanceEntriesFor } from "~/providerInstances";
+import { useProjects } from "~/state/entities";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
@@ -75,6 +80,7 @@ import {
   isClientConfigDirty,
   isClientConfigReady,
   normalizeAllowedOrigins,
+  selectClientProjects,
   type ClientProjectTarget,
 } from "./clientSettings.logic";
 
@@ -1046,6 +1052,33 @@ function AgentCardAuthToggle({
   );
 }
 
+const KEY_ACCESS_LABELS: Record<AuthMcpClientAccess, string> = {
+  "read-only": "Read only",
+  "approval-required": "Supervised",
+  "auto-accept-edits": "Auto-accept edits",
+  auto: "Auto",
+  "full-access": "Full access",
+};
+
+const KEY_VISIBILITY_LABELS: Record<FideClientThreadVisibility, string> = {
+  "own-threads": "Own threads",
+  "all-threads": "All threads",
+};
+
+function describeKeyScopeForProject(
+  key: FideClientKey,
+  projectTitles: ReadonlyMap<ProjectId, string>,
+): string {
+  if (key.scope.kind === "environment") return "All projects";
+  if (key.scope.projectIds.length === 0) return "No projects";
+  if (key.scope.projectIds.length === 1) {
+    const id = key.scope.projectIds[0]!;
+    return projectTitles.get(id) ?? id;
+  }
+  const names = key.scope.projectIds.map((id) => projectTitles.get(id) ?? id);
+  return names.length <= 2 ? names.join(", ") : `${names.length} projects`;
+}
+
 function KeysList({
   environmentId,
   entry,
@@ -1058,24 +1091,59 @@ function KeysList({
   const runCreate = useAtomCommand(createClientKeyCommand, clientAccessCommandOptions);
   const runRevoke = useAtomCommand(revokeClientKeyCommand, clientAccessCommandOptions);
   const reload = useReloadList(environmentId);
+  const allProjects = useProjects();
+  const envProjects = selectClientProjects(allProjects, environmentId);
+  const projectTitles = new Map<ProjectId, string>(
+    envProjects.map((project) => [project.projectId, project.title]),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scopeMode, setScopeMode] = useState<"projects" | "environment">("projects");
+  const [selectedProjectIds, setSelectedProjectIds] = useState<ReadonlyArray<ProjectId>>([
+    entry.projectId,
+  ]);
+  const [accessLevel, setAccessLevel] = useState<AuthMcpClientAccess>(entry.runtimeMode);
+  const [threadVisibility, setThreadVisibility] =
+    useState<FideClientThreadVisibility>("own-threads");
   const [revealed, setRevealed] = useState<{
     readonly name: string;
     readonly secret: string;
   } | null>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
 
+  function toggleProject(projectId: ProjectId, checked: boolean) {
+    setSelectedProjectIds((current) =>
+      checked
+        ? current.includes(projectId)
+          ? current
+          : [...current, projectId]
+        : current.filter((id) => id !== projectId),
+    );
+    setError(null);
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const name = String(new FormData(form).get("name") ?? "").trim();
     if (name === "") return;
+    if (scopeMode === "projects" && selectedProjectIds.length === 0) {
+      setError("Select at least one project, or switch scope to All projects.");
+      return;
+    }
     setBusy(true);
     setError(null);
     const outcome = await runCreate({
       environmentId,
-      input: { projectId: entry.projectId, name },
+      input: {
+        name,
+        scope:
+          scopeMode === "environment"
+            ? { kind: "environment" }
+            : { kind: "projects", projectIds: [...selectedProjectIds] },
+        threadVisibility,
+        accessLevel,
+      },
     });
     setBusy(false);
     if (outcome._tag === "Failure") {
@@ -1097,7 +1165,7 @@ function KeysList({
     setError(null);
     const outcome = await runRevoke({
       environmentId,
-      input: { projectId: entry.projectId, keyId },
+      input: { keyId },
     });
     setBusy(false);
     if (outcome._tag === "Failure") {
@@ -1145,12 +1213,18 @@ function KeysList({
       ) : (
         <ul className="flex flex-col divide-y divide-border/60 rounded-md border border-border/60">
           {entry.keys.map((key) => (
-            <li key={key.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+            <li key={key.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1 truncate">{key.name}</span>
+              <Badge variant="outline" size="sm">
+                {describeKeyScopeForProject(key, projectTitles)}
+              </Badge>
+              <Badge variant="outline" size="sm">
+                {KEY_ACCESS_LABELS[key.accessLevel]}
+              </Badge>
+              <Badge variant="outline" size="sm">
+                {KEY_VISIBILITY_LABELS[key.threadVisibility]}
+              </Badge>
               <code className="hidden text-xs text-muted-foreground sm:inline">{key.prefix}…</code>
-              <span className="text-xs text-muted-foreground">
-                {new Date(key.createdAt).toLocaleDateString()}
-              </span>
               <Button
                 type="button"
                 size="sm"
@@ -1165,19 +1239,86 @@ function KeysList({
         </ul>
       )}
 
-      <form className="flex items-center gap-2" onSubmit={(event) => void create(event)}>
-        <Input
-          name="name"
-          aria-label="Key name"
-          placeholder="Key name (e.g. Production backend)"
-          maxLength={100}
-          required
-          disabled={!canWrite || busy}
-          className="min-w-0 flex-1 sm:max-w-72"
-        />
-        <Button type="submit" variant="outline" disabled={!canWrite || busy}>
-          Create key
-        </Button>
+      <form className="flex flex-col gap-2.5" onSubmit={(event) => void create(event)}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            name="name"
+            aria-label="Key name"
+            placeholder="Key name (e.g. Production backend)"
+            maxLength={100}
+            required
+            disabled={!canWrite || busy}
+            className="min-w-0 flex-1 sm:max-w-72"
+          />
+          <Select
+            value={scopeMode}
+            onValueChange={(value) => {
+              setScopeMode(value as "projects" | "environment");
+              setError(null);
+            }}
+            disabled={!canWrite || busy}
+          >
+            <SelectTrigger size="sm" aria-label="Key scope" className="min-w-36">
+              <SelectValue>
+                {scopeMode === "environment" ? "All projects" : "Selected projects"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectItem value="projects">Selected projects</SelectItem>
+              <SelectItem value="environment">All projects</SelectItem>
+            </SelectPopup>
+          </Select>
+          <Select
+            value={accessLevel}
+            onValueChange={(value) => setAccessLevel(value as AuthMcpClientAccess)}
+            disabled={!canWrite || busy}
+          >
+            <SelectTrigger size="sm" aria-label="Key permission level" className="min-w-32">
+              <SelectValue>{KEY_ACCESS_LABELS[accessLevel]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {AuthMcpClientAccess.literals.map((level) => (
+                <SelectItem key={level} value={level}>
+                  {KEY_ACCESS_LABELS[level]}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Select
+            value={threadVisibility}
+            onValueChange={(value) => setThreadVisibility(value as FideClientThreadVisibility)}
+            disabled={!canWrite || busy}
+          >
+            <SelectTrigger size="sm" aria-label="Thread visibility" className="min-w-32">
+              <SelectValue>{KEY_VISIBILITY_LABELS[threadVisibility]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectItem value="own-threads">Own threads</SelectItem>
+              <SelectItem value="all-threads">All threads</SelectItem>
+            </SelectPopup>
+          </Select>
+          <Button type="submit" variant="outline" disabled={!canWrite || busy}>
+            Create key
+          </Button>
+        </div>
+
+        {scopeMode === "projects" && envProjects.length > 1 ? (
+          <div className="flex flex-wrap gap-3">
+            {envProjects.map((project) => (
+              <label
+                key={project.projectId}
+                className="flex items-center gap-1.5 text-xs text-foreground"
+              >
+                <Checkbox
+                  checked={selectedProjectIds.includes(project.projectId)}
+                  onCheckedChange={(checked) => toggleProject(project.projectId, checked === true)}
+                  disabled={!canWrite || busy}
+                />
+                <span>{project.title}</span>
+              </label>
+            ))}
+          </div>
+        ) : null}
       </form>
 
       {error !== null ? (
