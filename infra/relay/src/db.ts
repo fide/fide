@@ -74,6 +74,6 @@ export const RelayHyperdrive = Effect.gen(function* () {
     caching: {
       disabled: true,
     },
-    originConnectionLimit: 200,
+    originConnectionLimit: relayDatabaseMode(stage) === "shared-database" ? 80 : 40,
   });
 });
