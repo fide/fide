@@ -600,7 +600,7 @@ it.effect("gates /mcp listings, direct calls, aliases, and tool_call by the boun
       assert.include(yield* projectKey.call("t3_thread_list"), "turned off in Settings");
       assert.include(yield* projectKey.call("t3_mcp_server_update"), "cannot");
       assert.include(yield* projectKey.call("html_render"), '"ok":true');
-      assert.include(yield* projectKey.call("schedule_task"), "Server API keys");
+      assert.include(yield* projectKey.call("schedule_task"), "Environment API keys");
 
       // A whole-environment key reaches every project, but cannot leave work running after it.
       const environmentKey = yield* session("environment-key");

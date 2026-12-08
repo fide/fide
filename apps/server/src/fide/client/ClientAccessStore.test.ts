@@ -2,7 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ProjectId,
-  type FideClientCreateKeyInput,
+  type FideCreateEnvironmentApiKeyInput,
   type FideClientProjectSettings,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -30,8 +30,8 @@ const settings: FideClientProjectSettings = {
 const projectKeyInput = (
   projectIds: ReadonlyArray<ProjectId>,
   name: string,
-  overrides?: Partial<Pick<FideClientCreateKeyInput, "threadVisibility" | "accessLevel">>,
-): FideClientCreateKeyInput => ({
+  overrides?: Partial<Pick<FideCreateEnvironmentApiKeyInput, "threadVisibility" | "accessLevel">>,
+): FideCreateEnvironmentApiKeyInput => ({
   name,
   scope: { kind: "projects", projectIds: [...projectIds] },
   threadVisibility: overrides?.threadVisibility ?? "own-threads",
@@ -285,6 +285,83 @@ it.effect("revokes a key, and fails loudly for unknown keys and duplicate names"
       assert.include(again.message, "may already be revoked");
     }),
   ),
+);
+
+it.effect(
+  "updates key name, scope, permissions, and thread visibility while keeping the secret valid",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { store } = yield* setup;
+        yield* store.configure({ ...settings, projectId: projectA });
+        yield* store.configure({ ...settings, projectId: projectB });
+        const { key, secret } = yield* store.createKey(projectKeyInput([projectA], "Catalina"));
+        yield* store.createKey(projectKeyInput([projectA], "Other"));
+
+        const events: ClientAccessRevocationEvent[] = [];
+        const unsubscribe = store.onAccessRevoked((event) => events.push(event));
+
+        // Pure rename keeps active streams untouched.
+        const renamed = yield* store.updateKey({
+          keyId: key.id,
+          name: "Catalina v2",
+          scope: { kind: "projects", projectIds: [projectA] },
+          accessLevel: "auto",
+          threadVisibility: "own-threads",
+        });
+        assert.strictEqual(renamed.name, "Catalina v2");
+        assert.strictEqual(renamed.prefix, key.prefix);
+        assert.deepStrictEqual(events, []);
+
+        // Switching from project-scoped to environment-scoped preserves prefix and keeps the original secret working.
+        const widened = yield* store.updateKey({
+          keyId: key.id,
+          name: "Catalina v2",
+          scope: { kind: "environment" },
+          accessLevel: "full-access",
+          threadVisibility: "all-threads",
+        });
+        assert.strictEqual(widened.prefix, key.prefix);
+        assert.deepStrictEqual(widened.scope, { kind: "environment" });
+        assert.strictEqual(widened.accessLevel, "full-access");
+        assert.strictEqual(widened.threadVisibility, "all-threads");
+        assert.deepStrictEqual(events, [{ kind: "key-revoked", keyId: key.id }]);
+
+        const authB = yield* store.authenticate(projectB, secret);
+        assert.isTrue(Option.isSome(authB));
+        if (Option.isSome(authB)) {
+          assert.strictEqual(authB.value.id, key.id);
+          assert.strictEqual(authB.value.accessLevel, "full-access");
+          assert.strictEqual(authB.value.threadVisibility, "all-threads");
+        }
+
+        // Duplicate name against another key fails loudly.
+        const dup = yield* Effect.flip(
+          store.updateKey({
+            keyId: key.id,
+            name: "Other",
+            scope: { kind: "environment" },
+            accessLevel: "full-access",
+            threadVisibility: "all-threads",
+          }),
+        );
+        assert.include(dup.message, "already exists");
+
+        // Unknown key fails loudly.
+        const missing = yield* Effect.flip(
+          store.updateKey({
+            keyId: "0000000000000000",
+            name: "Missing",
+            scope: { kind: "environment" },
+            accessLevel: "auto",
+            threadVisibility: "own-threads",
+          }),
+        );
+        assert.include(missing.message, "was not found");
+
+        unsubscribe();
+      }),
+    ),
 );
 
 it.effect("fails loudly naming a corrupt record file", () =>

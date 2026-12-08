@@ -1,16 +1,17 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthMcpClientAccess,
-  FideClientKeyScope,
+  FideEnvironmentApiKeyScope,
   FideClientProjectSettings,
   FideClientThreadVisibility,
   ProjectId,
   keyScopeIncludesProject,
   keyScopeIsEmpty,
-  type FideClientCreateKeyInput,
-  type FideClientKey,
+  type FideCreateEnvironmentApiKeyInput,
+  type FideEnvironmentApiKey,
   type FideClientListResult,
   type FideClientProjectEntry,
+  type FideUpdateEnvironmentApiKeyInput,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
@@ -36,9 +37,11 @@ const keyIdBytes = 8;
 const secretBytes = 32;
 const saltBytes = 16;
 
-export const FIDE_SERVER_KEY_PATTERN = /^fide_(proj|env)_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
+export const FIDE_ENVIRONMENT_API_KEY_PATTERN =
+  /^fide_(proj|env)_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
 
-export const isFideServerKey = (value: string): boolean => FIDE_SERVER_KEY_PATTERN.test(value);
+export const isFideEnvironmentApiKey = (value: string): boolean =>
+  FIDE_ENVIRONMENT_API_KEY_PATTERN.test(value);
 
 export type ClientAccessRevocationEvent =
   | { readonly kind: "project-disabled"; readonly projectId: ProjectId }
@@ -78,13 +81,18 @@ const RecordFileV1 = Schema.Struct({
   projects: Schema.Array(StoredProjectV1),
 });
 
+const KeyPrefixKind = Schema.Literals(["env", "proj"]);
+type KeyPrefixKind = typeof KeyPrefixKind.Type;
+
 const StoredKey = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   salt: Schema.String,
   /** base64url SHA-256 of `salt || secret`; the secret itself is never written. */
   hash: Schema.String,
-  scope: FideClientKeyScope,
+  /** Minted secret prefix kind (`fide_env_` vs `fide_proj_`), preserved if `scope` is later edited. */
+  prefixKind: Schema.optionalKey(KeyPrefixKind),
+  scope: FideEnvironmentApiKeyScope,
   threadVisibility: FideClientThreadVisibility,
   accessLevel: AuthMcpClientAccess,
   createdAt: Schema.String,
@@ -111,16 +119,19 @@ interface LoadedRecord {
   readonly keys: ReadonlyArray<StoredKey>;
 }
 
-const keyPrefix = (scope: FideClientKeyScope, id: string) =>
-  scope.kind === "environment" ? `fide_env_${id}_` : `fide_proj_${id}_`;
+const resolvePrefixKind = (key: Pick<StoredKey, "prefixKind" | "scope">): KeyPrefixKind =>
+  key.prefixKind ?? (key.scope.kind === "environment" ? "env" : "proj");
+
+const keyPrefix = (prefixKind: KeyPrefixKind, id: string) =>
+  prefixKind === "env" ? `fide_env_${id}_` : `fide_proj_${id}_`;
 
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
-const toKey = (key: StoredKey): FideClientKey => ({
+const toKey = (key: StoredKey): FideEnvironmentApiKey => ({
   id: key.id,
   name: key.name,
-  prefix: keyPrefix(key.scope, key.id),
+  prefix: keyPrefix(resolvePrefixKind(key), key.id),
   scope: key.scope,
   threadVisibility: key.threadVisibility,
   accessLevel: key.accessLevel,
@@ -139,9 +150,15 @@ const toEntry = (
     .map(toKey),
 });
 
-const prefixMatchesScope = (prefixKind: string, scope: FideClientKeyScope): boolean =>
-  (prefixKind === "env" && scope.kind === "environment") ||
-  (prefixKind === "proj" && scope.kind === "projects");
+const keyScopesEqual = (a: FideEnvironmentApiKeyScope, b: FideEnvironmentApiKeyScope): boolean => {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "environment") return true;
+  if (b.kind !== "projects") return false;
+  return (
+    a.projectIds.length === b.projectIds.length &&
+    a.projectIds.every((id) => b.projectIds.includes(id))
+  );
+};
 
 export class ClientAccessStore extends Context.Service<
   ClientAccessStore,
@@ -156,11 +173,14 @@ export class ClientAccessStore extends Context.Service<
     ) => Effect.Effect<FideClientProjectEntry, ClientAccessStoreError>;
     /** The only time the raw key exists; it is not stored and cannot be read back. */
     readonly createKey: (
-      input: FideClientCreateKeyInput,
+      input: FideCreateEnvironmentApiKeyInput,
     ) => Effect.Effect<
-      { readonly key: FideClientKey; readonly secret: string },
+      { readonly key: FideEnvironmentApiKey; readonly secret: string },
       ClientAccessStoreError
     >;
+    readonly updateKey: (
+      input: FideUpdateEnvironmentApiKeyInput,
+    ) => Effect.Effect<FideEnvironmentApiKey, ClientAccessStoreError>;
     readonly revokeKey: (input: {
       readonly keyId: string;
     }) => Effect.Effect<void, ClientAccessStoreError>;
@@ -168,11 +188,11 @@ export class ClientAccessStore extends Context.Service<
     readonly authenticate: (
       projectId: ProjectId,
       presented: string,
-    ) => Effect.Effect<Option.Option<FideClientKey>, ClientAccessStoreError>;
+    ) => Effect.Effect<Option.Option<FideEnvironmentApiKey>, ClientAccessStoreError>;
     /** The key a presented secret belongs to (for `/mcp`), failing closed if its project set is empty. */
     readonly authenticateAny: (
       presented: string,
-    ) => Effect.Effect<Option.Option<FideClientKey>, ClientAccessStoreError>;
+    ) => Effect.Effect<Option.Option<FideEnvironmentApiKey>, ClientAccessStoreError>;
     /** True only while the project is enabled and `keyId` has not been revoked and covers it. */
     readonly isKeyActive: (
       projectId: ProjectId,
@@ -345,18 +365,20 @@ export class ClientAccessStore extends Context.Service<
 
         createKey: Effect.fn("ClientAccessStore.createKey")(function* (input) {
           const name = input.name.trim();
-          const scope: FideClientKeyScope =
+          const scope: FideEnvironmentApiKeyScope =
             input.scope.kind === "environment"
               ? { kind: "environment" }
               : { kind: "projects", projectIds: [...new Set(input.scope.projectIds)] };
           const id = toHex(yield* random.randomBytes(keyIdBytes));
-          const secret = `${keyPrefix(scope, id)}${Base64Url.encode(yield* random.randomBytes(secretBytes))}`;
+          const prefixKind: KeyPrefixKind = scope.kind === "environment" ? "env" : "proj";
+          const secret = `${keyPrefix(prefixKind, id)}${Base64Url.encode(yield* random.randomBytes(secretBytes))}`;
           const salt = yield* random.randomBytes(saltBytes);
           const stored: StoredKey = {
             id,
             name,
             salt: Base64Url.encode(salt),
             hash: yield* hashSecret(salt, secret),
+            prefixKind,
             scope,
             threadVisibility: input.threadVisibility,
             accessLevel: input.accessLevel,
@@ -367,7 +389,7 @@ export class ClientAccessStore extends Context.Service<
               const record = yield* load;
               if (record.keys.some((key) => key.name === name)) {
                 return yield* new ClientAccessStoreError({
-                  problem: `A Server API key named "${name}" already exists; choose another name or revoke that key first.`,
+                  problem: `An Environment API key named "${name}" already exists; choose another name or revoke that key first.`,
                 });
               }
               yield* save({ projects: record.projects, keys: [...record.keys, stored] });
@@ -376,13 +398,56 @@ export class ClientAccessStore extends Context.Service<
           );
         }),
 
+        updateKey: Effect.fn("ClientAccessStore.updateKey")(function* (input) {
+          const name = input.name.trim();
+          const scope: FideEnvironmentApiKeyScope =
+            input.scope.kind === "environment"
+              ? { kind: "environment" }
+              : { kind: "projects", projectIds: [...new Set(input.scope.projectIds)] };
+          const { updated, accessChanged } = yield* locked(
+            Effect.gen(function* () {
+              const record = yield* load;
+              const existing = record.keys.find((key) => key.id === input.keyId);
+              if (existing === undefined) {
+                return yield* new ClientAccessStoreError({
+                  problem: `Environment API key ${input.keyId} was not found; it may already be revoked.`,
+                });
+              }
+              if (record.keys.some((key) => key.id !== input.keyId && key.name === name)) {
+                return yield* new ClientAccessStoreError({
+                  problem: `An Environment API key named "${name}" already exists; choose another name.`,
+                });
+              }
+              const next: StoredKey = {
+                ...existing,
+                name,
+                prefixKind: resolvePrefixKind(existing),
+                scope,
+                threadVisibility: input.threadVisibility,
+                accessLevel: input.accessLevel,
+              };
+              const nextKeys = record.keys.map((key) => (key.id === input.keyId ? next : key));
+              yield* save({ projects: record.projects, keys: nextKeys });
+              const changed =
+                !keyScopesEqual(existing.scope, next.scope) ||
+                existing.accessLevel !== next.accessLevel ||
+                existing.threadVisibility !== next.threadVisibility;
+              return { updated: toKey(next), accessChanged: changed };
+            }),
+          );
+          if (accessChanged) {
+            notifyRevoked({ kind: "key-revoked", keyId: input.keyId });
+          }
+          return updated;
+        }),
+
         revokeKey: Effect.fn("ClientAccessStore.revokeKey")(function* (input) {
           yield* locked(
             Effect.gen(function* () {
               const record = yield* load;
               if (!record.keys.some((key) => key.id === input.keyId)) {
                 return yield* new ClientAccessStoreError({
-                  problem: `Server API key ${input.keyId} was not found; it may already be revoked.`,
+                  problem: `Environment API key ${input.keyId} was not found; it may already be revoked.`,
                 });
               }
               yield* save({
@@ -395,7 +460,7 @@ export class ClientAccessStore extends Context.Service<
         }),
 
         authenticate: Effect.fn("ClientAccessStore.authenticate")(function* (projectId, presented) {
-          const match = FIDE_SERVER_KEY_PATTERN.exec(presented);
+          const match = FIDE_ENVIRONMENT_API_KEY_PATTERN.exec(presented);
           if (match === null) return Option.none();
           const [, prefixKind, keyId] = match;
           const record = yield* locked(load);
@@ -404,7 +469,7 @@ export class ClientAccessStore extends Context.Service<
           const key = record.keys.find(
             (candidate) =>
               candidate.id === keyId &&
-              prefixMatchesScope(prefixKind!, candidate.scope) &&
+              resolvePrefixKind(candidate) === prefixKind &&
               !keyScopeIsEmpty(candidate.scope) &&
               keyScopeIncludesProject(candidate.scope, projectId),
           );
@@ -413,14 +478,14 @@ export class ClientAccessStore extends Context.Service<
         }),
 
         authenticateAny: Effect.fn("ClientAccessStore.authenticateAny")(function* (presented) {
-          const match = FIDE_SERVER_KEY_PATTERN.exec(presented);
+          const match = FIDE_ENVIRONMENT_API_KEY_PATTERN.exec(presented);
           if (match === null) return Option.none();
           const [, prefixKind, keyId] = match;
           const record = yield* locked(load);
           const key = record.keys.find(
             (candidate) =>
               candidate.id === keyId &&
-              prefixMatchesScope(prefixKind!, candidate.scope) &&
+              resolvePrefixKind(candidate) === prefixKind &&
               !keyScopeIsEmpty(candidate.scope),
           );
           if (key === undefined) return Option.none();

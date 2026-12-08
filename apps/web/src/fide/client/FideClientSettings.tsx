@@ -9,7 +9,7 @@ import {
   FIDE_CLIENT_MIN_TURN_LIMIT_SECONDS,
   type EnvironmentId,
   type FideClientA2ASettings,
-  type FideClientKey,
+  type FideEnvironmentApiKey,
   type FideClientProjectEntry,
   type FideClientThreadVisibility,
   type ModelSelection,
@@ -69,9 +69,9 @@ import {
   clientAccessCommandOptions,
   clientAccessList,
   configureClientAccessCommand,
-  createClientKeyCommand,
+  createEnvironmentApiKeyCommand,
   isUnsupportedClientAccessRpc,
-  revokeClientKeyCommand,
+  revokeEnvironmentApiKeyCommand,
 } from "./clientCommands";
 import { a2aAgentCardUrl, a2aEndpointUrl, clientApiEndpoint } from "./clientEndpoint";
 import {
@@ -83,6 +83,7 @@ import {
   selectClientProjects,
   type ClientProjectTarget,
 } from "./clientSettings.logic";
+import { FideEnvironmentApiKeyEditDialog } from "./FideExternalAccessSection";
 
 export type ClientPanelSurface = "sdk" | "a2a";
 
@@ -120,7 +121,7 @@ function FixedStepPanel({ children }: { readonly children: ReactNode }) {
 
 /**
  * Step 2 of the A2A / SDK wizard: configure one project's external access settings and save before
- * advancing to endpoints and Server API keys.
+ * advancing to endpoints and Environment API keys.
  */
 export function FideClientConfigureStep({
   environment,
@@ -208,7 +209,7 @@ export function FideClientConfigureStep({
 }
 
 /**
- * Step 3 of the A2A / SDK wizard: copyable endpoint URLs and Server API key management.
+ * Step 3 of the A2A / SDK wizard: copyable endpoint URLs and Environment API key management.
  */
 export function FideClientConnectStep({
   environment,
@@ -258,8 +259,8 @@ export function FideClientConnectStep({
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {surface === "a2a"
-                    ? "Connect an A2A v1.0 client using the URLs and a project Server API key below."
-                    : "Connect @fide-work/client from your backend using the endpoint and a Server API key below."}
+                    ? "Connect an A2A v1.0 client using the URLs and an Environment API key below."
+                    : "Connect @fide-work/client from your backend using the endpoint and an Environment API key below."}
                 </p>
               </div>
               {isActive && entry !== undefined && canWrite ? (
@@ -287,7 +288,7 @@ export function FideClientConnectStep({
               </div>
             </SettingsSection>
 
-            <SettingsSection title="Server API keys">
+            <SettingsSection title="Environment API keys">
               <div className="flex flex-col gap-3 px-3 py-4 sm:px-4">
                 {surface === "a2a" && isActive && entry?.a2a !== undefined ? (
                   <AgentCardAuthToggle
@@ -1066,7 +1067,7 @@ const KEY_VISIBILITY_LABELS: Record<FideClientThreadVisibility, string> = {
 };
 
 function describeKeyScopeForProject(
-  key: FideClientKey,
+  key: FideEnvironmentApiKey,
   projectTitles: ReadonlyMap<ProjectId, string>,
 ): string {
   if (key.scope.kind === "environment") return "All projects";
@@ -1088,8 +1089,8 @@ function KeysList({
   readonly entry: FideClientProjectEntry;
   readonly canWrite: boolean;
 }) {
-  const runCreate = useAtomCommand(createClientKeyCommand, clientAccessCommandOptions);
-  const runRevoke = useAtomCommand(revokeClientKeyCommand, clientAccessCommandOptions);
+  const runCreate = useAtomCommand(createEnvironmentApiKeyCommand, clientAccessCommandOptions);
+  const runRevoke = useAtomCommand(revokeEnvironmentApiKeyCommand, clientAccessCommandOptions);
   const reload = useReloadList(environmentId);
   const allProjects = useProjects();
   const envProjects = selectClientProjects(allProjects, environmentId);
@@ -1109,6 +1110,7 @@ function KeysList({
     readonly name: string;
     readonly secret: string;
   } | null>(null);
+  const [editingKey, setEditingKey] = useState<FideEnvironmentApiKey | null>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
 
   function toggleProject(projectId: ProjectId, checked: boolean) {
@@ -1225,6 +1227,17 @@ function KeysList({
                 {KEY_VISIBILITY_LABELS[key.threadVisibility]}
               </Badge>
               <code className="hidden text-xs text-muted-foreground sm:inline">{key.prefix}…</code>
+              {canWrite ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setEditingKey(key)}
+                >
+                  Edit
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
@@ -1239,8 +1252,8 @@ function KeysList({
         </ul>
       )}
 
-      <form className="flex flex-col gap-2.5" onSubmit={(event) => void create(event)}>
-        <div className="flex flex-wrap items-center gap-2">
+      <form className="flex flex-col gap-3" onSubmit={(event) => void create(event)}>
+        <div className="flex items-center gap-2">
           <Input
             name="name"
             aria-label="Key name"
@@ -1248,75 +1261,100 @@ function KeysList({
             maxLength={100}
             required
             disabled={!canWrite || busy}
-            className="min-w-0 flex-1 sm:max-w-72"
+            className="min-w-0 flex-1"
           />
-          <Select
-            value={scopeMode}
-            onValueChange={(value) => {
-              setScopeMode(value as "projects" | "environment");
-              setError(null);
-            }}
-            disabled={!canWrite || busy}
-          >
-            <SelectTrigger size="sm" aria-label="Key scope" className="min-w-36">
-              <SelectValue>
-                {scopeMode === "environment" ? "All projects" : "Selected projects"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              <SelectItem value="projects">Selected projects</SelectItem>
-              <SelectItem value="environment">All projects</SelectItem>
-            </SelectPopup>
-          </Select>
-          <Select
-            value={accessLevel}
-            onValueChange={(value) => setAccessLevel(value as AuthMcpClientAccess)}
-            disabled={!canWrite || busy}
-          >
-            <SelectTrigger size="sm" aria-label="Key permission level" className="min-w-32">
-              <SelectValue>{KEY_ACCESS_LABELS[accessLevel]}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {AuthMcpClientAccess.literals.map((level) => (
-                <SelectItem key={level} value={level}>
-                  {KEY_ACCESS_LABELS[level]}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          <Select
-            value={threadVisibility}
-            onValueChange={(value) => setThreadVisibility(value as FideClientThreadVisibility)}
-            disabled={!canWrite || busy}
-          >
-            <SelectTrigger size="sm" aria-label="Thread visibility" className="min-w-32">
-              <SelectValue>{KEY_VISIBILITY_LABELS[threadVisibility]}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              <SelectItem value="own-threads">Own threads</SelectItem>
-              <SelectItem value="all-threads">All threads</SelectItem>
-            </SelectPopup>
-          </Select>
-          <Button type="submit" variant="outline" disabled={!canWrite || busy}>
+          <Button type="submit" variant="outline" className="shrink-0" disabled={!canWrite || busy}>
             Create key
           </Button>
         </div>
 
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Projects</span>
+            <Select
+              value={scopeMode}
+              onValueChange={(value) => {
+                setScopeMode(value as "projects" | "environment");
+                setError(null);
+              }}
+              disabled={!canWrite || busy}
+            >
+              <SelectTrigger size="sm" aria-label="Projects">
+                <SelectValue>
+                  {scopeMode === "environment"
+                    ? "All projects"
+                    : envProjects.length > 1
+                      ? "Selected projects"
+                      : "This project"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start" alignItemWithTrigger={false}>
+                <SelectItem value="projects">
+                  {envProjects.length > 1 ? "Selected projects" : "This project"}
+                </SelectItem>
+                <SelectItem value="environment">All projects</SelectItem>
+              </SelectPopup>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Permissions</span>
+            <Select
+              value={accessLevel}
+              onValueChange={(value) => setAccessLevel(value as AuthMcpClientAccess)}
+              disabled={!canWrite || busy}
+            >
+              <SelectTrigger size="sm" aria-label="Permissions">
+                <SelectValue>{KEY_ACCESS_LABELS[accessLevel]}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start" alignItemWithTrigger={false}>
+                {AuthMcpClientAccess.literals.map((level) => (
+                  <SelectItem key={level} value={level}>
+                    {KEY_ACCESS_LABELS[level]}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Threads</span>
+            <Select
+              value={threadVisibility}
+              onValueChange={(value) => setThreadVisibility(value as FideClientThreadVisibility)}
+              disabled={!canWrite || busy}
+            >
+              <SelectTrigger size="sm" aria-label="Threads">
+                <SelectValue>{KEY_VISIBILITY_LABELS[threadVisibility]}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start" alignItemWithTrigger={false}>
+                <SelectItem value="own-threads">Own threads</SelectItem>
+                <SelectItem value="all-threads">All threads</SelectItem>
+              </SelectPopup>
+            </Select>
+          </div>
+        </div>
+
         {scopeMode === "projects" && envProjects.length > 1 ? (
-          <div className="flex flex-wrap gap-3">
-            {envProjects.map((project) => (
-              <label
-                key={project.projectId}
-                className="flex items-center gap-1.5 text-xs text-foreground"
-              >
-                <Checkbox
-                  checked={selectedProjectIds.includes(project.projectId)}
-                  onCheckedChange={(checked) => toggleProject(project.projectId, checked === true)}
-                  disabled={!canWrite || busy}
-                />
-                <span>{project.title}</span>
-              </label>
-            ))}
+          <div className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-background/50 px-3 py-2">
+            <span className="text-xs text-muted-foreground">Allowed projects</span>
+            <div className="flex flex-wrap gap-3">
+              {envProjects.map((project) => (
+                <label
+                  key={project.projectId}
+                  className="flex items-center gap-1.5 text-xs text-foreground"
+                >
+                  <Checkbox
+                    checked={selectedProjectIds.includes(project.projectId)}
+                    onCheckedChange={(checked) =>
+                      toggleProject(project.projectId, checked === true)
+                    }
+                    disabled={!canWrite || busy}
+                  />
+                  <span>{project.title}</span>
+                </label>
+              ))}
+            </div>
           </div>
         ) : null}
       </form>
@@ -1326,6 +1364,13 @@ function KeysList({
           {error}
         </p>
       ) : null}
+
+      <FideEnvironmentApiKeyEditDialog
+        environmentId={environmentId}
+        apiKey={editingKey}
+        onClose={() => setEditingKey(null)}
+        onSaved={reload}
+      />
     </div>
   );
 }

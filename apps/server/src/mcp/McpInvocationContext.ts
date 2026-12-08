@@ -187,7 +187,7 @@ export interface McpInvocationScope {
    * `ProjectBoundaryGuard` resolves thread callers' projects fresh instead.
    */
   readonly projectScope?: ReadonlySet<ProjectId> | undefined;
-  /** Fide: when set, an external Server API key with `"own-threads"` may only see/touch threads it created. */
+  /** Fide: when set, an external Environment API key with `"own-threads"` may only see/touch threads it created. */
   readonly keyId?: string | undefined;
   readonly ownThreadsOnly?: boolean | undefined;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */

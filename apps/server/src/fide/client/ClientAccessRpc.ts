@@ -3,8 +3,9 @@ import {
   WS_METHODS,
   managedRuntimeModeDenial,
   type FideClientConfigureInput,
-  type FideClientCreateKeyInput,
-  type FideClientRevokeKeyInput,
+  type FideCreateEnvironmentApiKeyInput,
+  type FideRevokeEnvironmentApiKeyInput,
+  type FideUpdateEnvironmentApiKeyInput,
   type ManagedPolicySummary,
   type OrchestrationProjectShell,
   type ProjectId,
@@ -195,8 +196,8 @@ export const makeClientAccessRpcHandlers = (
       if (problem !== undefined) return yield* new FideClientError({ message: problem });
       return yield* store.configure(normalizedInput).pipe(Effect.mapError(toRpcError));
     }),
-    [WS_METHODS.fideClientCreateKey]: Effect.fn("ClientAccessRpc.createKey")(function* (
-      input: FideClientCreateKeyInput,
+    [WS_METHODS.fideEnvironmentApiKeyCreate]: Effect.fn("ClientAccessRpc.createKey")(function* (
+      input: FideCreateEnvironmentApiKeyInput,
     ) {
       if (input.scope.kind === "projects") {
         for (const projectId of input.scope.projectIds) {
@@ -211,7 +212,23 @@ export const makeClientAccessRpcHandlers = (
       }
       return yield* store.createKey(input).pipe(Effect.mapError(toRpcError));
     }),
-    [WS_METHODS.fideClientRevokeKey]: (input: FideClientRevokeKeyInput) =>
+    [WS_METHODS.fideEnvironmentApiKeyUpdate]: Effect.fn("ClientAccessRpc.updateKey")(function* (
+      input: FideUpdateEnvironmentApiKeyInput,
+    ) {
+      if (input.scope.kind === "projects") {
+        for (const projectId of input.scope.projectIds) {
+          yield* activeProject(projectId);
+        }
+      }
+      if (input.accessLevel !== "read-only") {
+        const denial = managedRuntimeModeDenial(context.managedPolicy, input.accessLevel);
+        if (denial !== undefined) {
+          return yield* new FideClientError({ message: denial });
+        }
+      }
+      return yield* store.updateKey(input).pipe(Effect.mapError(toRpcError));
+    }),
+    [WS_METHODS.fideEnvironmentApiKeyRevoke]: (input: FideRevokeEnvironmentApiKeyInput) =>
       store.revokeKey(input).pipe(Effect.mapError(toRpcError)),
   };
 };

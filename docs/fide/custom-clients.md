@@ -6,23 +6,23 @@ You can connect an externally hosted web app (such as a Vite, React, or Next.js 
 
 Custom clients use a two-tier authentication model:
 
-1. Your backend holds a project **Server API key** (`fide_proj_...`) and mints a short-lived **thread token** (`fclt_...`) bound to one project and one thread.
+1. Your backend holds a project **Environment API key** (`fide_proj_...`) and mints a short-lived **thread token** (`fclt_...`) bound to one project and one thread.
 2. Your browser uses that thread token directly against your Fide environment's `/api/client/<projectId>` endpoint.
 
 Every thread created or resumed through the Client API is a regular Fide thread in that project, so you can open and inspect it in Fide at any time. The environment must be running and reachable at its public URL; paused cloud sandboxes do not auto-wake on incoming Client API requests.
 
-For server-to-server agent integrations speaking the standard Agent2Agent protocol, see [A2A server](./a2a.md)—it shares the same **Settings → Sharing & access** Client API configuration and Server API keys.
+For server-to-server agent integrations speaking the standard Agent2Agent protocol, see [A2A server](./a2a.md)—it shares the same **Settings → Sharing & access** Client API configuration and Environment API keys.
 
 ## Enable the Client API on a project
 
-1. Open **Settings → Sharing & access** (or run **Use Fide in another app** from the command palette) and click **Use in another app (MCP, A2A, SDK)**.
+1. Open **Settings → Sharing & access** → **External access** (or run **Use Fide in another app** from the command palette) and click **Connect an app**.
 2. Choose the target environment, pick **Client SDK**, choose a project, and click **Next**.
 3. Switch on **Enable Client API** and configure:
    - **Permission mode:** Required; there is no default. Choices are constrained by your managed policy and provider support. Use **Full access** only on a dedicated sandbox environment that holds nothing else.
    - **Model:** Optional project-level override. When left unset, turns use the project's default model (if neither is configured, turns fail with `MODEL_NOT_CONFIGURED`).
    - **Turn limit (seconds):** Automatically interrupts stalled unattended turns (whole number from `30` to `3600`).
    - **Allowed browser origins (CORS):** List each exact browser origin that will stream from this project—scheme, host, and optional port, with no path (for example `https://app.example.com` and `http://localhost:5173`).
-4. Click **Save & continue**. On the **Connect** step, copy the project's **Endpoint** URL (`https://<host>/api/client/<projectId>`) and create a named **Server API key** (`fide_proj_...`). The secret is shown once; store it only on your app's backend, never in browser code.
+4. Click **Save & continue**. On the **Connect** step, copy the project's **Endpoint** URL (`https://<host>/api/client/<projectId>`) and create a named **Environment API key** (`fide_proj_...`). The secret is shown once; store it only on your app's backend, never in browser code.
 
 > External client turns run on this environment's signed-in provider account. For multi-user or customer-facing apps, use an API key or commercial provider account whose terms allow it.
 
@@ -30,7 +30,7 @@ For server-to-server agent integrations speaking the standard Agent2Agent protoc
 
 `@fide-work/client` provides three entrypoints:
 
-- `@fide-work/client/server` — backend helper (`mintThreadToken`) to mint thread tokens with your Server API key
+- `@fide-work/client/server` — backend helper (`mintThreadToken`) to mint thread tokens with your Environment API key
 - `@fide-work/client/react` — React hook (`useFideThread`) for streaming, history, reconnect, and cancel
 - `@fide-work/client` — framework-agnostic browser client (`FideClient`, `createFideClient`), stream reducer (`applyStreamEvent`), SSE parser (`parseSseStream`), and types
 

@@ -146,7 +146,7 @@ it.effect(
 );
 
 it.effect(
-  "authenticates Server API keys on /mcp with own-threads visibility and active project pruning",
+  "authenticates Environment API keys on /mcp with own-threads visibility and active project pruning",
   () =>
     Effect.gen(function* () {
       const store = {

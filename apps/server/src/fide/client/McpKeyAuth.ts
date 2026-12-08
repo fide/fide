@@ -1,7 +1,7 @@
 import {
   type AuthMcpClientAccess,
   type EnvironmentId,
-  type FideClientKey,
+  type FideEnvironmentApiKey,
   type RuntimeMode,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -14,7 +14,7 @@ import type { McpCapability, McpInvocationScope } from "../../mcp/McpInvocationC
 import {
   ClientAccessStore,
   type ClientAccessStoreError,
-  isFideServerKey,
+  isFideEnvironmentApiKey,
 } from "./ClientAccessStore.ts";
 
 const RUNTIME_MODE_RANK: Record<RuntimeMode, number> = {
@@ -58,7 +58,7 @@ export const mcpKeyCredentialId = (keyId: string): string => `key:${keyId}`;
 
 export const toMcpKeyInvocationScope = (input: {
   readonly environmentId: EnvironmentId;
-  readonly key: FideClientKey;
+  readonly key: FideEnvironmentApiKey;
   readonly hostedAppUrl?: string | undefined;
   readonly issuedAt: number;
 }): McpInvocationScope => ({
@@ -81,8 +81,8 @@ export const toMcpKeyInvocationScope = (input: {
 });
 
 /**
- * Authenticates a Fide Server API key (`fide_proj_...` or `fide_env_...`) on `/mcp`.
- * Returns `undefined` when the request did not present a Fide Server API key or when it is invalid.
+ * Authenticates a Fide Environment API key (`fide_proj_...` or `fide_env_...`) on `/mcp`.
+ * Returns `undefined` when the request did not present a Fide Environment API key or when it is invalid.
  */
 export const authenticateMcpKeyRequest = Effect.fn("McpKeyAuth.authenticate")(function* (input: {
   readonly request: HttpServerRequest.HttpServerRequest;
@@ -91,7 +91,7 @@ export const authenticateMcpKeyRequest = Effect.fn("McpKeyAuth.authenticate")(fu
   readonly hostedAppUrl?: string | undefined;
 }): Effect.fn.Return<McpInvocationScope | undefined, ClientAccessStoreError> {
   const secret = extractMcpPresentedSecret(input.request);
-  if (secret === null || !isFideServerKey(secret)) return undefined;
+  if (secret === null || !isFideEnvironmentApiKey(secret)) return undefined;
   const key = yield* input.store.authenticateAny(secret);
   if (Option.isNone(key)) return undefined;
   const issuedAt = yield* Clock.currentTimeMillis;

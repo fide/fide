@@ -69,7 +69,7 @@ const scopes: Record<string, McpInvocationContext.McpInvocationScope> = {
     capabilities: new Set(["orchestration"]),
     issuedAt: 1,
   },
-  // A Server API key limited to project:a and the threads it started.
+  // An Environment API key limited to project:a and the threads it started.
   [keyToken]: {
     environmentId,
     requestNamespace: "client:key-1",

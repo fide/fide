@@ -2,7 +2,7 @@ import {
   ProjectId,
   type AuthMcpClientAccess,
   type FideClientA2ASettings,
-  type FideClientKey,
+  type FideEnvironmentApiKey,
   type FideClientProjectEntry,
   type FideClientThreadVisibility,
 } from "@t3tools/contracts";
@@ -21,7 +21,7 @@ import * as SessionStore from "../../auth/SessionStore.ts";
 import { requestUrl } from "../../requestUrl.ts";
 import { OAuthAudienceStore } from "../auth/OAuthAudienceStore.ts";
 // `../client/*` is reserved for forge UI entries by lint, so name the folder from `src/`.
-import { ClientAccessStore, isFideServerKey } from "../../fide/client/ClientAccessStore.ts";
+import { ClientAccessStore, isFideEnvironmentApiKey } from "../../fide/client/ClientAccessStore.ts";
 import { HeadlessTurnRunner } from "../../fide/client/HeadlessTurnRunner.ts";
 import { mcpKeyCredentialId } from "../../fide/client/McpKeyAuth.ts";
 import { SandboxActivity } from "../SandboxActivity.ts";
@@ -52,7 +52,7 @@ const READ_ONLY_A2A_METHODS = new Set<A2AMethod>(["GetTask", "ListTasks", "Subsc
 export type A2ACaller =
   | {
       readonly kind: "key";
-      readonly key: FideClientKey;
+      readonly key: FideEnvironmentApiKey;
       readonly accessLevel: AuthMcpClientAccess;
       readonly threadVisibility: FideClientThreadVisibility;
       readonly credentialId: string;
@@ -175,7 +175,7 @@ const authenticateCaller = Effect.fn("A2AServer.authenticateCaller")(function* (
       response: unauthorized("Missing project API key or OAuth token.", metadataUrl),
     };
   }
-  if (isFideServerKey(secret)) {
+  if (isFideEnvironmentApiKey(secret)) {
     const store = yield* ClientAccessStore;
     const key = yield* store.authenticate(projectId, secret);
     if (Option.isNone(key)) {
@@ -379,14 +379,14 @@ const agentCard = (project: A2AProject, endpoint: string, origin: string): Agent
   securitySchemes: {
     [API_KEY_SCHEME]: {
       apiKeySecurityScheme: {
-        description: "A Server API key for this project.",
+        description: "An Environment API key for this project.",
         location: "header",
         name: "x-api-key",
       },
     },
     [BEARER_SCHEME]: {
       httpAuthSecurityScheme: {
-        description: "A Server API key for this project, sent as a bearer token.",
+        description: "An Environment API key for this project, sent as a bearer token.",
         scheme: "Bearer",
       },
     },

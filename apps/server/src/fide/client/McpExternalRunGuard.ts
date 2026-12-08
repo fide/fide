@@ -25,7 +25,7 @@ const externalCredentialId = (scope: McpInvocationScope): string | undefined => 
 
 /**
  * Enforces the destination project's Client Access `runtimeMode` ceiling, while Client Access is
- * on, for the credentials outside access hands out: Server API keys and project-limited OAuth
+ * on, for the credentials outside access hands out: Environment API keys and project-limited OAuth
  * grants. Other `/mcp` clients, such as a whole-environment session or a linked environment, act
  * as the owner and keep only their own level and managed policy.
  */

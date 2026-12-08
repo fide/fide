@@ -67,7 +67,7 @@ const liveGrantedProjects = (
   );
 
 /**
- * Fide authentication hook for `/mcp`: handles Server API keys (`fide_proj_` / `fide_env_`)
+ * Fide authentication hook for `/mcp`: handles Environment API keys (`fide_proj_` / `fide_env_`)
  * and OAuth Bearer tokens bound via `OAuthAudienceStore`, failing closed on store errors.
  */
 export const authenticateFideMcpRequest = Effect.fn("FideMcpOAuthAuth.authenticate")(
@@ -87,7 +87,7 @@ export const authenticateFideMcpRequest = Effect.fn("FideMcpOAuthAuth.authentica
         hostedAppUrl: input.hostedAppUrl,
       }).pipe(
         Effect.tapError((cause) =>
-          Effect.logError("Failed to authenticate Server API key on /mcp; denying request.", {
+          Effect.logError("Failed to authenticate Environment API key on /mcp; denying request.", {
             cause,
           }),
         ),

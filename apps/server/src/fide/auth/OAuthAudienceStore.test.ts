@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, type FideClientKey } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, type FideEnvironmentApiKey } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -142,7 +142,7 @@ it.effect(
     ),
 );
 
-it("clamps caller access against ceiling and maps Server API keys to McpInvocationScope", () => {
+it("clamps caller access against ceiling and maps Environment API keys to McpInvocationScope", () => {
   assert.strictEqual(clampAccessToRuntimeMode("read-only", "full-access"), null);
   assert.strictEqual(clampAccessToRuntimeMode("auto", "full-access"), "auto");
   assert.strictEqual(
@@ -152,7 +152,7 @@ it("clamps caller access against ceiling and maps Server API keys to McpInvocati
   assert.isTrue(runtimeModeWithinCap("approval-required", "auto"));
   assert.isFalse(runtimeModeWithinCap("full-access", "auto"));
 
-  const multiKey: FideClientKey = {
+  const multiKey: FideEnvironmentApiKey = {
     id: "0123456789abcdef",
     name: "Frontend+Backend",
     prefix: "fide_proj_0123456789abcdef_",

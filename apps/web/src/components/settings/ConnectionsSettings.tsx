@@ -165,7 +165,7 @@ import {
 } from "~/fide/FideConnectControls";
 import { FideSandboxList } from "~/fide/FideSandboxList";
 import { FideSavedRelayRows } from "~/fide/FideSavedRelayRows";
-import { FideServerKeysSection } from "~/fide/client/FideServerKeysSection";
+import { FideExternalAccessSection } from "~/fide/client/FideExternalAccessSection";
 import { FideEnvironmentAgentAccessSection } from "~/fide/tools/FideProjectAccessSection";
 import { FideEnvironmentsWorkspaceScope } from "~/fide/FideWorkspaceSettingsPages";
 import {
@@ -1523,6 +1523,20 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           ) : null}
 
           {canReadAccess || canWriteAccess ? (
+            <FideExternalAccessSection
+              environmentId={accessEnvironmentId}
+              canRead={canReadAccess}
+              canWrite={canWriteAccess}
+              sessions={desktopClientSessions.map((session) => ({
+                sessionId: session.sessionId,
+                label: connectDeviceName(session, m),
+              }))}
+              revokingSessionId={revokingDesktopClientSessionId}
+              onRevokeSession={requestRevokeClientSession}
+            />
+          ) : null}
+
+          {canReadAccess || canWriteAccess ? (
             <FoldedSettingsSection
               id="authorized-clients"
               title={gt`Authorized clients`}
@@ -1572,9 +1586,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 )}
               </ScrollArea>
             </FoldedSettingsSection>
-          ) : null}
-          {canReadAccess ? (
-            <FideServerKeysSection environmentId={accessEnvironmentId} canWrite={canWriteAccess} />
           ) : null}
           {canReadAccess &&
           connectDevices !== null &&

@@ -566,8 +566,8 @@ function ProjectTargetSection({
         <h3 className="text-sm font-medium text-foreground">Which project?</h3>
         <p className="text-xs text-muted-foreground">
           {method === "a2a"
-            ? "Each project gets its own A2A endpoint, Agent Card, and Server API keys."
-            : "Each project gets its own Client API endpoint, CORS origins, and Server API keys."}
+            ? "Each project gets its own A2A endpoint, Agent Card, and Environment API keys."
+            : "Each project gets its own Client API endpoint, CORS origins, and Environment API keys."}
         </p>
       </div>
 

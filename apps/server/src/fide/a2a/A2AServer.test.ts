@@ -220,7 +220,7 @@ it.effect("serves a v1.0 Agent Card without A2A-Version, keyed when the project 
       assert.isTrue(body.capabilities.streaming);
       assert.deepStrictEqual(body.securitySchemes.apiKey, {
         apiKeySecurityScheme: {
-          description: "A Server API key for this project.",
+          description: "An Environment API key for this project.",
           location: "header",
           name: "x-api-key",
         },

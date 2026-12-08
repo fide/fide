@@ -377,7 +377,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   }
   // Auth runs once per request, so a response that streams on ends when the outside client's
-  // session or Server API key is revoked or expires. `events/stream` ends itself first with
+  // session or Environment API key is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
   const endWithSession = (
     response: HttpServerResponse.HttpServerResponse,

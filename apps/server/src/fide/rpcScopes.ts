@@ -55,8 +55,9 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   // A Client API key lets an outside app run turns in a project: a credential, like a guest link.
   [WS_METHODS.fideClientList]: AuthAccessReadScope,
   [WS_METHODS.fideClientConfigure]: AuthAccessWriteScope,
-  [WS_METHODS.fideClientCreateKey]: AuthAccessWriteScope,
-  [WS_METHODS.fideClientRevokeKey]: AuthAccessWriteScope,
+  [WS_METHODS.fideEnvironmentApiKeyCreate]: AuthAccessWriteScope,
+  [WS_METHODS.fideEnvironmentApiKeyUpdate]: AuthAccessWriteScope,
+  [WS_METHODS.fideEnvironmentApiKeyRevoke]: AuthAccessWriteScope,
   // Which built-in tools agents get, like other Settings → Tools changes; no read scope exists.
   [WS_METHODS.fideToolsGetBuiltinPolicy]: AuthSettingsWriteScope,
   [WS_METHODS.fideToolsSetBuiltinPolicy]: AuthSettingsWriteScope,
@@ -87,7 +88,10 @@ export const fideRequiredScopes = (
   if (method === WS_METHODS.fideClientConfigure) {
     return [AuthAccessWriteScope, AuthOrchestrationOperateScope];
   }
-  if (method === WS_METHODS.fideClientCreateKey) {
+  if (
+    method === WS_METHODS.fideEnvironmentApiKeyCreate ||
+    method === WS_METHODS.fideEnvironmentApiKeyUpdate
+  ) {
     const access =
       typeof payload === "object" &&
       payload !== null &&

@@ -18,13 +18,17 @@ export const configureClientAccessCommand = createEnvironmentRpcCommand(connecti
   label: "environment-command:fide-client:configure",
   tag: WS_METHODS.fideClientConfigure,
 });
-export const createClientKeyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-command:fide-client:create-key",
-  tag: WS_METHODS.fideClientCreateKey,
+export const createEnvironmentApiKeyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-environment-api-key:create",
+  tag: WS_METHODS.fideEnvironmentApiKeyCreate,
 });
-export const revokeClientKeyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-command:fide-client:revoke-key",
-  tag: WS_METHODS.fideClientRevokeKey,
+export const updateEnvironmentApiKeyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-environment-api-key:update",
+  tag: WS_METHODS.fideEnvironmentApiKeyUpdate,
+});
+export const revokeEnvironmentApiKeyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-environment-api-key:revoke",
+  tag: WS_METHODS.fideEnvironmentApiKeyRevoke,
 });
 
 /** The page shows each failure next to what failed. */

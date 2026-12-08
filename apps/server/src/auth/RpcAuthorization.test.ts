@@ -951,52 +951,104 @@ it.effect(
     }),
 );
 
-it.effect("requires orchestration operate as well as access write to create a Client API key", () =>
-  Effect.gen(function* () {
-    const method = WS_METHODS.fideClientCreateKey;
-    const group = WsRpcGroup.omit(
-      ...[...WsRpcGroup.requests.keys()].filter(
-        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
-      ),
-    );
-    const makeClient = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
-      RpcTest.makeClient(group).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            group.toLayerHandler(method, (input) =>
-              Effect.succeed({
-                key: {
-                  id: "0123456789abcdef",
+it.effect(
+  "requires orchestration operate as well as access write to create an Environment API key",
+  () =>
+    Effect.gen(function* () {
+      const method = WS_METHODS.fideEnvironmentApiKeyCreate;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const makeClient = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(method, (input) =>
+                Effect.succeed({
+                  key: {
+                    id: "0123456789abcdef",
+                    name: input.name,
+                    prefix: "fide_proj_0123456789abcdef_",
+                    scope: input.scope,
+                    threadVisibility: input.threadVisibility,
+                    accessLevel: input.accessLevel,
+                    createdAt: "2026-12-03T00:00:00.000Z",
+                  },
+                  secret: "fide_proj_0123456789abcdef_secret",
+                }),
+              ),
+              RpcAuthorization.layer(scopes),
+            ),
+          ),
+        );
+      const input = {
+        name: "Catalina",
+        scope: { kind: "projects" as const, projectIds: [ProjectId.make("project-a")] },
+        threadVisibility: "own-threads" as const,
+        accessLevel: "auto" as const,
+      };
+
+      const accessOnly = yield* makeClient([AuthAccessWriteScope]);
+      expect(yield* accessOnly[method](input).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: AuthOrchestrationReadScope,
+      });
+      const both = yield* makeClient([
+        AuthAccessWriteScope,
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+      ]);
+      expect((yield* both[method](input)).key.name).toBe("Catalina");
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "requires orchestration operate as well as access write to update an Environment API key",
+  () =>
+    Effect.gen(function* () {
+      const method = WS_METHODS.fideEnvironmentApiKeyUpdate;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const makeClient = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(method, (input) =>
+                Effect.succeed({
+                  id: input.keyId,
                   name: input.name,
                   prefix: "fide_proj_0123456789abcdef_",
                   scope: input.scope,
                   threadVisibility: input.threadVisibility,
                   accessLevel: input.accessLevel,
                   createdAt: "2026-12-03T00:00:00.000Z",
-                },
-                secret: "fide_proj_0123456789abcdef_secret",
-              }),
+                }),
+              ),
+              RpcAuthorization.layer(scopes),
             ),
-            RpcAuthorization.layer(scopes),
           ),
-        ),
-      );
-    const input = {
-      name: "Catalina",
-      scope: { kind: "projects" as const, projectIds: [ProjectId.make("project-a")] },
-      threadVisibility: "own-threads" as const,
-      accessLevel: "auto" as const,
-    };
+        );
+      const input = {
+        keyId: "0123456789abcdef",
+        name: "Catalina",
+        scope: { kind: "projects" as const, projectIds: [ProjectId.make("project-a")] },
+        threadVisibility: "own-threads" as const,
+        accessLevel: "auto" as const,
+      };
 
-    const accessOnly = yield* makeClient([AuthAccessWriteScope]);
-    expect(yield* accessOnly[method](input).pipe(Effect.flip)).toMatchObject({
-      requiredPermission: AuthOrchestrationReadScope,
-    });
-    const both = yield* makeClient([
-      AuthAccessWriteScope,
-      AuthOrchestrationReadScope,
-      AuthOrchestrationOperateScope,
-    ]);
-    expect((yield* both[method](input)).key.name).toBe("Catalina");
-  }).pipe(Effect.scoped),
+      const accessOnly = yield* makeClient([AuthAccessWriteScope]);
+      expect(yield* accessOnly[method](input).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: AuthOrchestrationReadScope,
+      });
+      const both = yield* makeClient([
+        AuthAccessWriteScope,
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+      ]);
+      expect((yield* both[method](input)).name).toBe("Catalina");
+    }).pipe(Effect.scoped),
 );

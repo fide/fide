@@ -34,7 +34,7 @@ export interface ProjectBoundary {
   readonly inheritExternalScope: (
     childThreadId: ThreadId,
   ) => Effect.Effect<void, OrchestratorMcpFailure>;
-  /** True for Server API keys with `threadVisibility: "own-threads"`. */
+  /** True for Environment API keys with `threadVisibility: "own-threads"`. */
   readonly ownThreadsOnly?: boolean | undefined;
   /** Checks whether `threadId` is visible to this caller (always true unless `ownThreadsOnly`). */
   readonly isThreadVisible?: ((threadId: ThreadId) => Effect.Effect<boolean>) | undefined;
@@ -81,7 +81,7 @@ const SCHEDULED_WORK_TOOLS: ReadonlySet<string> = new Set([
   "delete_scheduled_task",
 ]);
 const DETACHED_WORK_CALLERS =
-  "A2A and Client SDK threads, Server API keys, and project-limited OAuth clients";
+  "A2A and Client SDK threads, Environment API keys, and project-limited OAuth clients";
 
 /** Refuses a caller whose limits would not carry over to work that runs later on its own. */
 export const refuseDetachedWork = (what: string): Effect.Effect<void, OrchestratorMcpFailure> =>
