@@ -34,6 +34,7 @@ import {
   pluginList,
   pluginOverlaps,
   setProjectEnabledCommand,
+  setToolEnabledCommand,
 } from "./pluginCommands";
 import { ServerStatusBadge } from "./PluginInspectSections";
 import { isUnsupportedPluginRpc } from "./pluginScope";
@@ -512,6 +513,7 @@ function PluginProvidedServers({
   const allProjects = useProjects();
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const runSetProjectEnabled = useAtomCommand(setProjectEnabledCommand, pluginCommandOptions);
+  const runSetToolEnabled = useAtomCommand(setToolEnabledCommand, pluginCommandOptions);
   const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
   const code = useReadPluginFile();
   const [inspecting, setInspecting] = useState<
@@ -529,8 +531,37 @@ function PluginProvidedServers({
     .filter((project) => project.environmentId === environmentId && project.isScratch !== true)
     .map((project) => project.id);
 
-  const togglePlugin = async (pluginName: string, nextEnabled: boolean) => {
-    const entry = pluginsByName.get(pluginName);
+  const toggleServer = async (server: PluginProvidedMcpServer, nextEnabled: boolean) => {
+    const serverKey = `${server.plugin}/${server.name}`;
+    const connectedTools =
+      server.status?.status === "connected" && server.status.tools !== undefined
+        ? server.status.tools
+        : undefined;
+
+    if (connectedTools !== undefined && connectedTools.length > 0) {
+      const disabled = new Set(server.disabledTools ?? []);
+      const targets = connectedTools.filter((tool) =>
+        nextEnabled ? disabled.has(tool.name) : !disabled.has(tool.name),
+      );
+      if (targets.length === 0) return;
+      setToggling((current) => new Set(current).add(serverKey));
+      for (const tool of targets) {
+        const outcome = await runSetToolEnabled({
+          environmentId,
+          input: { name: server.plugin, toolName: tool.name, enabled: nextEnabled },
+        });
+        if (outcome._tag === "Failure") break;
+      }
+      setToggling((current) => {
+        const next = new Set(current);
+        next.delete(serverKey);
+        return next;
+      });
+      registry.refresh(listAtom);
+      return;
+    }
+
+    const entry = pluginsByName.get(server.plugin);
     const targetProjectIds =
       projectId !== null
         ? [projectId]
@@ -538,17 +569,17 @@ function PluginProvidedServers({
           ? environmentProjectIds
           : (entry?.enabledProjectIds ?? []);
     if (targetProjectIds.length === 0) return;
-    setToggling((current) => new Set(current).add(pluginName));
+    setToggling((current) => new Set(current).add(serverKey));
     for (const targetProjectId of targetProjectIds) {
       const outcome = await runSetProjectEnabled({
         environmentId,
-        input: { name: pluginName, projectId: targetProjectId, enabled: nextEnabled },
+        input: { name: server.plugin, projectId: targetProjectId, enabled: nextEnabled },
       });
       if (outcome._tag === "Failure") break;
     }
     setToggling((current) => {
       const next = new Set(current);
-      next.delete(pluginName);
+      next.delete(serverKey);
       return next;
     });
     registry.refresh(listAtom);
@@ -565,20 +596,29 @@ function PluginProvidedServers({
         <span aria-hidden className="w-16 shrink-0" />
       </div>
       {servers.map((server) => {
+        const serverKey = `${server.plugin}/${server.name}`;
         const details = [
           server.runs,
           projectId === null ? projectCountLabel(server.enabledProjectCount) : undefined,
         ]
           .filter(Boolean)
           .join(" · ");
-        const checked = projectId !== null ? true : server.enabledProjectCount > 0;
+        const hasConnectedTools =
+          server.status?.status === "connected" &&
+          server.status.tools !== undefined &&
+          server.status.tools.length > 0;
+        const checked = hasConnectedTools
+          ? server.status.toolCount > 0
+          : projectId !== null
+            ? true
+            : server.enabledProjectCount > 0;
         const canToggle =
           canWriteSettings &&
-          !toggling.has(server.plugin) &&
-          (projectId !== null || checked || environmentProjectIds.length > 0);
+          !toggling.has(serverKey) &&
+          (hasConnectedTools || projectId !== null || checked || environmentProjectIds.length > 0);
         return (
           <div
-            key={`${server.plugin}/${server.name}`}
+            key={serverKey}
             className="relative flex min-w-0 items-center justify-between gap-3 px-3 py-2.5 transition-colors hover:bg-accent/50 sm:px-4"
           >
             <button
@@ -607,7 +647,7 @@ function PluginProvidedServers({
                   aria-label={`${server.name} plugin server`}
                   checked={checked}
                   disabled={!canToggle}
-                  onCheckedChange={(next) => void togglePlugin(server.plugin, next)}
+                  onCheckedChange={(next) => void toggleServer(server, next)}
                 />
               </div>
               <ChevronRightIcon

@@ -544,7 +544,7 @@ function ProjectScopeMenu({ value, groups, environments, onChange }: SettingsSco
       icon={selected ? <ProjectFavicon project={selected} className="size-3.5 shrink-0" /> : null}
       label={selected?.displayName ?? (value.project ? gt`Unavailable project` : gt`All projects`)}
       value={projectAxisValue(value)}
-      onChange={(next) => onChange(selectProjectAxis(value, next))}
+      onChange={(next) => onChange(selectProjectAxis(value, next, groups))}
       searchLabel={gt`Search projects`}
       allOption={{ value: ALL_PROJECTS_VALUE, label: gt`All projects` }}
       options={projects.map(({ group, machines }) => {

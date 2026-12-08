@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId, type FideBuiltinToolsConfig } from "@t3tools/contracts";
+import { FideBuiltinToolGroupId, ProjectId, type FideBuiltinToolsConfig } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -14,12 +14,18 @@ import {
   classifyBuiltinTool,
   evaluateBuiltinToolAccess,
   resolveEffectiveBuiltinPolicy,
+  resolveEffectiveBuiltinPolicyForProjects,
   type EffectiveBuiltinPolicy,
 } from "./BuiltinToolPolicy.ts";
 
 const projectA = ProjectId.make("project-a");
 const projectB = ProjectId.make("project-b");
-const open: EffectiveBuiltinPolicy = { restrictToProject: false, disabledGroups: new Set() };
+const open: EffectiveBuiltinPolicy = {
+  enabled: true,
+  restrictToProject: false,
+  disabledGroups: new Set(),
+  disabledTools: new Set(),
+};
 
 /**
  * Reads every toolkit folder rather than a fixed list, so a toolkit upstream adds later fails
@@ -69,27 +75,66 @@ describe("BuiltinToolPolicy", () => {
     expect(classifyBuiltinTool("fide_plugin_install")?.group).toBe("plugins");
     expect(classifyBuiltinTool("t3_plugin_install")).toBeUndefined();
 
-    const policy = { restrictToProject: false, disabledGroups: new Set(["threads"] as const) };
+    const policy: EffectiveBuiltinPolicy = {
+      enabled: true,
+      restrictToProject: false,
+      disabledGroups: new Set(["threads"] as const),
+      disabledTools: new Set(),
+    };
     for (const toolName of ["fide_thread_read", "t3_thread_read"]) {
       expect(
         evaluateBuiltinToolAccess({ toolName, policy, projectScope: null, externallyScoped: false })
           .allowed,
       ).toBe(false);
     }
+
+    const perToolPolicy: EffectiveBuiltinPolicy = {
+      enabled: true,
+      restrictToProject: false,
+      disabledGroups: new Set(),
+      disabledTools: new Set(["fide_thread_read"]),
+    };
+    for (const toolName of ["fide_thread_read", "t3_thread_read"]) {
+      expect(
+        evaluateBuiltinToolAccess({
+          toolName,
+          policy: perToolPolicy,
+          projectScope: null,
+          externallyScoped: false,
+        }).allowed,
+      ).toBe(false);
+    }
+    expect(
+      evaluateBuiltinToolAccess({
+        toolName: "fide_thread_list",
+        policy: perToolPolicy,
+        projectScope: null,
+        externallyScoped: false,
+      }).allowed,
+    ).toBe(true);
   });
 
   it("lets a project's own settings override the environment default, field by field", () => {
     const config: FideBuiltinToolsConfig = {
-      environment: { restrictToProject: true, disabledGroups: ["html"] },
-      projects: { [projectA]: { restrictToProject: false } },
+      environment: {
+        enabled: true,
+        restrictToProject: true,
+        disabledGroups: ["html"],
+        disabledTools: ["t3_thread_send"],
+      },
+      projects: { [projectA]: { restrictToProject: false, disabledTools: [] } },
     };
     expect(resolveEffectiveBuiltinPolicy(config, projectA)).toEqual({
+      enabled: true,
       restrictToProject: false,
       disabledGroups: new Set(["html"]),
+      disabledTools: new Set(),
     });
     expect(resolveEffectiveBuiltinPolicy(config, projectB)).toEqual({
+      enabled: true,
       restrictToProject: true,
       disabledGroups: new Set(["html"]),
+      disabledTools: new Set(["fide_thread_send"]),
     });
     expect(resolveEffectiveBuiltinPolicy({ environment: {}, projects: {} }, null)).toEqual(open);
   });
@@ -99,7 +144,7 @@ describe("BuiltinToolPolicy", () => {
       evaluateBuiltinToolAccess({
         toolName,
         policy: open,
-        projectScope: projectA,
+        projectScope: new Set([projectA]),
         externallyScoped: false,
       }).allowed;
     expect(scoped("fide_project_create")).toBe(false);
@@ -118,12 +163,30 @@ describe("BuiltinToolPolicy", () => {
     ).toBe(true);
   });
 
-  it("denies tool-mutating tools to external threads, keeps core on, and honors disabled groups", () => {
+  it("unions enabled groups for multi-project scopes and fails closed on empty sets", () => {
+    const config: FideBuiltinToolsConfig = {
+      environment: {},
+      projects: {
+        [projectA]: { disabledGroups: ["html", "schedules"] },
+        [projectB]: { disabledGroups: ["schedules"] },
+      },
+    };
+    const multi = resolveEffectiveBuiltinPolicyForProjects(config, new Set([projectA, projectB]));
+    expect(multi.restrictToProject).toBe(true);
+    expect(multi.disabledGroups).toEqual(new Set(["schedules"]));
+
+    const empty = resolveEffectiveBuiltinPolicyForProjects(config, new Set());
+    expect(empty.enabled).toBe(false);
+    expect(empty.restrictToProject).toBe(true);
+    expect(empty.disabledGroups.size).toBe(FideBuiltinToolGroupId.literals.length);
+  });
+
+  it("denies tool-mutating tools to external threads, honors master off, core group, and per-tool switches", () => {
     const access = (toolName: string, policy = open) =>
       evaluateBuiltinToolAccess({
         toolName,
         policy,
-        projectScope: projectA,
+        projectScope: new Set([projectA]),
         externallyScoped: true,
       }).allowed;
     expect(access("fide_plugin_install")).toBe(false);
@@ -131,11 +194,22 @@ describe("BuiltinToolPolicy", () => {
     expect(access("fide_plugin_list")).toBe(true);
 
     const allOff: EffectiveBuiltinPolicy = {
+      enabled: true,
       restrictToProject: true,
-      disabledGroups: new Set(builtinToolGroupsForUi().map((group) => group.id)),
+      disabledGroups: new Set(FideBuiltinToolGroupId.literals),
+      disabledTools: new Set(),
     };
-    expect(access("send_to_user", allOff)).toBe(true);
+    expect(access("send_to_user", allOff)).toBe(false);
     expect(access("html_render", allOff)).toBe(false);
     expect(access("preview_open", allOff)).toBe(true);
+
+    const serverDisabled: EffectiveBuiltinPolicy = {
+      enabled: false,
+      restrictToProject: false,
+      disabledGroups: new Set(),
+      disabledTools: new Set(),
+    };
+    expect(access("send_to_user", serverDisabled)).toBe(false);
+    expect(access("preview_open", serverDisabled)).toBe(false);
   });
 });

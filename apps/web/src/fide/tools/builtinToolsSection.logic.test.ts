@@ -12,10 +12,19 @@ import {
   buildCapabilityResetPatch,
   buildGroupResetPatch,
   buildGroupTogglePatch,
+  buildToolResetPatch,
+  buildToolTogglePatch,
+  countProjectOverrides,
+  formatProjectOverrideSummary,
   isGroupLockedByRestriction,
+  projectsOverridingFideServer,
+  projectsOverridingGroup,
+  projectsOverridingTool,
   resolveCapability,
   resolveGroupEnabled,
   resolveRestrictToProject,
+  resolveServerEnabled,
+  resolveToolEnabled,
   shouldShowBuiltInTools,
 } from "./builtinToolsSection.logic";
 
@@ -290,6 +299,136 @@ describe("browser and device capabilities", () => {
     });
     expect(buildCapabilityResetPatch(only, projectA, "enableAgentBrowserAccess")).toEqual({
       projectSettingsOverrides: { [projectA]: null },
+    });
+  });
+});
+
+describe("resolveServerEnabled", () => {
+  it("enables the built-in Fide server by default and inherits environment setting", () => {
+    expect(resolveServerEnabled(config(), null)).toEqual({ enabled: true, isOverridden: false });
+    expect(resolveServerEnabled(config({ enabled: false }), projectA)).toEqual({
+      enabled: false,
+      isOverridden: false,
+    });
+  });
+
+  it("reports a project override of the master switch", () => {
+    expect(
+      resolveServerEnabled(config({ enabled: true }, { [projectA]: { enabled: false } }), projectA),
+    ).toEqual({ enabled: false, isOverridden: true });
+    expect(
+      resolveServerEnabled(config({ enabled: false }, { [projectA]: { enabled: true } }), projectA),
+    ).toEqual({ enabled: true, isOverridden: true });
+  });
+});
+
+describe("per-tool toggles", () => {
+  it("resolves inherited and project-overridden disabled tools", () => {
+    const policy = config(
+      { disabledTools: ["fide_thread_send"] },
+      { [projectA]: { disabledTools: ["fide_thread_send", "fide_thread_read"] } },
+    );
+    expect(resolveToolEnabled(policy, null, "fide_thread_send")).toEqual({
+      enabled: false,
+      isOverridden: false,
+    });
+    expect(resolveToolEnabled(policy, projectA, "fide_thread_send")).toEqual({
+      enabled: false,
+      isOverridden: false,
+    });
+    expect(resolveToolEnabled(policy, projectA, "fide_thread_read")).toEqual({
+      enabled: false,
+      isOverridden: true,
+    });
+    expect(resolveToolEnabled(policy, projectB, "fide_thread_read")).toEqual({
+      enabled: true,
+      isOverridden: false,
+    });
+  });
+
+  it("builds toggle and reset patches for disabledTools", () => {
+    const policy = config({ disabledTools: ["fide_thread_send"] });
+    expect(buildToolTogglePatch(policy, projectA, "fide_thread_read", false)).toEqual({
+      disabledTools: ["fide_thread_read", "fide_thread_send"],
+    });
+    const overridden = config(
+      { disabledTools: ["fide_thread_send"] },
+      { [projectA]: { disabledTools: ["fide_thread_read", "fide_thread_send"] } },
+    );
+    expect(buildToolResetPatch(overridden, projectA, "fide_thread_read")).toEqual({
+      disabledTools: null,
+    });
+  });
+});
+
+describe("override counts and cross-project summaries", () => {
+  const groups = [
+    { id: "threads" as const, tools: ["fide_thread_read", "fide_thread_send"] },
+    { id: "browser" as const, tools: ["preview_open"] },
+  ];
+  const projects = [
+    { id: projectB, name: "beta" },
+    { id: projectA, name: "alpha" },
+  ];
+
+  it("counts server, group, capability, and per-tool overrides for a project", () => {
+    const policy = config(
+      { enabled: true, disabledGroups: [], disabledTools: [] },
+      {
+        [projectA]: {
+          enabled: false,
+          disabledGroups: ["threads"],
+          disabledTools: ["fide_thread_send"],
+        },
+      },
+    );
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: { [projectA]: { enableAgentBrowserAccess: false } },
+    };
+    expect(countProjectOverrides(policy, settings, groups, projectA)).toBe(4);
+    expect(countProjectOverrides(policy, settings, groups, projectB)).toBe(0);
+  });
+
+  it("finds overriding projects at server, group, and tool granularity", () => {
+    const policy = config(
+      {},
+      {
+        [projectA]: { disabledGroups: ["threads"], disabledTools: ["fide_thread_send"] },
+        [projectB]: { disabledTools: ["fide_thread_send"] },
+      },
+    );
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: { [projectB]: { enableAgentBrowserAccess: false } },
+    };
+
+    expect(projectsOverridingFideServer(policy, settings, groups, projects)).toEqual([
+      { id: projectA, name: "alpha" },
+      { id: projectB, name: "beta" },
+    ]);
+    expect(projectsOverridingGroup(policy, settings, "threads", projects)).toEqual([
+      { id: projectA, name: "alpha" },
+    ]);
+    expect(projectsOverridingGroup(policy, settings, "browser", projects)).toEqual([
+      { id: projectB, name: "beta" },
+    ]);
+    expect(projectsOverridingTool(policy, "fide_thread_send", projects)).toEqual([
+      { id: projectA, name: "alpha" },
+      { id: projectB, name: "beta" },
+    ]);
+    expect(formatProjectOverrideSummary([{ id: projectA, name: "alpha" }])).toEqual({
+      label: "Overridden in alpha",
+      tooltip: "Overridden in: alpha",
+    });
+    expect(
+      formatProjectOverrideSummary([
+        { id: projectA, name: "alpha" },
+        { id: projectB, name: "beta" },
+      ]),
+    ).toEqual({
+      label: "2 projects override",
+      tooltip: "Overridden in: alpha, beta",
     });
   });
 });

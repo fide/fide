@@ -14,9 +14,11 @@ import {
 import { useState, type ComponentType } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
+import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/spinner";
 import {
   Dialog,
   DialogDescription,
@@ -117,12 +119,12 @@ export function FidePluginDetailView({
   readonly selectedEnvironmentId?: string | undefined;
   readonly otherInstallableEnvironments: number;
   readonly projectTitle: string;
-  readonly allProjects: ReadonlyArray<{
-    readonly id: ProjectId;
-    readonly title: string;
-    readonly environmentId: EnvironmentId;
-    readonly isScratch?: boolean | undefined;
-  }>;
+  readonly allProjects: ReadonlyArray<
+    ProjectFaviconProject & {
+      readonly id: ProjectId;
+      readonly isScratch?: boolean | undefined;
+    }
+  >;
   readonly busy: ReadonlySet<string>;
   readonly errors: Readonly<Record<string, string>>;
   readonly loading: boolean;
@@ -242,7 +244,16 @@ export function FidePluginDetailView({
       {activeItem === undefined ? (
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 sm:px-4">
           <SettingsSection title={detail.name} hideTitle>
-            {detail.pending.length > 0 ? (
+            {loading ? (
+              <SettingsRow
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    <Spinner className="size-3.5" />
+                    <span>Loading {detail.name}…</span>
+                  </span>
+                }
+              />
+            ) : detail.pending.length > 0 ? (
               detail.pending.map((group) => (
                 <SettingsRow
                   key={group.environment.environmentId}
@@ -435,7 +446,7 @@ function PluginEnvironmentDetail({
   readonly item: PluginDetailInstalledEnvironment;
   readonly otherInstallableEnvironments: number;
   readonly projectTitle: string;
-  readonly projects: ReadonlyArray<{ readonly id: ProjectId; readonly title: string }>;
+  readonly projects: ReadonlyArray<ProjectFaviconProject & { readonly id: ProjectId }>;
   readonly busy: boolean;
   readonly error: string | undefined;
   readonly onBack: () => void;
@@ -695,26 +706,40 @@ function PluginEnvironmentDetail({
                 }
               >
                 {projectRow !== undefined ? (
-                  <SettingsRow
-                    title={projectTitle}
-                    description={
-                      projectRow.state === "partial"
-                        ? `On for ${projectRow.members.filter((member) => entry.enabledProjectIds.includes(member.id)).length} of ${projectRow.members.length} checkouts.`
-                        : undefined
-                    }
-                    control={
-                      <Switch
-                        checked={projectRow.state === "on"}
-                        disabled={busy || (unavailable && projectRow.state === "off")}
-                        aria-label={`Turn ${entry.name} on for ${projectTitle}`}
-                        onCheckedChange={(checked) => {
-                          if (switchChanges(projectRow, checked).length > 0) {
-                            onSetScopedProjectEnabled(projectRow, checked);
-                          }
-                        }}
+                  (() => {
+                    const memberProject = projects.find((candidate) =>
+                      projectRow.members.some((member) => member.id === candidate.id),
+                    );
+                    return (
+                      <SettingsRow
+                        title={
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            {memberProject !== undefined ? (
+                              <ProjectFavicon project={memberProject} className="size-4 shrink-0" />
+                            ) : null}
+                            <span className="truncate">{projectTitle}</span>
+                          </span>
+                        }
+                        description={
+                          projectRow.state === "partial"
+                            ? `On for ${projectRow.members.filter((member) => entry.enabledProjectIds.includes(member.id)).length} of ${projectRow.members.length} checkouts.`
+                            : undefined
+                        }
+                        control={
+                          <Switch
+                            checked={projectRow.state === "on"}
+                            disabled={busy || (unavailable && projectRow.state === "off")}
+                            aria-label={`Turn ${entry.name} on for ${projectTitle}`}
+                            onCheckedChange={(checked) => {
+                              if (switchChanges(projectRow, checked).length > 0) {
+                                onSetScopedProjectEnabled(projectRow, checked);
+                              }
+                            }}
+                          />
+                        }
                       />
-                    }
-                  />
+                    );
+                  })()
                 ) : projects.length === 0 ? (
                   <SettingsRow
                     title="No projects yet"
@@ -724,7 +749,12 @@ function PluginEnvironmentDetail({
                   projects.map((project) => (
                     <SettingsRow
                       key={project.id}
-                      title={project.title}
+                      title={
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          <ProjectFavicon project={project} className="size-4 shrink-0" />
+                          <span className="truncate">{project.title}</span>
+                        </span>
+                      }
                       control={
                         <Switch
                           checked={enabled.has(project.id)}

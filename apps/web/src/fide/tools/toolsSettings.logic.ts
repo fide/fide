@@ -13,9 +13,9 @@ import {
 import { resolveProviderSkillSourceKind } from "@t3tools/client-runtime/providerSkills";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
 
-export type ToolsTab = "plugins" | "mcp" | "skills" | "builtin";
+export type ToolsTab = "plugins" | "mcp" | "skills";
 
-export type ToolsMcpScope = "env" | "project" | "native";
+export type ToolsMcpScope = "env" | "project" | "native" | "builtin";
 export type ToolsMcpMode = "edit" | "inspect" | "transfer";
 
 /** An MCP server detail: `server` is a server name, or `"new"` to add one. */
@@ -59,14 +59,15 @@ function trimmed(value: unknown): string | undefined {
 
 export function validateToolsSearch(raw: Record<string, unknown>): ToolsSearch {
   const tab =
-    raw.tab === "plugins" || raw.tab === "mcp" || raw.tab === "skills" || raw.tab === "builtin"
-      ? raw.tab
-      : undefined;
+    raw.tab === "plugins" || raw.tab === "mcp" || raw.tab === "skills" ? raw.tab : undefined;
   const plugin = trimmed(raw.plugin);
   const installPlugin = raw.installPlugin === "1" ? "1" : undefined;
   const mcp = trimmed(raw.mcp);
   const mcpScope =
-    raw.mcpScope === "env" || raw.mcpScope === "project" || raw.mcpScope === "native"
+    raw.mcpScope === "env" ||
+    raw.mcpScope === "project" ||
+    raw.mcpScope === "native" ||
+    raw.mcpScope === "builtin"
       ? raw.mcpScope
       : undefined;
   const mcpMode =

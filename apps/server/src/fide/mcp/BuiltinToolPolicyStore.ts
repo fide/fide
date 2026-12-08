@@ -4,6 +4,7 @@ import {
   type FideBuiltinToolsSetPolicyInput,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { toFideToolName } from "@t3tools/shared/fide/agentNames";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -41,6 +42,7 @@ export const patchPolicyLayer = (
   layer: FideBuiltinToolsPolicyLayer,
   patch: FideBuiltinToolsSetPolicyInput["patch"],
 ): FideBuiltinToolsPolicyLayer => {
+  const enabled = patch.enabled === undefined ? layer.enabled : patch.enabled;
   const restrictToProject =
     patch.restrictToProject === undefined ? layer.restrictToProject : patch.restrictToProject;
   const disabledGroups =
@@ -49,9 +51,17 @@ export const patchPolicyLayer = (
       : patch.disabledGroups === null
         ? null
         : [...new Set(patch.disabledGroups)];
+  const disabledTools =
+    patch.disabledTools === undefined
+      ? layer.disabledTools
+      : patch.disabledTools === null
+        ? null
+        : [...new Set(patch.disabledTools.map(toFideToolName))];
   return {
+    ...(enabled === null || enabled === undefined ? {} : { enabled }),
     ...(restrictToProject === null || restrictToProject === undefined ? {} : { restrictToProject }),
     ...(disabledGroups === null || disabledGroups === undefined ? {} : { disabledGroups }),
+    ...(disabledTools === null || disabledTools === undefined ? {} : { disabledTools }),
   };
 };
 

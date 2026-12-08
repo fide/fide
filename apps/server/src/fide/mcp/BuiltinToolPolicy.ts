@@ -1,13 +1,17 @@
-import type {
+import {
   FideBuiltinToolGroupId,
-  FideBuiltinToolGroupInfo,
-  FideBuiltinToolsConfig,
-  ProjectId,
+  type FideBuiltinToolDisplayGroupId,
+  type FideBuiltinToolGroupInfo,
+  type FideBuiltinToolsConfig,
+  type FidePluginMcpTool,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { toFideToolName, toUpstreamToolName } from "@t3tools/shared/fide/agentNames";
 
-/** Configurable groups, plus always-on core and the groups upstream settings already switch. */
-export type BuiltinToolGroup = FideBuiltinToolGroupId | "core" | "browser" | "device";
+import { fideBuiltInTools } from "../McpToolNames.ts";
+
+/** Configurable groups, plus the groups upstream settings already switch. */
+export type BuiltinToolGroup = FideBuiltinToolGroupId | "browser" | "device";
 
 /**
  * - `always-allowed`: acts only on the caller's own thread or produces local output.
@@ -177,8 +181,11 @@ export const classifyBuiltinTool = (name: string): BuiltinToolClassification | u
       : undefined;
 
 export interface EffectiveBuiltinPolicy {
+  readonly enabled: boolean;
   readonly restrictToProject: boolean;
   readonly disabledGroups: ReadonlySet<FideBuiltinToolGroupId>;
+  /** Normalized to displayed (`fide_*`) names. */
+  readonly disabledTools: ReadonlySet<string>;
 }
 
 /** A project's own setting wins over the environment's, which wins over the built-in default. */
@@ -188,14 +195,68 @@ export const resolveEffectiveBuiltinPolicy = (
 ): EffectiveBuiltinPolicy => {
   const project = projectId === null ? undefined : config.projects[projectId];
   return {
+    enabled: project?.enabled ?? config.environment.enabled ?? true,
     restrictToProject: project?.restrictToProject ?? config.environment.restrictToProject ?? false,
     disabledGroups: new Set(project?.disabledGroups ?? config.environment.disabledGroups ?? []),
+    disabledTools: new Set(
+      (project?.disabledTools ?? config.environment.disabledTools ?? []).map(toFideToolName),
+    ),
   };
 };
 
+/**
+ * Effective policy for a project set (`null` = whole environment; empty set fails closed).
+ * Multi-project scopes expose the union of enabled groups/tools; per-call handlers still check the target project.
+ */
+export const resolveEffectiveBuiltinPolicyForProjects = (
+  config: FideBuiltinToolsConfig,
+  projectIds: ReadonlySet<ProjectId> | null,
+): EffectiveBuiltinPolicy => {
+  if (projectIds === null) return resolveEffectiveBuiltinPolicy(config, null);
+  if (projectIds.size === 0) {
+    return {
+      enabled: false,
+      restrictToProject: true,
+      disabledGroups: new Set(FideBuiltinToolGroupId.literals),
+      disabledTools: new Set(),
+    };
+  }
+  if (projectIds.size === 1) {
+    const [only] = projectIds;
+    return resolveEffectiveBuiltinPolicy(config, only!);
+  }
+  const policies = [...projectIds].map((id) => resolveEffectiveBuiltinPolicy(config, id));
+  const enabledPolicies = policies.filter((policy) => policy.enabled);
+  if (enabledPolicies.length === 0) {
+    return {
+      enabled: false,
+      restrictToProject: true,
+      disabledGroups: new Set(FideBuiltinToolGroupId.literals),
+      disabledTools: new Set(),
+    };
+  }
+  const disabledGroups = new Set<FideBuiltinToolGroupId>(
+    FideBuiltinToolGroupId.literals.filter((group) =>
+      enabledPolicies.every((policy) => policy.disabledGroups.has(group)),
+    ),
+  );
+  const firstDisabledTools = enabledPolicies[0]!.disabledTools;
+  const disabledTools = new Set<string>(
+    [...firstDisabledTools].filter((toolName) =>
+      enabledPolicies.every((policy) => policy.disabledTools.has(toolName)),
+    ),
+  );
+  return { enabled: true, restrictToProject: true, disabledGroups, disabledTools };
+};
+
 const GROUP_TEXT: Readonly<
-  Record<FideBuiltinToolGroupId, { readonly label: string; readonly description: string }>
+  Record<FideBuiltinToolDisplayGroupId, { readonly label: string; readonly description: string }>
 > = {
+  core: {
+    label: "Core",
+    description:
+      "Deferred tool discovery, mid-turn messages, secret requests, structured output, and skills.",
+  },
   threads: {
     label: "Threads & delegation",
     description: "Read, message, start, and move threads, and delegate work to other agents.",
@@ -203,6 +264,14 @@ const GROUP_TEXT: Readonly<
   sourceControl: {
     label: "Source control & issues",
     description: "Work with pull requests, CI runs, and issues.",
+  },
+  browser: {
+    label: "Browser preview",
+    description: "Open and control the shared browser preview.",
+  },
+  device: {
+    label: "Devices",
+    description: "Open and drive simulators, emulators, and connected devices.",
   },
   html: {
     label: "HTML visuals",
@@ -234,8 +303,8 @@ export type BuiltinToolAccess =
 export const evaluateBuiltinToolAccess = (input: {
   readonly toolName: string;
   readonly policy: EffectiveBuiltinPolicy;
-  /** The project the caller is limited to, or null when it may reach other projects. */
-  readonly projectScope: ProjectId | null;
+  /** The projects the caller is limited to, or null when it may reach any project. Empty set fails closed. */
+  readonly projectScope: ReadonlySet<ProjectId> | null;
   /** An A2A or Client SDK thread, or a thread one of them started. */
   readonly externallyScoped: boolean;
 }): BuiltinToolAccess => {
@@ -250,7 +319,12 @@ export const evaluateBuiltinToolAccess = (input: {
           reason: `${shown} is not available to threads limited to their project.`,
         };
   }
-  if (classification.group === "core") return { allowed: true };
+  if (!policy.enabled) {
+    return {
+      allowed: false,
+      reason: `${shown} is turned off because the built-in Fide MCP server is disabled in Settings → Tools.`,
+    };
+  }
   if (externallyScoped && classification.toolMutating) {
     return {
       allowed: false,
@@ -274,24 +348,42 @@ export const evaluateBuiltinToolAccess = (input: {
       reason: `${shown} is turned off in Settings → Tools (${GROUP_TEXT[group].label}).`,
     };
   }
+  if (policy.disabledTools.has(shown)) {
+    return {
+      allowed: false,
+      reason: `${shown} is turned off in Settings → Tools.`,
+    };
+  }
   return { allowed: true };
 };
 
-const GROUP_ORDER: ReadonlyArray<FideBuiltinToolGroupId> = [
+const GROUP_ORDER: ReadonlyArray<FideBuiltinToolDisplayGroupId> = [
+  "core",
   "threads",
   "sourceControl",
+  "browser",
+  "device",
   "html",
   "schedules",
   "plugins",
   "environmentAdmin",
 ];
 
-export const builtinToolGroupsForUi = (): ReadonlyArray<FideBuiltinToolGroupInfo> =>
-  GROUP_ORDER.map((id) => ({
-    id,
-    ...GROUP_TEXT[id],
-    tools: Object.entries(CLASSIFICATIONS)
+export const builtinToolGroupsForUi = (): ReadonlyArray<FideBuiltinToolGroupInfo> => {
+  const registered = fideBuiltInTools();
+  return GROUP_ORDER.map((id) => {
+    const tools = Object.entries(CLASSIFICATIONS)
       .filter(([, classification]) => classification.group === id)
-      .map(([name]) => toFideToolName(name)),
-    ...(id === "environmentAdmin" ? { lockedWhenProjectScoped: true } : {}),
-  }));
+      .map(([name]) => toFideToolName(name));
+    const toolDetails: ReadonlyArray<FidePluginMcpTool> = tools.map(
+      (name) => registered.get(name) ?? { name, modelName: name },
+    );
+    return {
+      id,
+      ...GROUP_TEXT[id],
+      tools,
+      toolDetails,
+      ...(id === "environmentAdmin" ? { lockedWhenProjectScoped: true } : {}),
+    };
+  });
+};

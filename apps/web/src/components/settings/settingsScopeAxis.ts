@@ -93,10 +93,25 @@ export function selectEnvironmentAxis(
   return next;
 }
 
-export function selectProjectAxis(search: SettingsScopeSearch, value: string): SettingsScopeSearch {
+export function selectProjectAxis(
+  search: SettingsScopeSearch,
+  value: string,
+  groups?: readonly SidebarProjectSnapshot[],
+): SettingsScopeSearch {
   const next: SettingsScopeSearch = {};
   if (value !== ALL_PROJECTS_VALUE) next.project = value;
-  if (search.machine) next.machine = search.machine;
+  if (search.machine) {
+    next.machine = search.machine;
+  } else if (value !== ALL_PROJECTS_VALUE && groups !== undefined) {
+    const group = groups.find((candidate) => candidate.projectKey === value);
+    if (group !== undefined) {
+      const environmentIds = new Set(group.memberProjects.map((member) => member.environmentId));
+      if (environmentIds.size === 1) {
+        const [onlyEnvironmentId] = environmentIds;
+        if (onlyEnvironmentId !== undefined) next.machine = onlyEnvironmentId;
+      }
+    }
+  }
   return next;
 }
 

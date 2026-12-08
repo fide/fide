@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 
@@ -33,6 +34,10 @@ interface ToolSwitches {
   readonly onCallTool?: CallTool | undefined;
   /** Raw tool names whose description override is saving. */
   readonly savingDescriptions?: ReadonlySet<string> | undefined;
+  /** Optional per-tool info badges (e.g. project override indicators), keyed by tool name. */
+  readonly toolBadges?:
+    | ReadonlyMap<string, { readonly label: string; readonly tooltip?: string | undefined }>
+    | undefined;
   /**
    * Shows Edit and Reset for each description when given. Resolves to an error message, or null
    * once saved; a null description restores the server's own.
@@ -45,9 +50,13 @@ interface ToolSwitches {
 /** An MCP server's tools, each expandable to what the model gets: name, description, parameters, schema. */
 export function McpToolDetails({
   tools,
+  defaultShowAll = false,
   ...controls
-}: ToolSwitches & { readonly tools: readonly FidePluginMcpTool[] }) {
-  const [showAll, setShowAll] = useState(false);
+}: ToolSwitches & {
+  readonly tools: readonly FidePluginMcpTool[];
+  readonly defaultShowAll?: boolean | undefined;
+}) {
+  const [showAll, setShowAll] = useState(defaultShowAll);
   const visible = showAll ? tools : tools.slice(0, COLLAPSED_TOOL_LIMIT);
   const hidden = tools.length - visible.length;
   return (
@@ -81,11 +90,13 @@ function McpToolItem({
   onToggleTool,
   onCallTool,
   savingDescriptions,
+  toolBadges,
   onSaveDescription,
 }: ToolSwitches & { readonly tool: FidePluginMcpTool }) {
   const parameters = mcpToolParameters(tool.inputSchema);
   const summary = firstLine(tool.description);
   const off = disabledTools?.has(tool.name) === true;
+  const toolBadge = toolBadges?.get(tool.name);
   return (
     <details className="group">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -108,6 +119,26 @@ function McpToolItem({
               <Badge size="sm" variant="info" className="shrink-0">
                 Overridden
               </Badge>
+            ) : null}
+            {toolBadge !== undefined ? (
+              toolBadge.tooltip !== undefined ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span className="inline-flex shrink-0" onClick={keepFromSummary}>
+                        <Badge size="sm" variant="info">
+                          {toolBadge.label}
+                        </Badge>
+                      </span>
+                    }
+                  />
+                  <TooltipPopup side="top">{toolBadge.tooltip}</TooltipPopup>
+                </Tooltip>
+              ) : (
+                <Badge size="sm" variant="info" className="shrink-0">
+                  {toolBadge.label}
+                </Badge>
+              )
             ) : null}
             {tool.modelName !== tool.name ? (
               <span className="hidden truncate font-mono text-2xs text-muted-foreground sm:inline">

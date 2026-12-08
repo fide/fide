@@ -21,7 +21,11 @@ import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { BuiltInToolsSection } from "./BuiltInToolsSection";
+import {
+  FIDE_BUILTIN_MCP_SERVER_NAME,
+  FideBuiltinMcpPage,
+  FideBuiltinMcpRow,
+} from "./FideBuiltinMcp";
 import { shouldShowBuiltInTools } from "./builtinToolsSection.logic";
 
 import { EnvironmentPluginsSection } from "../plugins/EnvironmentPluginsSection";
@@ -42,6 +46,7 @@ import {
 } from "../plugins/FideToolsInspector";
 import { useFidePluginCount } from "../plugins/useFidePluginCount";
 import { cn } from "~/lib/utils";
+import type { EnvironmentPresentation } from "~/state/environments";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
@@ -82,6 +87,7 @@ import {
 } from "./SkillEnvironments";
 import { SkillListSection, type SkillListRow } from "./SkillList";
 import { useSettingsScope } from "~/components/settings/SettingsScopeContext";
+import { SettingsScopeSentence } from "~/components/settings/SettingsScopeSentence";
 import {
   SettingsPageContainer,
   SettingsRow,
@@ -120,6 +126,7 @@ type ToolsSettingsSnapshot = NonNullable<
 
 interface ToolsTarget {
   readonly key: string;
+  readonly environment: EnvironmentPresentation;
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly machineKind: EnvironmentMachineKind | null;
@@ -145,6 +152,7 @@ function useToolsTargets(): ReadonlyArray<ToolsTarget> {
         ? [
             {
               key: `${member.environmentId}:${member.id}`,
+              environment,
               environmentId: member.environmentId,
               label: environment.label,
               machineKind: resolveEnvironmentMachineKind(environment.serverConfig),
@@ -158,6 +166,7 @@ function useToolsTargets(): ReadonlyArray<ToolsTarget> {
   }
   return connectedEnvironments.map((environment) => ({
     key: environment.environmentId,
+    environment,
     environmentId: environment.environmentId,
     label: environment.label,
     machineKind: resolveEnvironmentMachineKind(environment.serverConfig),
@@ -165,19 +174,6 @@ function useToolsTargets(): ReadonlyArray<ToolsTarget> {
     cwd: null,
     settings: environment.serverConfig?.settings,
   }));
-}
-
-/** The targets whose environment runs a Fide server, the only ones with built-in tool settings. */
-function useBuiltInToolsTargets() {
-  const { connectedEnvironments } = useSettingsScope();
-  const targets = useToolsTargets();
-  const connected = new Map(
-    connectedEnvironments.map((environment) => [environment.environmentId, environment]),
-  );
-  return targets.flatMap((target) => {
-    const environment = connected.get(target.environmentId);
-    return environment && shouldShowBuiltInTools(environment) ? [{ target, environment }] : [];
-  });
 }
 
 interface TargetAccess {
@@ -318,7 +314,7 @@ interface ToolsDetailModal {
 const AMBIGUOUS_TARGET_TEXT =
   "Several checkouts in scope could hold this. Pick one in the scope filter above.";
 
-/** Settings → Tools: plugins, MCP servers, skills, and built-in tools agents get, as tabs. */
+/** Settings → Tools: plugins, MCP servers, and skills agents get, as tabs. */
 export function ToolsSettings({
   tab = "plugins",
   selectedPlugin,
@@ -346,7 +342,6 @@ export function ToolsSettings({
   readonly onTabChange: (tab: ToolsTab) => void;
 }) {
   const targets = useToolsTargets();
-  const hasBuiltInTools = useBuiltInToolsTargets().length > 0;
   const uniqueEnvironmentIds = [...new Set(targets.map((target) => target.environmentId))];
   const pluginCount = useFidePluginCount(uniqueEnvironmentIds);
   const environmentProviders = useEnvironmentProviders(
@@ -357,6 +352,7 @@ export function ToolsSettings({
       ? targets.reduce(
           (sum, target) =>
             sum +
+            (shouldShowBuiltInTools(target.environment) ? 1 : 0) +
             listMcpServerRows({
               environment: target.settings?.mcpServers ?? {},
               project:
@@ -385,7 +381,7 @@ export function ToolsSettings({
       value={[tab]}
       onValueChange={(next) => {
         const value = next[0];
-        if (value === "plugins" || value === "mcp" || value === "skills" || value === "builtin") {
+        if (value === "plugins" || value === "mcp" || value === "skills") {
           onTabChange(value);
         }
       }}
@@ -402,7 +398,6 @@ export function ToolsSettings({
         Skills
         {skillsCount !== null ? <TabCount count={skillsCount} /> : null}
       </Toggle>
-      {hasBuiltInTools || tab === "builtin" ? <Toggle value="builtin">Built-in</Toggle> : null}
     </ToggleGroup>
   );
   return (
@@ -422,63 +417,15 @@ export function ToolsSettings({
           onSelect={onSelectMcp}
           onOpenPlugin={onSelectPlugin}
         />
-      ) : tab === "skills" ? (
+      ) : (
         <SkillsPanel
           tabs={tabs}
           selected={selectedSkill}
           onSelect={onSelectSkill}
           onOpenPlugin={onSelectPlugin}
         />
-      ) : (
-        <BuiltInToolsPanel tabs={tabs} />
       )}
     </SettingsPageContainer>
-  );
-}
-
-// ── Built-in tools ───────────────────────────────────────────────────
-
-function BuiltInToolsPanel({ tabs }: { readonly tabs: ReactNode }) {
-  const targets = useToolsTargets();
-  const supported = useBuiltInToolsTargets();
-  const grouped = targets.length > 1;
-  const duplicateEnvironment =
-    new Set(targets.map((entry) => entry.environmentId)).size < targets.length;
-  return (
-    <>
-      <div className="px-3 sm:px-4">{tabs}</div>
-      {supported.length === 0 ? (
-        <SettingsSection title="Built-in tools">
-          <SettingsRow
-            title={
-              targets.length === 0
-                ? "No connected environments"
-                : "Built-in tool settings need a Fide server"
-            }
-            description={
-              targets.length === 0
-                ? undefined
-                : "Environments running T3 Code have no settings for the tools Fide adds."
-            }
-          />
-        </SettingsSection>
-      ) : (
-        supported.map(({ target, environment }) =>
-          grouped ? (
-            <div key={target.key} className="space-y-3">
-              <EnvironmentHeading target={target} showCwd={duplicateEnvironment} />
-              <BuiltInToolsSection environment={environment} projectId={target.projectId} />
-            </div>
-          ) : (
-            <BuiltInToolsSection
-              key={target.key}
-              environment={environment}
-              projectId={target.projectId}
-            />
-          ),
-        )
-      )}
-    </>
   );
 }
 
@@ -1131,11 +1078,17 @@ function McpServersPanel({
 
   const detail = ((): ToolsDetailModal | null => {
     if (selected === undefined) return null;
+    const builtin = selected.scope === "builtin";
     const native = selected.scope === "native";
-    const adding = !native && selected.server === "new";
-    const title = adding ? "Add an MCP server" : selected.server;
-    const candidates =
-      native || adding
+    const adding = !builtin && !native && selected.server === "new";
+    const title = adding
+      ? "Add an MCP server"
+      : builtin
+        ? FIDE_BUILTIN_MCP_SERVER_NAME
+        : selected.server;
+    const candidates = builtin
+      ? targets.filter((target) => shouldShowBuiltInTools(target.environment))
+      : native || adding
         ? targets
         : targets.filter((target) => rowsFor(target).some((row) => row.name === selected.server));
     const target = candidates.length === 1 ? candidates[0] : undefined;
@@ -1144,12 +1097,38 @@ function McpServersPanel({
         size: !adding && selected.mode !== "edit" ? "lg" : "md",
         node: (
           <ToolsDetailUnavailable title={title}>
-            {candidates.length > 1
-              ? AMBIGUOUS_TARGET_TEXT
-              : targets.some((entry) => entry.settings === undefined)
-                ? "Loading servers…"
-                : `No MCP server named ${selected.server} in this scope.`}
+            {builtin && candidates.length > 1 ? (
+              <div className="space-y-4">
+                <div className="-mx-3 sm:-mx-4">
+                  <SettingsScopeSentence prefix="Tools for" />
+                </div>
+                <p>Pick a specific environment above to configure its built-in Fide tools.</p>
+              </div>
+            ) : candidates.length > 1 ? (
+              AMBIGUOUS_TARGET_TEXT
+            ) : targets.some((entry) => entry.settings === undefined) ? (
+              "Loading servers…"
+            ) : builtin ? (
+              "Built-in Fide MCP tools need a Fide server."
+            ) : (
+              `No MCP server named ${selected.server} in this scope.`
+            )}
           </ToolsDetailUnavailable>
+        ),
+      };
+    }
+    if (builtin) {
+      return {
+        size: "lg",
+        node: (
+          <FideBuiltinMcpPage
+            key={`builtin:${target.key}`}
+            environment={target.environment}
+            projectId={target.projectId}
+            {...(scope.kind === "project" || scope.kind === "checkout"
+              ? { projectLabel: scope.group.displayName }
+              : {})}
+          />
         ),
       };
     }
@@ -1310,6 +1289,13 @@ function McpServersPanel({
             onOpenNativeServer={(name, mode) =>
               open(target, { server: name, scope: "native", mode })
             }
+            onOpenBuiltin={() =>
+              open(target, {
+                server: FIDE_BUILTIN_MCP_SERVER_NAME.toLowerCase(),
+                scope: "builtin",
+                mode: "inspect",
+              })
+            }
             onOpenPlugin={onOpenPlugin}
           />
         ))
@@ -1444,6 +1430,7 @@ function McpTargetSection({
   onEnabledChange,
   onInspect,
   onOpenNativeServer,
+  onOpenBuiltin,
   onOpenPlugin,
 }: {
   readonly target: ToolsTarget;
@@ -1460,8 +1447,10 @@ function McpTargetSection({
   readonly onEnabledChange: (row: McpServerRow, enabled: boolean) => void;
   readonly onInspect: (row: McpServerRow) => void;
   readonly onOpenNativeServer: (name: string, mode: NativeMcpPageMode) => void;
+  readonly onOpenBuiltin: () => void;
   readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
 }) {
+  const hasBuiltin = shouldShowBuiltInTools(target.environment);
   const gateway = useFideGatewayServers(target.environmentId, !isProjectScope);
   const policy = useManagedPolicy(target.environmentId);
   const managedNotice = policy && `Managed by ${policy.organization}.`;
@@ -1513,7 +1502,7 @@ function McpTargetSection({
       }
       headerAction={grouped && !isProjectScope ? addButton : undefined}
     >
-      {ownRows.length === 0 ? (
+      {ownRows.length === 0 && (isProjectScope || !hasBuiltin) ? (
         <SettingsRow
           title={
             target.settings === undefined
@@ -1529,28 +1518,47 @@ function McpTargetSection({
           }
         />
       ) : (
-        ownRows.map((row) => (
-          <McpServerSettingsRow
-            key={row.name}
-            environmentId={target.environmentId}
-            row={row}
-            gatewayServer={!isProjectScope ? gateway.byName.get(row.name) : undefined}
-            lockedReason={lockedReason(row.name)}
-            signInNext={!isProjectScope && signInNext === row.name}
-            onSignInNextHandled={onSignInNextHandled}
-            onRecheck={gateway.refresh}
-            canSwitch={canSwitchServers}
-            onEnabledChange={(enabled) => onEnabledChange(row, enabled)}
-            onInspect={() => onInspect(row)}
-          />
-        ))
+        <>
+          {!isProjectScope && hasBuiltin ? (
+            <FideBuiltinMcpRow
+              environment={target.environment}
+              projectId={null}
+              onInspect={onOpenBuiltin}
+            />
+          ) : null}
+          {ownRows.map((row) => (
+            <McpServerSettingsRow
+              key={row.name}
+              environmentId={target.environmentId}
+              row={row}
+              gatewayServer={!isProjectScope ? gateway.byName.get(row.name) : undefined}
+              lockedReason={lockedReason(row.name)}
+              signInNext={!isProjectScope && signInNext === row.name}
+              onSignInNextHandled={onSignInNextHandled}
+              onRecheck={gateway.refresh}
+              canSwitch={canSwitchServers}
+              onEnabledChange={(enabled) => onEnabledChange(row, enabled)}
+              onInspect={() => onInspect(row)}
+            />
+          ))}
+        </>
       )}
     </SettingsSection>
   );
 
   const inheritedSection =
-    isProjectScope && inheritedRows.length > 0 ? (
-      <SettingsSection title="Inherited MCP servers">
+    isProjectScope && (hasBuiltin || inheritedRows.length > 0) ? (
+      <SettingsSection
+        title="Environment MCP servers"
+        description="Inherited from this environment. Changes here override them for this project only."
+      >
+        {hasBuiltin ? (
+          <FideBuiltinMcpRow
+            environment={target.environment}
+            projectId={target.projectId}
+            onInspect={onOpenBuiltin}
+          />
+        ) : null}
         {inheritedRows.map((row) => (
           <McpServerSettingsRow
             key={row.name}

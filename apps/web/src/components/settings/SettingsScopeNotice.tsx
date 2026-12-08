@@ -100,7 +100,7 @@ export function SettingsScopeNotice({
               group.workspaceRoot,
             ].join(" · "),
             icon: <ProjectFavicon project={group} className="size-4 shrink-0" />,
-            search: selectProjectAxis(search, group.projectKey),
+            search: selectProjectAxis(search, group.projectKey, groups),
           }))
         : target === "environment"
           ? environments

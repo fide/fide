@@ -1,3 +1,4 @@
+import type { FidePluginMcpTool } from "@t3tools/contracts";
 import { isUpstreamToolName, toFideToolName } from "@t3tools/shared/fide/agentNames";
 import { toFideAgentText } from "@t3tools/shared/fide/agentText";
 import * as Effect from "effect/Effect";
@@ -33,12 +34,16 @@ const toFideTool = (tool: McpSchema.Tool) =>
   });
 
 const builtInToolNames = new Set<string>();
+const builtInTools = new Map<string, FidePluginMcpTool>();
 
 /**
  * The names agents see for Fide's own tools, filled in as the MCP server registers them.
  * Plugin tools are registered without this wrapper, so they are never in it.
  */
 export const fideBuiltInToolNames = (): ReadonlySet<string> => builtInToolNames;
+
+/** Live Fide-named tool metadata (description + JSON Schema) captured during MCP registration. */
+export const fideBuiltInTools = (): ReadonlyMap<string, FidePluginMcpTool> => builtInTools;
 
 /**
  * Agents see `t3_*` tools as `fide_*`, with Fide names in their descriptions. Each renamed tool
@@ -57,6 +62,12 @@ export const withFideToolNames = Effect.fn("McpToolNames.withFideToolNames")(fun
     ) {
       const tool = toFideTool(options.tool);
       builtInToolNames.add(tool.name);
+      builtInTools.set(tool.name, {
+        name: tool.name,
+        modelName: tool.name,
+        ...(tool.description === undefined ? {} : { description: tool.description }),
+        ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
+      });
       // oxlint-disable-next-line t3code/no-raw-mcp-registration -- Same checked handler, Fide name.
       yield* server.addTool({ ...options, tool });
       // oxlint-disable-next-line t3code/no-raw-mcp-registration -- The checked registration, unchanged.

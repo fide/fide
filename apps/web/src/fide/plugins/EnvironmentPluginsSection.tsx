@@ -142,7 +142,8 @@ export function EnvironmentPluginsSection({
           title: member.title,
         }))
       : [];
-  const projectTitle = scope.kind === "project" || scope.kind === "checkout" ? scope.label : "";
+  const projectTitle =
+    scope.kind === "project" || scope.kind === "checkout" ? scope.group.displayName : "";
   const memberEnvironmentIds =
     members.length > 0 ? new Set(members.map((member) => member.environmentId)) : null;
   const scopeEnvironments =
@@ -255,6 +256,13 @@ export function EnvironmentPluginsSection({
   };
 
   const loading = groups.some((group) => group.state.kind === "loading");
+  const refreshingSelected = connectedIds.some((environmentId, index) => {
+    const result = results[index];
+    return (
+      result?.waiting === true &&
+      (selectedEnvironmentId === null || environmentId === selectedEnvironmentId)
+    );
+  });
   const connectingKey = connectingEnvironmentIds(allGroups).join(",");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps a refresh timer while an MCP server is connecting.
   useEffect(() => {
@@ -620,7 +628,7 @@ export function EnvironmentPluginsSection({
             allProjects={allProjects}
             busy={busy}
             errors={cardErrors}
-            loading={loading}
+            loading={loading || refreshingSelected}
             connectedCount={scopeConnectedIds.length}
             onBack={clearSelectedPlugin}
             onRefresh={() =>
