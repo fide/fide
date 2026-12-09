@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CommandId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { CommandId, ProviderDriverKind, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -42,7 +42,9 @@ const makeGuardForContext = (
     const credentials = yield* FideProviderCredentials;
     const guard = makeProviderTurnGuard({
       readContext: Effect.succeed(context),
-      listInstances: Effect.succeed([{ instanceId: INSTANCE_ID, driver: "antigravity" }]),
+      listInstances: Effect.succeed([
+        { instanceId: INSTANCE_ID, driver: ProviderDriverKind.make("antigravity") },
+      ]),
       resolveAuthTarget: () =>
         Effect.succeed({
           provider: "antigravity",
@@ -50,6 +52,7 @@ const makeGuardForContext = (
             provider: "antigravity",
             environment: authMethod === "gemini-api-key" ? { GEMINI_API_KEY: "test-key" } : {},
             configuredAuthMethod: authMethod,
+            homeDirectory: "/home/fide-test",
           },
         }),
       threadState: () =>
@@ -211,7 +214,7 @@ describe("makeThreadSuggestionRpcHandlers", () => {
           });
 
           // Owner sees pending count and latest suggestion in summary stream; non-owner sees empty.
-          const ownerSummary = yield* owner["fide.suggestions.subscribeSummary"]({}).pipe(
+          const ownerSummary = yield* owner["fide.suggestions.subscribeSummary"]().pipe(
             Stream.take(1),
             Stream.runCollect,
           );
@@ -230,7 +233,7 @@ describe("makeThreadSuggestionRpcHandlers", () => {
               ],
             },
           ]);
-          const aliceSummary = yield* alice["fide.suggestions.subscribeSummary"]({}).pipe(
+          const aliceSummary = yield* alice["fide.suggestions.subscribeSummary"]().pipe(
             Stream.take(1),
             Stream.runCollect,
           );

@@ -127,7 +127,7 @@ const runnerError = (error: HeadlessTurnError): JsonRpcError => {
     case "THREAD_NOT_FOUND":
     case "RUN_NOT_FOUND":
       return taskNotFoundError;
-    case "PROJECT_NOT_ENABLED":
+    case "PROJECT_NOT_FOUND":
     case "MODEL_NOT_CONFIGURED":
     case "RUNTIME_MODE_UNSUPPORTED":
     case "TURN_FAILED":

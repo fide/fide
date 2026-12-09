@@ -277,6 +277,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const httpServer = yield* HttpServer.HttpServer;
     const serverConfig = yield* ServerConfig.ServerConfig;
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
 
     const listenPort =
       httpServer.address._tag === "InetAddressV4" || httpServer.address._tag === "InetAddressV6"
