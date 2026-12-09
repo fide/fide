@@ -67,6 +67,7 @@ export const RelayDatabase = Effect.gen(function* () {
 });
 
 export const RelayHyperdrive = Effect.gen(function* () {
+  const { stage } = yield* Alchemy.Stack;
   const { branch, project } = yield* RelayDatabase;
   return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
     // The direct origin: Hyperdrive pools, so Neon's pgbouncer would pool twice.

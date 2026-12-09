@@ -25,6 +25,7 @@ import * as Devices from "../agentActivity/Devices.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
 import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
+import * as HostRequests from "../environments/HostRequests.ts";
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
@@ -212,6 +213,7 @@ const withClientApi = <A, E, R>(
         NodeCryptoLayer.layer,
         Layer.mock(RelayTokens.RelayTokens, { resolveDpopAccessTokenScopes: () => null }),
         Layer.mock(EnvironmentLinker.EnvironmentLinker, {}),
+        Layer.mock(HostRequests.HostRequests, {}),
         linkServices,
         Layer.mock(Devices.Devices, {}),
         Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
