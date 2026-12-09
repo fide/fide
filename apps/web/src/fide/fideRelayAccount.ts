@@ -92,6 +92,8 @@ export function createFideRelayAccount({ handlers, activate, readToken }: FideRe
   // The service activates an account later than it is published, after the previous one is cleaned
   // up, so the workspace is looked up by account rather than read from whatever is current then.
   const workspaceByAccount = new Map<string, string>();
+  // Tracked separately so an auth drop (`userId: undefined`) pauses minting without cleaning up.
+  let currentUserId: string | null | undefined;
   const service = createCloudAccountService<CloudAccountSource>({
     ...handlers,
     activate: ({ accountId }) => {
@@ -99,12 +101,21 @@ export function createFideRelayAccount({ handlers, activate, readToken }: FideRe
       if (workspacePublicId === undefined) {
         throw new Error(`No workspace was published for relay account ${accountId}.`);
       }
-      activate(accountId, () => readToken(workspacePublicId));
+      activate(accountId, () =>
+        currentUserId ? readToken(workspacePublicId) : Promise.resolve(null),
+      );
     },
   });
   return {
-    attach: () => service.attach(source),
+    attach: () => {
+      const detach = service.attach(source);
+      return () => {
+        currentUserId = undefined;
+        detach();
+      };
+    },
     publish: (userId: string | null | undefined, workspacePublicId: string | null | undefined) => {
+      currentUserId = userId;
       const accountId = fideRelayAccountId(userId, workspacePublicId);
       if (typeof accountId === "string" && workspacePublicId) {
         workspaceByAccount.set(accountId, workspacePublicId);

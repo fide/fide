@@ -198,6 +198,23 @@ describe("createFideRelayAccount", () => {
     detach();
   });
 
+  it("skips minting while auth is unavailable without cleaning up, then resumes when auth returns", async () => {
+    const { account, calls, activation, readToken } = setup();
+    const detach = account.attach();
+    account.publish("user-1", "ws-1");
+    const { readToken: read } = await activation(1);
+
+    account.publish(undefined, "ws-1");
+    await expect(read()).resolves.toBeNull();
+    expect(readToken).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+
+    account.publish("user-1", "ws-1");
+    await expect(read()).resolves.toBe("minted-ws-1");
+    expect(readToken).toHaveBeenCalledExactlyOnceWith("ws-1");
+    detach();
+  });
+
   it("deactivates and cleans up when the account signs out", async () => {
     const { account, calls, activation, cleanedUp } = setup();
     const detach = account.attach();
