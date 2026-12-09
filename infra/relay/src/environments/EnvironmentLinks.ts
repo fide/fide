@@ -17,7 +17,7 @@ import { relayEnvironmentLinks, relayManagedEndpointAllocations } from "../persi
 
 export interface RelayLinkedEnvironmentRecord extends RelayClientEnvironmentRecord {
   readonly environmentPublicKey: string;
-  // Fide: absent counts as false, so a `Workspace members` link must prove a `fide` server.
+  // Fide: absent counts as false, so a `Shared` link must prove a `fide` server.
   readonly fideServer?: boolean;
 }
 

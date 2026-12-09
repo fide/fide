@@ -21,14 +21,14 @@ const ACCESS_MODES: ReadonlyArray<{
   readonly description: string;
 }> = [
   {
-    mode: "only_me",
-    label: "Only me",
-    description: "Private to you in this workspace.",
+    mode: "personal",
+    label: "Personal",
+    description: "Only you; your provider sign-in works.",
   },
   {
-    mode: "workspace_members",
-    label: "Workspace members",
-    description: "Shared with everyone in this workspace.",
+    mode: "shared",
+    label: "Shared",
+    description: "Workspace members; teammates need an API key, Bedrock, or Vertex.",
   },
 ];
 
@@ -36,13 +36,13 @@ const OWNERS_ONLY = "Only a workspace owner can share a machine with the workspa
 
 /**
  * The workspace and access mode a person is choosing for the machine they are approving. The
- * workspace starts as the active one, and sharing resets to `Only me` whenever the workspace
+ * workspace starts as the active one, and sharing resets to `Personal` whenever the workspace
  * changes, so it is always a choice made for the workspace on screen.
  */
 export function useFideConnectTarget() {
   const { workspaces, workspace: activeWorkspace } = useFideActiveWorkspace();
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
-  const [requestedMode, setRequestedMode] = useState<CliAccessMode>("only_me");
+  const [requestedMode, setRequestedMode] = useState<CliAccessMode>("personal");
   const choice = workspaces
     ? chooseConnectTarget(
         workspaces,
@@ -60,12 +60,12 @@ export function useFideConnectTarget() {
     /** Undefined while the account's workspaces load. */
     workspaces,
     workspace,
-    accessMode: choice?.accessMode ?? "only_me",
+    accessMode: choice?.accessMode ?? "personal",
     /** Null until a workspace is chosen, which is when approving can start. */
     target,
     selectWorkspace: (publicId: string) => {
       setSelectedWorkspaceId(publicId);
-      setRequestedMode("only_me");
+      setRequestedMode("personal");
     },
     selectAccessMode: setRequestedMode,
   };
@@ -130,7 +130,7 @@ export function FideConnectTargetFields({
         >
           {ACCESS_MODES.map(({ mode, label, description }) => {
             const selected = mode === accessMode;
-            const unavailable = mode === "workspace_members" && !canShare;
+            const unavailable = mode === "shared" && !canShare;
             return (
               <RadioPrimitive.Root
                 key={mode}
@@ -153,7 +153,7 @@ export function FideConnectTargetFields({
             );
           })}
         </RadioGroup>
-        {accessMode === "workspace_members" ? (
+        {accessMode === "shared" ? (
           <p
             role="note"
             className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"

@@ -227,7 +227,7 @@ export function turnGateFor(guard: ProviderTurnGuard): FideTurnGateShape {
 
 /**
  * An outside `/mcp` client or peer link. Nothing proves which workspace member it acts for, and
- * a tunnel delivers it on loopback, so on a `Workspace members` link it is never the owner.
+ * a tunnel delivers it on loopback, so on a `Shared` link it is never the owner.
  */
 export const REMOTE_MCP_CALLER: FideCaller = {
   session: { subject: "mcp-client" },

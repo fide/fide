@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import type * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 
 // A relay subject is one of: `workspace_<id>` (shared with the workspace), `workspace_<id>:user_<id>`
-// (an `Only me` machine), or a legacy `user_<id>`. A token's `userId` is the first, and its optional
+// (a `Personal` machine), or a legacy `user_<id>`. A token's `userId` is the first, and its optional
 // `personalUserId` is the second, so one session sees both without a second token.
 type FideAccessPrincipal = Pick<
   RelayClientPrincipal["Service"],
@@ -31,7 +31,7 @@ export const accessibleUserIds = (principal: FideAccessPrincipal): ReadonlyArray
     : []),
 ];
 
-// A caller always manages its own `Only me` machines. Shared ones need a `manage` token; a token
+// A caller always manages its own `Personal` machines. Shared ones need a `manage` token; a token
 // without a scope (a DPoP session) never does.
 export const canManageOwner = (principal: FideAccessPrincipal, ownerUserId: string): boolean =>
   ownerUserId === principal.personalUserId ||
@@ -41,11 +41,11 @@ export const canManageOwner = (principal: FideAccessPrincipal, ownerUserId: stri
 const isWorkspaceOwner = (userId: string): boolean =>
   userId.startsWith("workspace_") && !userId.includes(":");
 
-/** `Workspace members` links need a `fide` server so its turn-start provider guard runs; `Only me` stays open to stock `t3`. */
+/** `Shared` links need a `fide` server so its turn-start provider guard runs; `Personal` stays open to stock `t3`. */
 export const requiresFideServer = isWorkspaceOwner;
 
 /**
- * The member a new link records as its owner. A `Workspace members` link takes the linking token's
+ * The member a new link records as its owner. A `Shared` link takes the linking token's
  * personal subject, and has none when the token names no member (a team-owned sandbox seed).
  */
 export const linkOwnerUserId = (
@@ -53,7 +53,7 @@ export const linkOwnerUserId = (
 ): string | null =>
   isWorkspaceOwner(principal.userId) ? (principal.personalUserId ?? null) : principal.userId;
 
-/** Owner and caller claims the relay signs into a `Workspace members` mint proof for the `fide` server's guard. */
+/** Owner and caller claims the relay signs into a `Shared` mint proof for the `fide` server's guard. */
 export const mintProofOwnershipClaims = (input: {
   readonly linkUserId: string;
   readonly ownerUserId: string | null;
@@ -75,9 +75,9 @@ export const listAccessibleEnvironments = Effect.fn("relay.fide.list_accessible_
     for (const userId of accessibleUserIds(principal)) {
       const accessMode =
         userId === principal.personalUserId
-          ? ("only_me" as const)
+          ? ("personal" as const)
           : isWorkspaceOwner(userId)
-            ? ("workspace_members" as const)
+            ? ("shared" as const)
             : undefined;
       const canManage = canManageOwner(principal, userId);
       for (const environment of yield* links.listForUser({ userId })) {

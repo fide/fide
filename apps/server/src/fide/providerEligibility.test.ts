@@ -17,14 +17,14 @@ import {
 } from "./providerEligibility.ts";
 
 const NON_OWNER: ProviderEligibilityContext = {
-  accessScope: "workspace_members",
+  accessScope: "shared",
   ownerUserId: "user_owner",
   callerUserId: "user_teammate",
   isLoopback: false,
 };
 
 const TEAM_SANDBOX: ProviderEligibilityContext = {
-  accessScope: "workspace_members",
+  accessScope: "shared",
   ownerUserId: null,
   callerUserId: "user_teammate",
   isLoopback: false,
@@ -247,7 +247,7 @@ describe("caller-aware exemptions", () => {
   const oauth: ProviderAuthStatus = { provider: "claudeAgent", method: "oauth", plan: "team" };
   const unknown: ProviderAuthStatus = { provider: "codex", method: "unknown" };
 
-  it("lets the environment owner run any auth on their own Workspace members environment", () => {
+  it("lets the environment owner run any auth on their own Shared environment", () => {
     const owner = { ...NON_OWNER, callerUserId: "user_owner" };
     expect(evaluate(owner, oauth)).toEqual({ allowed: true, reason: "owner" });
     expect(evaluate(owner, unknown)).toEqual({ allowed: true, reason: "owner" });
@@ -264,7 +264,7 @@ describe("caller-aware exemptions", () => {
     });
   });
 
-  it.each(["only_me", "local"] as const)(
+  it.each(["personal", "local"] as const)(
     "leaves %s environments unrestricted for every caller",
     (accessScope) => {
       expect(evaluate({ ...NON_OWNER, accessScope }, oauth)).toEqual({
@@ -637,8 +637,8 @@ describe("warm session credential verification", () => {
     });
   });
 
-  it("rejects a session relinked from Only me to Workspace members while it holds OAuth", () => {
-    // Started under `only_me` on OAuth; the gate now applies and the credential is unchanged.
+  it("rejects a session relinked from Personal to Shared while it holds OAuth", () => {
+    // Started under `personal` on OAuth; the gate now applies and the credential is unchanged.
     expect(
       verifyWarmSessionCredential({ ...NON_OWNER, recorded: oauth, current: oauth }),
     ).toMatchObject({ action: "reject", decision: { reason: "personal-oauth" } });
@@ -661,11 +661,11 @@ describe("warm session credential verification", () => {
     ).toEqual({ action: "recycle", reason: "credential-changed" });
   });
 
-  it("leaves owner, loopback, only_me, and local sessions alone", () => {
+  it("leaves owner, loopback, personal, and local sessions alone", () => {
     const unrestricted: ReadonlyArray<ProviderEligibilityContext> = [
       { ...NON_OWNER, callerUserId: "user_owner" },
       { ...NON_OWNER, isLoopback: true },
-      { ...NON_OWNER, accessScope: "only_me" },
+      { ...NON_OWNER, accessScope: "personal" },
       { ...NON_OWNER, accessScope: "local" },
     ];
     for (const context of unrestricted) {

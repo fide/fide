@@ -37,7 +37,7 @@ const ALICE = "workspace_acme:user_alice";
 const BOB = "workspace_acme:user_bob";
 
 describe("Fide relay access rules", () => {
-  it("lists the workspace subject and the caller's own `Only me` subject once", () => {
+  it("lists the workspace subject and the caller's own `Personal` subject once", () => {
     expect(FideAccess.accessibleUserIds({ userId: WORKSPACE })).toEqual([WORKSPACE]);
     expect(FideAccess.accessibleUserIds({ userId: WORKSPACE, personalUserId: ALICE })).toEqual([
       WORKSPACE,
@@ -256,7 +256,7 @@ const unlinkPath = (environmentId: string) => `/v1/client/environment-links/${en
 const releasePath = (environmentId: string) => `${unlinkPath(environmentId)}/tunnel`;
 
 describe("Fide relay client routes", () => {
-  it.effect("lists workspace and own `Only me` environments, never another member's", () =>
+  it.effect("lists workspace and own `Personal` environments, never another member's", () =>
     withClientApi(principal("connect"), ({ request }) =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() => request("GET", environmentsPath));
@@ -273,11 +273,11 @@ describe("Fide relay client routes", () => {
         );
         expect([...byId.keys()].sort()).toEqual([ALICE_ENV, WORKSPACE_ENV]);
         expect(byId.get(WORKSPACE_ENV)).toMatchObject({
-          accessMode: "workspace_members",
+          accessMode: "shared",
           canManage: false,
         });
         expect(byId.get(ALICE_ENV)).toMatchObject({
-          accessMode: "only_me",
+          accessMode: "personal",
           canManage: true,
         });
       }),
@@ -300,18 +300,18 @@ describe("Fide relay client routes", () => {
           body.environments.map((environment) => [environment.environmentId, environment]),
         );
         expect(byId.get(WORKSPACE_ENV)).toMatchObject({
-          accessMode: "workspace_members",
+          accessMode: "shared",
           canManage: true,
         });
         expect(byId.get(ALICE_ENV)).toMatchObject({
-          accessMode: "only_me",
+          accessMode: "personal",
           canManage: true,
         });
       }),
     ),
   );
 
-  it.effect("lets a connect token unlink and release its own `Only me` environment", () =>
+  it.effect("lets a connect token unlink and release its own `Personal` environment", () =>
     withClientApi(principal("connect"), ({ request, revoked, released }) =>
       Effect.gen(function* () {
         const released$ = yield* Effect.promise(() => request("DELETE", releasePath(ALICE_ENV)));
@@ -342,7 +342,7 @@ describe("Fide relay client routes", () => {
     ),
   );
 
-  it.effect("does not let any token touch another member's `Only me` environment", () =>
+  it.effect("does not let any token touch another member's `Personal` environment", () =>
     withClientApi(principal("manage"), ({ request, revoked, released }) =>
       Effect.gen(function* () {
         for (const path of [unlinkPath(BOB_ENV), releasePath(BOB_ENV)]) {
@@ -386,7 +386,7 @@ describe("Fide relay session ownership", () => {
     }),
   );
 
-  it.effect("reports another member's `Only me` environment as not linked", () =>
+  it.effect("reports another member's `Personal` environment as not linked", () =>
     Effect.gen(function* () {
       // The connector looks the link up under the token's own subject and finds none.
       expect(yield* resolve(connectCaller, BOB_ENV)).toBe(WORKSPACE);

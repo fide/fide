@@ -29,7 +29,7 @@ import {
 import { ClientAccessStore } from "./ClientAccessStore.ts";
 
 export const PERSONAL_OAUTH_CONCURRENCY_MESSAGE =
-  "Personal OAuth subscriptions allow 1 active external turn at a time on Only me environments. Wait for the current turn to finish, or configure a commercial API key, Bedrock, or Vertex credential for concurrent runs.";
+  "Personal OAuth subscriptions allow 1 active external turn at a time on Personal environments. Wait for the current turn to finish, or configure a commercial API key, Bedrock, or Vertex credential for concurrent runs.";
 
 export class PersonalOAuthConcurrencyError extends Schema.TaggedError<PersonalOAuthConcurrencyError>()(
   "PersonalOAuthConcurrencyError",
@@ -51,7 +51,7 @@ interface TrackedExternalRun {
 /**
  * Tracks active runs started by external credentials (keys and OAuth grants) so:
  * 1. Revoking a key/grant or disabling a project immediately interrupts active runs it started.
- * 2. Key-authenticated external turns on `Only me` environments running on personal OAuth share
+ * 2. Key-authenticated external turns on `Personal` environments running on personal OAuth share
  *    a 1-active-turn concurrency cap (commercial credentials run uncapped automatically).
  */
 export class ExternalTurnRegistry extends Context.Service<
@@ -69,7 +69,7 @@ export class ExternalTurnRegistry extends Context.Service<
     readonly releaseRun: (runId: RunId) => Effect.Effect<void>;
     readonly interruptForCredential: (credentialId: string) => Effect.Effect<void>;
     /**
-     * Acquires the single personal-OAuth external turn slot when the environment is `Only me`
+     * Acquires the single personal-OAuth external turn slot when the environment is `Personal`
      * and `instanceId` resolves to personal OAuth. Returns a release effect (no-op for commercial
      * credentials) and fails with `PersonalOAuthConcurrencyError` if a slot is already held.
      */
@@ -123,7 +123,7 @@ export class ExternalTurnRegistry extends Context.Service<
       /**
        * Whether a turn on `instanceId` takes the single personal-OAuth slot. Shared environments
        * already refuse personal OAuth to outside callers (`FideRemoteMcpTurnGate`), so this applies
-       * on `Only me` and local environments. Every lookup that fails counts as personal OAuth.
+       * on `Personal` and local environments. Every lookup that fails counts as personal OAuth.
        */
       const needsPersonalOAuthSlot = Effect.fn("ExternalTurnRegistry.needsPersonalOAuthSlot")(
         function* (instanceId: ProviderInstanceId): Effect.fn.Return<boolean> {
@@ -132,7 +132,7 @@ export class ExternalTurnRegistry extends Context.Service<
           );
           if (
             Option.isSome(callerContext) &&
-            callerContext.value.accessScope === "workspace_members"
+            callerContext.value.accessScope === "shared"
           ) {
             return false;
           }
@@ -165,7 +165,7 @@ export class ExternalTurnRegistry extends Context.Service<
           // The test a shared environment applies to an outside caller: only a commercial
           // credential (API key, Bedrock, Vertex) passes it.
           return !evaluateProviderEligibility({
-            accessScope: "workspace_members",
+            accessScope: "shared",
             ownerUserId: null,
             callerUserId: null,
             isLoopback: false,

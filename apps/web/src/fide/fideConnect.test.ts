@@ -19,7 +19,7 @@ function cliRequest(input: { state: string; challenge: string; loopbackPort: num
   return request;
 }
 
-const target = { workspacePublicId: "ws-1", accessMode: "workspace_members" } as const;
+const target = { workspacePublicId: "ws-1", accessMode: "shared" } as const;
 
 describe("authorizeCliRequest", () => {
   it("approves with the CLI's challenge and returns the loopback callback it waits on", async () => {
@@ -36,7 +36,7 @@ describe("authorizeCliRequest", () => {
       codeChallenge: "challenge-1",
       redirectUri: "http://127.0.0.1:34338/callback",
       workspacePublicId: "ws-1",
-      accessMode: "workspace_members",
+      accessMode: "shared",
     });
     const callback = new URL(callbackUrl);
     expect(`${callback.origin}${callback.pathname}`).toBe("http://127.0.0.1:34338/callback");
@@ -76,30 +76,30 @@ describe("chooseConnectTarget", () => {
   const workspaces = [personal, team];
 
   it("starts in the active workspace", () => {
-    expect(chooseConnectTarget(workspaces, "ws-team", null, "only_me")).toEqual({
+    expect(chooseConnectTarget(workspaces, "ws-team", null, "personal")).toEqual({
       workspace: team,
-      accessMode: "only_me",
+      accessMode: "personal",
     });
   });
 
-  it("keeps Workspace members for an owner", () => {
-    expect(chooseConnectTarget(workspaces, "ws-team", "ws-personal", "workspace_members")).toEqual({
+  it("keeps Shared for an owner", () => {
+    expect(chooseConnectTarget(workspaces, "ws-team", "ws-personal", "shared")).toEqual({
       workspace: personal,
-      accessMode: "workspace_members",
+      accessMode: "shared",
     });
   });
 
-  it("limits a member to Only me", () => {
-    expect(chooseConnectTarget(workspaces, "ws-team", "ws-team", "workspace_members").accessMode).toBe(
-      "only_me",
+  it("limits a member to Personal", () => {
+    expect(chooseConnectTarget(workspaces, "ws-team", "ws-team", "shared").accessMode).toBe(
+      "personal",
     );
   });
 
   it("returns to the active workspace when the selection is gone, and has none without any", () => {
-    expect(chooseConnectTarget(workspaces, "ws-team", "ws-removed", "only_me").workspace).toBe(team);
-    expect(chooseConnectTarget([], null, null, "only_me")).toEqual({
+    expect(chooseConnectTarget(workspaces, "ws-team", "ws-removed", "personal").workspace).toBe(team);
+    expect(chooseConnectTarget([], null, null, "personal")).toEqual({
       workspace: null,
-      accessMode: "only_me",
+      accessMode: "personal",
     });
   });
 });

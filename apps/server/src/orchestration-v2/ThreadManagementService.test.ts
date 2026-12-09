@@ -195,7 +195,7 @@ it.effect("the dispatch chokepoint refuses a turn the caller's Fide gate rejects
     reason: "personal-oauth",
     message: "Teammates need a commercial credential.",
   });
-  // An outside MCP client's gate on a Workspace members environment whose Codex uses ChatGPT login.
+  // An outside MCP client's gate on a Shared environment whose Codex uses ChatGPT login.
   const gate = {
     checkCommand: (command: { readonly type: string }) =>
       command.type === "message.dispatch" ? Effect.fail(refusal) : Effect.void,

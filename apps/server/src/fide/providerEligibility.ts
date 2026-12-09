@@ -5,11 +5,11 @@ import * as NodePath from "node:path";
 
 /**
  * Only the environment owner (or loopback) may run turns on personal or per-seat OAuth on a
- * `Workspace members` environment; everyone else needs a usage-billed commercial credential.
+ * `Shared` environment; everyone else needs a usage-billed commercial credential.
  * Provider ids are driver kinds (`claudeAgent`, `codex`, `antigravity`); others fail closed.
  */
 
-export type FideAccessScope = "only_me" | "local" | "workspace_members";
+export type FideAccessScope = "personal" | "local" | "shared";
 
 /** `method` is `"unknown"` when the credential could not be identified. */
 export interface ProviderAuthStatus {
@@ -89,7 +89,7 @@ export function providerDisplayName(provider: string): string {
 export function providerEligibilityExemption(
   context: ProviderEligibilityContext,
 ): ProviderEligibilityExemption | null {
-  if (context.accessScope !== "workspace_members") return "access-scope";
+  if (context.accessScope !== "shared") return "access-scope";
   if (context.isLoopback) return "loopback";
   // A team sandbox (`ownerUserId: null`) has no owner, so two nulls are not a match.
   if (context.ownerUserId !== null && context.callerUserId === context.ownerUserId) return "owner";

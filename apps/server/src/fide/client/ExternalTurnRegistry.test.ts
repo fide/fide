@@ -26,7 +26,7 @@ const claude = ProviderInstanceId.make("claudeAgent");
 
 type RevokeListener = Parameters<ClientAccessStore["Service"]["onAccessRevoked"]>[0];
 
-/** Builds the registry on an unlinked (`Only me`) environment whose Claude login is `auth`. */
+/** Builds the registry on an unlinked (`Personal`) environment whose Claude login is `auth`. */
 const buildRegistry = (input: {
   readonly auth: ProviderAuthStatus;
   readonly changes?: Queue.Queue<SessionCredentialChange>;

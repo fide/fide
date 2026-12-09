@@ -29,8 +29,8 @@ function makeEnvironment(
 
 describe("fideRelayEnvironmentAccess", () => {
   it("labels personal and shared Fide Connect modes and hides unknown modes", () => {
-    expect(relayAccessBadgeLabel("only_me")).toBe("Only me");
-    expect(relayAccessBadgeLabel("workspace_members")).toBe("Shared");
+    expect(relayAccessBadgeLabel("personal")).toBe("Personal");
+    expect(relayAccessBadgeLabel("shared")).toBe("Shared");
     expect(relayAccessBadgeLabel(undefined)).toBeNull();
   });
 
@@ -41,12 +41,12 @@ describe("fideRelayEnvironmentAccess", () => {
   });
 
   it("tailors unlink dialog copy to the environment sharing scope", () => {
-    expect(unlinkRelayDialogCopy(makeEnvironment({ accessMode: "workspace_members" }))).toEqual({
+    expect(unlinkRelayDialogCopy(makeEnvironment({ accessMode: "shared" }))).toEqual({
       title: "Unlink dev-vm from Fide Connect?",
       description:
         "This revokes Fide Connect access and removes any managed tunnel for everyone in this workspace. Local connections on devices are not changed.",
     });
-    expect(unlinkRelayDialogCopy(makeEnvironment({ accessMode: "only_me" }))).toEqual({
+    expect(unlinkRelayDialogCopy(makeEnvironment({ accessMode: "personal" }))).toEqual({
       title: "Unlink dev-vm from Fide Connect?",
       description:
         "This revokes your private Fide Connect access and removes any managed tunnel. Local connections on your devices are not changed.",
@@ -58,14 +58,14 @@ describe("fideRelayEnvironmentAccess", () => {
 
   it("describes Fide Connect audience for personal and workspace-shared environments", () => {
     expect(
-      relayAccessAudienceCopy({ accessMode: "workspace_members", workspaceName: "Acme" }),
+      relayAccessAudienceCopy({ accessMode: "shared", workspaceName: "Acme" }),
     ).toEqual({
       badge: "Shared",
       summary: "Available to workspace members in Acme.",
       showMembersLink: true,
     });
-    expect(relayAccessAudienceCopy({ accessMode: "only_me", workspaceName: "Personal" })).toEqual({
-      badge: "Only me",
+    expect(relayAccessAudienceCopy({ accessMode: "personal", workspaceName: "Personal" })).toEqual({
+      badge: "Personal",
       summary: "Private to your account in Personal.",
       showMembersLink: false,
     });

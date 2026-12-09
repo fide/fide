@@ -36,8 +36,8 @@ interface ConnectWorkspaceChoice {
 
 /**
  * The workspace and access mode to approve with. The workspace defaults to the active one. Only an
- * owner can share a machine with `Workspace members`, so a request for it in a workspace where the
- * person is a member becomes `Only me`.
+ * owner can link a machine as `Shared`, so a request for it in a workspace where the
+ * person is a member becomes `Personal`.
  */
 export function chooseConnectTarget<Workspace extends ConnectWorkspaceChoice>(
   workspaces: readonly Workspace[],
@@ -46,8 +46,9 @@ export function chooseConnectTarget<Workspace extends ConnectWorkspaceChoice>(
   requestedMode: CliAccessMode,
 ): { readonly workspace: Workspace | null; readonly accessMode: CliAccessMode } {
   const named = (id: string | null) => workspaces.find(({ publicId }) => publicId === id);
-  const workspace = named(selectedWorkspaceId) ?? named(defaultWorkspaceId) ?? workspaces[0] ?? null;
-  const accessMode = workspace?.role === "owner" ? requestedMode : "only_me";
+  const workspace =
+    named(selectedWorkspaceId) ?? named(defaultWorkspaceId) ?? workspaces[0] ?? null;
+  const accessMode = workspace?.role === "owner" ? requestedMode : "personal";
   return { workspace, accessMode };
 }
 

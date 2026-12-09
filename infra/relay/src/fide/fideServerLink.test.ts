@@ -190,7 +190,7 @@ describe("EnvironmentLinker fideServer requirement", () => {
       Layer.provideMerge(EffectNodeCrypto.layerSignature),
     );
 
-  it.effect("rejects a stock t3 server linking as Workspace members", () => {
+  it.effect("rejects a stock t3 server linking as Shared", () => {
     const upserts: Array<Parameters<EnvironmentLinks.EnvironmentLinks["Service"]["upsert"]>[0]> =
       [];
     return Effect.gen(function* () {
@@ -210,7 +210,7 @@ describe("EnvironmentLinker fideServer requirement", () => {
     }).pipe(Effect.provide(layerLinker(upserts)));
   });
 
-  it.effect("links a fide server as Workspace members and records the linking member", () => {
+  it.effect("links a fide server as Shared and records the linking member", () => {
     const upserts: Array<Parameters<EnvironmentLinks.EnvironmentLinks["Service"]["upsert"]>[0]> =
       [];
     return Effect.gen(function* () {
@@ -234,7 +234,7 @@ describe("EnvironmentLinker fideServer requirement", () => {
     }).pipe(Effect.provide(layerLinker(upserts)));
   });
 
-  it.effect("keeps Only me open to stock t3 servers", () => {
+  it.effect("keeps Personal open to stock t3 servers", () => {
     const upserts: Array<Parameters<EnvironmentLinks.EnvironmentLinks["Service"]["upsert"]>[0]> =
       [];
     return Effect.gen(function* () {
@@ -284,27 +284,27 @@ describe("tunnel recovery fideServer requirement", () => {
       origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
     });
 
-  it.effect("rejects a Workspace members link that no fide server made on reconnect", () =>
+  it.effect("rejects a Shared link that no fide server made on reconnect", () =>
     Effect.gen(function* () {
       const result = yield* Effect.result(register(WORKSPACE));
       expect(Result.isFailure(result) && isUnauthorized(result.failure)).toBe(true);
     }).pipe(Effect.provide(recoveryLayer(linkedRecord({ ownerUserId: ALICE })))),
   );
 
-  it.effect("lets a fide server reconnect its Workspace members link", () =>
+  it.effect("lets a fide server reconnect its Shared link", () =>
     Effect.gen(function* () {
       expect(yield* register(WORKSPACE)).toEqual({ status: "recovery_required" });
     }).pipe(Effect.provide(recoveryLayer(linkedRecord({ ownerUserId: ALICE, fideServer: true })))),
   );
 
-  it.effect("lets a stock t3 server reconnect its Only me link", () =>
+  it.effect("lets a stock t3 server reconnect its Personal link", () =>
     Effect.gen(function* () {
       expect(yield* register(ALICE)).toEqual({ status: "recovery_required" });
     }).pipe(Effect.provide(recoveryLayer(linkedRecord({ ownerUserId: ALICE })))),
   );
 });
 
-describe("EnvironmentConnector Workspace members mint proof", () => {
+describe("EnvironmentConnector Shared mint proof", () => {
   const decodeMintRequestBody = Schema.decodeUnknownSync(
     Schema.fromJsonString(RelayCloudMintCredentialRequest),
   );
@@ -400,7 +400,7 @@ describe("EnvironmentConnector Workspace members mint proof", () => {
     }).pipe(Effect.provide(layer));
   };
 
-  it.effect("refuses Workspace members links stored without a fide server", () =>
+  it.effect("refuses Shared links stored without a fide server", () =>
     Effect.gen(function* () {
       const { result, proofs } = yield* connectWith({
         link: linkedRecord({ ownerUserId: ALICE }),
@@ -415,7 +415,7 @@ describe("EnvironmentConnector Workspace members mint proof", () => {
     }),
   );
 
-  it.effect("signs the owner and caller into a Workspace members mint proof", () =>
+  it.effect("signs the owner and caller into a Shared mint proof", () =>
     Effect.gen(function* () {
       const { result, proofs } = yield* connectWith({
         link: linkedRecord({ ownerUserId: ALICE, fideServer: true }),
@@ -439,7 +439,7 @@ describe("EnvironmentConnector Workspace members mint proof", () => {
     }),
   );
 
-  it.effect("adds no ownership claims to an Only me mint proof", () =>
+  it.effect("adds no ownership claims to a Personal mint proof", () =>
     Effect.gen(function* () {
       const { result, proofs } = yield* connectWith({
         link: linkedRecord({ ownerUserId: ALICE }),

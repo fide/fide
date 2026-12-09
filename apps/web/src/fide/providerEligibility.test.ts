@@ -24,7 +24,7 @@ const result = (
   providers: FideProviderEligibilityResult["providers"],
 ): FideProviderEligibilityState => ({
   status: "loaded",
-  result: { accessScope: restricted ? "workspace_members" : "only_me", restricted, providers },
+  result: { accessScope: restricted ? "shared" : "personal", restricted, providers },
 });
 
 const restricted = result(true, [

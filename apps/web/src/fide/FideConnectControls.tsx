@@ -603,8 +603,8 @@ function FideSandboxAccessNoteInner({ environmentId }: { readonly environmentId:
 
   return (
     <div className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
-      Workspace members{workspace ? ` in ${workspace.name}` : ""} reach this sandbox automatically
-      via Fide (
+      Shared with workspace members{workspace ? ` in ${workspace.name}` : ""}: they reach this
+      sandbox automatically via Fide (
       <Link to="/settings/members" className="underline underline-offset-2 hover:text-foreground">
         Manage members
       </Link>

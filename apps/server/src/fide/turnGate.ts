@@ -24,7 +24,7 @@ export interface FideTurnGateShape {
   ) => Effect.Effect<void, FideProviderTurnRejectedError>;
 }
 
-/** No outside caller to check: an `Only me`, local, or loopback caller, or the server itself. */
+/** No outside caller to check: a `Personal`, local, or loopback caller, or the server itself. */
 export const UNRESTRICTED_TURN_GATE: FideTurnGateShape = {
   checkCommand: () => Effect.void,
   checkTarget: () => Effect.void,

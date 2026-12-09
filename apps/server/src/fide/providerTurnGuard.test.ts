@@ -254,7 +254,7 @@ describe("provider turn guard", () => {
     }),
   );
 
-  it.effect("applies a relink from Only me to Workspace members on the next turn", () =>
+  it.effect("applies a relink from Personal to Shared on the next turn", () =>
     Effect.gen(function* () {
       const h = harness();
       yield* h.link("workspace_acme:user_owner");
@@ -285,7 +285,7 @@ describe("provider turn guard", () => {
     }),
   );
 
-  it.effect("leaves Only me, local, and loopback turns unrestricted", () =>
+  it.effect("leaves Personal, local, and loopback turns unrestricted", () =>
     Effect.gen(function* () {
       const h = harness();
       h.claudeLogin("max", 1);
@@ -294,7 +294,7 @@ describe("provider turn guard", () => {
 
       yield* h.link("workspace_acme:user_owner");
       assert.isTrue(Exit.isSuccess(yield* h.turn()));
-      assert.strictEqual((yield* h.guard.eligibility()).accessScope, "only_me");
+      assert.strictEqual((yield* h.guard.eligibility()).accessScope, "personal");
 
       yield* h.link(WORKSPACE_LINK);
       h.state.caller = { session: { subject: "desktop-bootstrap" }, isLoopback: true };
@@ -336,7 +336,7 @@ describe("provider turn guard", () => {
     assert.deepEqual(turnStartTarget(delegate), { newThreadInstanceId: CLAUDE });
   });
 
-  it.effect("holds outside MCP clients to commercial credentials on a Workspace members link", () =>
+  it.effect("holds outside MCP clients to commercial credentials on a Shared link", () =>
     Effect.gen(function* () {
       const h = harness();
       const gate = turnGateFor(h.guard);
@@ -369,7 +369,7 @@ describe("provider turn guard", () => {
     }),
   );
 
-  it.effect("leaves outside MCP clients unrestricted on Only me and local hosts", () =>
+  it.effect("leaves outside MCP clients unrestricted on Personal and local hosts", () =>
     Effect.gen(function* () {
       const h = harness();
       const gate = turnGateFor(h.guard);

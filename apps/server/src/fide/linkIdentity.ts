@@ -15,7 +15,7 @@ import { CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
 import type { FideAccessScope, ProviderEligibilityContext } from "./providerEligibility.ts";
 
 /**
- * Who a T3 Connect session belongs to on a `Workspace members` link. The relay signs the link's
+ * Who a T3 Connect session belongs to on a `Shared` link. The relay signs the link's
  * owner and the connecting member into each mint proof; the owner is kept per link and the
  * caller per client proof key, which every session minted for that client is bound to. Both are
  * stamped with the link they came from, so a relink never inherits another link's identities.
@@ -44,12 +44,12 @@ const textDecoder = new TextDecoder();
 
 type Secrets = ServerSecretStore.ServerSecretStore["Service"];
 
-/** The workspace subject (`workspace_<id>`, no member part) marks a `Workspace members` link. */
+/** The workspace subject (`workspace_<id>`, no member part) marks a `Shared` link. */
 export function accessScopeForLink(linkUserId: string | null): FideAccessScope {
   if (linkUserId === null) return "local";
   return linkUserId.startsWith("workspace_") && !linkUserId.includes(":")
-    ? "workspace_members"
-    : "only_me";
+    ? "shared"
+    : "personal";
 }
 
 const callerSecretName = (proofKeyThumbprint: string): string =>
@@ -74,7 +74,7 @@ export const recordMintIdentity = Effect.fn("fide.linkIdentity.recordMintIdentit
     >;
   },
 ) {
-  if (accessScopeForLink(input.linkUserId) !== "workspace_members") return;
+  if (accessScopeForLink(input.linkUserId) !== "shared") return;
   const { proof, linkUserId } = input;
   yield* secrets.set(
     OWNER_SECRET,
@@ -128,7 +128,7 @@ export const readCallerContext = Effect.fn("fide.linkIdentity.readCallerContext"
 ) {
   const linkUserId = yield* readText(secrets, CLOUD_LINKED_USER_ID);
   const accessScope = accessScopeForLink(linkUserId);
-  if (accessScope !== "workspace_members" || linkUserId === null) {
+  if (accessScope !== "shared" || linkUserId === null) {
     return {
       accessScope,
       ownerUserId: null,

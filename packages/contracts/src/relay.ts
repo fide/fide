@@ -368,7 +368,7 @@ export const RelayEnvironmentLinkProofInvalidReason = Schema.Literals([
   "origin_not_allowed",
   "endpoint_not_secure",
   "environment_key_mismatch",
-  // Fide: `Workspace members` links need a `fide` server (`descriptor.capabilities.fideServer`).
+  // Fide: `Shared` links need a `fide` server (`descriptor.capabilities.fideServer`).
   "fide_server_required",
 ]);
 export type RelayEnvironmentLinkProofInvalidReason =
@@ -491,7 +491,7 @@ export const RelayEnvironmentConnectNotAuthorizedReason = Schema.Literals([
   "managed_endpoint_allocation_not_ready",
   "managed_endpoint_hostname_invalid",
   "managed_endpoint_mismatch",
-  // Fide: the `Workspace members` link was not made by a `fide` server.
+  // Fide: the `Shared` link was not made by a `fide` server.
   "fide_server_required",
 ]);
 export type RelayEnvironmentConnectNotAuthorizedReason =
@@ -776,7 +776,7 @@ export class RelayDpopClientAuth extends HttpApiMiddleware.Service<
   security: { relayDpop: RelayDpopAuthorization },
 }) {}
 
-export const RelayClientEnvironmentAccessMode = Schema.Literals(["only_me", "workspace_members"]);
+export const RelayClientEnvironmentAccessMode = Schema.Literals(["personal", "shared"]);
 export type RelayClientEnvironmentAccessMode = typeof RelayClientEnvironmentAccessMode.Type;
 
 export const RelayClientEnvironmentRecord = Schema.Struct({
@@ -936,7 +936,7 @@ export const RelayCloudMintCredentialProofPayload = Schema.Struct({
   deviceId: Schema.optional(TrimmedNonEmptyString),
   nonce: TrimmedNonEmptyString,
   scope: Schema.Array(Schema.Literal("environment:connect")),
-  // Fide: set only for `Workspace members` (`workspace_<id>`) links. Both are personal subjects
+  // Fide: set only for `Shared` (`workspace_<id>`) links. Both are personal subjects
   // (`workspace_<id>:user_<id>`); `ownerUserId` is null for team-owned sandboxes, and
   // `callerUserId` is absent when the relay token names no member.
   ownerUserId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),

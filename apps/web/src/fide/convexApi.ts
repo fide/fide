@@ -96,8 +96,8 @@ export type CliAuthorizationOutcome = "approved" | "denied";
 /** `invalid` covers an unknown, expired, used, or malformed code; the backend does not say which. */
 export type DeviceResponseStatus = CliAuthorizationOutcome | "invalid";
 
-/** Who can use a `fide connect` machine in its workspace: `only_me` is private to the person who approved it. */
-export type CliAccessMode = "only_me" | "workspace_members";
+/** Who can use a `fide connect` machine in its workspace: `personal` is private to the person who approved it. */
+export type CliAccessMode = "personal" | "shared";
 
 export interface RelayToken {
   readonly token: string;

@@ -82,7 +82,7 @@ export class EnvironmentLinker extends Context.Service<
   {
     readonly link: (input: {
       readonly userId: string;
-      /** Fide: the linking token's personal subject, recorded as a `Workspace members` link's owner. */
+      /** Fide: the linking token's personal subject, recorded as a `Shared` link's owner. */
       readonly personalUserId?: string;
       readonly request: RelayEnvironmentLinkRequest;
     }) => Effect.Effect<

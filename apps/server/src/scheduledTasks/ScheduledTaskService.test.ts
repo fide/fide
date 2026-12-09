@@ -1116,7 +1116,7 @@ it.effect("a caller the turn gate refuses cannot turn on a schedule's turns", ()
       reason: "personal-oauth",
       message: "Teammates need a commercial credential.",
     });
-    // Stands in for a teammate's gate on a Workspace members environment.
+    // Stands in for a teammate's gate on a Shared environment.
     const teammateGate = {
       checkCommand: () => Effect.void,
       checkTarget: (

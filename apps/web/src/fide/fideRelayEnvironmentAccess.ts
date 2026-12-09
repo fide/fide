@@ -7,9 +7,9 @@ export function relayAccessBadgeLabel(
   accessMode: RelayClientEnvironmentAccessMode | undefined,
 ): string | null {
   switch (accessMode) {
-    case "only_me":
-      return "Only me";
-    case "workspace_members":
+    case "personal":
+      return "Personal";
+    case "shared":
       return "Shared";
     case undefined:
       return null;
@@ -29,14 +29,14 @@ export function unlinkRelayDialogCopy(
   readonly description: string;
 } {
   const title = `Unlink ${environment.label} from Fide Connect?`;
-  if (environment.accessMode === "workspace_members") {
+  if (environment.accessMode === "shared") {
     return {
       title,
       description:
         "This revokes Fide Connect access and removes any managed tunnel for everyone in this workspace. Local connections on devices are not changed.",
     };
   }
-  if (environment.accessMode === "only_me") {
+  if (environment.accessMode === "personal") {
     return {
       title,
       description:
@@ -60,15 +60,15 @@ export function relayAccessAudienceCopy(input: {
 } | null {
   const inWorkspace = input.workspaceName ? ` in ${input.workspaceName}` : "";
   switch (input.accessMode) {
-    case "workspace_members":
+    case "shared":
       return {
         badge: "Shared",
         summary: `Available to workspace members${inWorkspace}.`,
         showMembersLink: true,
       };
-    case "only_me":
+    case "personal":
       return {
-        badge: "Only me",
+        badge: "Personal",
         summary: `Private to your account${inWorkspace}.`,
         showMembersLink: false,
       };
