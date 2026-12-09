@@ -65,6 +65,7 @@ export const PairingCreateInput = Schema.Struct({
   linkUserId: Schema.String,
   ownerUserId: Schema.String,
   callerUserId: Schema.String,
+  proofKeyThumbprint: Schema.NonEmptyString,
 });
 export type PairingCreateInput = typeof PairingCreateInput.Type;
 

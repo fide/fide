@@ -263,7 +263,11 @@ export const cloudApi = {
     start: makeFunctionReference<"mutation", { publicId: string }>("environmentServer:start"),
     request: makeFunctionReference<
       "action",
-      { publicId: string; operation: CloudServerAnswer["operation"] },
+      {
+        publicId: string;
+        operation: CloudServerAnswer["operation"];
+        proofKeyThumbprint?: string;
+      },
       CloudServerAnswer
     >("environmentServer:request"),
   },

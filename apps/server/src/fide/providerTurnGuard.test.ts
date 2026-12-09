@@ -20,10 +20,9 @@ import { CLOUD_CONNECT_SUBJECT } from "../auth/EnvironmentAuth.ts";
 import type * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
 import {
-  fidePairingSubject,
+  recordPairingIdentity,
   readCallerContext,
   recordMintIdentity,
-  recordOwnerIdentity,
   type FideCaller,
 } from "./linkIdentity.ts";
 import { createProviderAuthInspector, type AuthFileSystem } from "./providerEligibility.ts";
@@ -378,22 +377,38 @@ describe("provider turn guard", () => {
   it.effect("identifies sandbox creator and teammate over direct Fide pairing sessions", () =>
     Effect.gen(function* () {
       const h = harness();
-      // Even before CLOUD_LINKED_USER_ID is written, sandbox pairing records workspace ownership.
-      yield* recordOwnerIdentity(h.secrets, {
+      // Even before CLOUD_LINKED_USER_ID is written, sandbox pairing records workspace ownership
+      // and binds each connecting browser's DPoP thumbprint without changing `one-time-token`.
+      yield* recordPairingIdentity(h.secrets, {
         linkUserId: WORKSPACE_LINK,
         ownerUserId: OWNER,
+        callerUserId: OWNER,
+        proofKeyThumbprint: "sandbox-owner-key",
+      });
+      yield* recordPairingIdentity(h.secrets, {
+        linkUserId: WORKSPACE_LINK,
+        ownerUserId: OWNER,
+        callerUserId: TEAMMATE,
+        proofKeyThumbprint: "sandbox-teammate-key",
       });
       h.claudeLogin("max", 1);
 
-      h.state.caller = { session: { subject: fidePairingSubject(OWNER) }, isLoopback: false };
+      h.state.caller = {
+        session: { subject: "one-time-token", proofKeyThumbprint: "sandbox-owner-key" },
+        isLoopback: false,
+      };
       assert.isTrue(Exit.isSuccess(yield* h.turn()));
       assert.isFalse((yield* h.guard.eligibility()).restricted);
 
-      h.state.caller = { session: { subject: fidePairingSubject(TEAMMATE) }, isLoopback: false };
+      h.state.caller = {
+        session: { subject: "one-time-token", proofKeyThumbprint: "sandbox-teammate-key" },
+        isLoopback: true,
+      };
       assert.strictEqual(rejection(yield* h.turn()).reason, "personal-oauth");
       const teammateCtx = yield* h.guard.readContext;
       assert.strictEqual(teammateCtx.callerUserId, TEAMMATE);
       assert.strictEqual(teammateCtx.ownerUserId, OWNER);
+      assert.isFalse(teammateCtx.isLoopback);
     }),
   );
 

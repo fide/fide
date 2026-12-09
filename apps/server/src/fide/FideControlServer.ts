@@ -49,7 +49,7 @@ import {
   environmentSignatureHeader,
   fideBuildFile,
 } from "./contracts.ts";
-import { fidePairingSubject, recordOwnerIdentity } from "./linkIdentity.ts";
+import { recordPairingIdentity } from "./linkIdentity.ts";
 import { createRequestHandler, type OperationOutcome } from "./requestServer.ts";
 import {
   createSpriteActivityLease,
@@ -380,15 +380,17 @@ export const routeLayer = HttpRouter.use((router) =>
           );
 
         case "pairing.create":
-          return recordOwnerIdentity(secrets, {
+          return recordPairingIdentity(secrets, {
             linkUserId: request.input.linkUserId,
             ownerUserId: request.input.ownerUserId,
+            callerUserId: request.input.callerUserId,
+            proofKeyThumbprint: request.input.proofKeyThumbprint,
           }).pipe(
             Effect.andThen(
               environmentAuth.createPairingLink({
                 ttl: Duration.minutes(5),
                 scopes: AuthStandardClientScopes,
-                subject: fidePairingSubject(request.input.callerUserId),
+                proofKeyThumbprint: request.input.proofKeyThumbprint,
                 label: "Fide pairing",
               }),
             ),

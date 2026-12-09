@@ -23,11 +23,8 @@ import type { FideAccessScope, ProviderEligibilityContext } from "./providerElig
 
 const OWNER_SECRET = "fide-link-owner";
 const CALLER_SECRET_PREFIX = "fide-connect-caller-";
-/** Prefix for subjects minted by FideControlServer `pairing.create` carrying verified caller identity. */
-export const FIDE_PAIRING_SUBJECT_PREFIX = "fide-pairing:";
-
-export const fidePairingSubject = (callerUserId: string): string =>
-  `${FIDE_PAIRING_SUBJECT_PREFIX}${callerUserId}`;
+/** Upstream pairing-link session subject; kept unchanged so EnvironmentAuth renews paired sessions. */
+const PAIRING_LINK_SUBJECT = "one-time-token";
 
 const StoredOwner = Schema.Struct({
   linkUserId: Schema.String,
@@ -83,6 +80,31 @@ export const recordOwnerIdentity = Effect.fn("fide.linkIdentity.recordOwnerIdent
   );
 });
 
+/** Records the owner and caller claims of a verified sandbox pairing request for `linkUserId`. */
+export const recordPairingIdentity = Effect.fn("fide.linkIdentity.recordPairingIdentity")(
+  function* (
+    secrets: Secrets,
+    input: {
+      readonly linkUserId: string;
+      readonly ownerUserId: string | null;
+      readonly callerUserId: string;
+      readonly proofKeyThumbprint: string;
+    },
+  ) {
+    if (accessScopeForLink(input.linkUserId) !== "shared") return;
+    yield* recordOwnerIdentity(secrets, {
+      linkUserId: input.linkUserId,
+      ownerUserId: input.ownerUserId,
+    });
+    yield* secrets.set(
+      callerSecretName(input.proofKeyThumbprint),
+      textEncoder.encode(
+        encodeCaller({ linkUserId: input.linkUserId, callerUserId: input.callerUserId }),
+      ),
+    );
+  },
+);
+
 /** Records the owner and caller claims of a verified mint proof for `linkUserId`'s link. */
 export const recordMintIdentity = Effect.fn("fide.linkIdentity.recordMintIdentity")(function* (
   secrets: Secrets,
@@ -129,7 +151,7 @@ export function fideCallerFromRequest(
     session,
     isLoopback:
       session.subject !== CLOUD_CONNECT_SUBJECT &&
-      !session.subject.startsWith(FIDE_PAIRING_SUBJECT_PREFIX) &&
+      process.env.FIDE_CONTROL_ACTIVE !== "true" &&
       !proxied &&
       ipAddress !== undefined &&
       isLocalLoopbackHost(ipAddress),
@@ -144,13 +166,13 @@ export const readCallerContext = Effect.fn("fide.linkIdentity.readCallerContext"
   secrets: Secrets,
   caller: FideCaller,
 ) {
-  const isFidePairing = caller.session.subject.startsWith(FIDE_PAIRING_SUBJECT_PREFIX);
+  const isDirectPairing = caller.session.subject === PAIRING_LINK_SUBJECT;
   const rawLinkUserId = yield* readText(secrets, CLOUD_LINKED_USER_ID);
   const owner = decodeOwner(yield* readText(secrets, OWNER_SECRET));
   // A sandbox paired directly over HTTPS before relay linking still carries its workspace owner record.
   const effectiveLinkUserId =
     rawLinkUserId ??
-    (isFidePairing &&
+    (isDirectPairing &&
     Option.isSome(owner) &&
     accessScopeForLink(owner.value.linkUserId) === "shared"
       ? owner.value.linkUserId
@@ -170,21 +192,20 @@ export const readCallerContext = Effect.fn("fide.linkIdentity.readCallerContext"
       : null;
   let callerUserId: string | null = null;
   const thumbprint = caller.session.proofKeyThumbprint;
-  if (caller.session.subject === CLOUD_CONNECT_SUBJECT && thumbprint !== undefined) {
+  if (
+    (caller.session.subject === CLOUD_CONNECT_SUBJECT || isDirectPairing) &&
+    thumbprint !== undefined
+  ) {
     const stored = decodeCaller(yield* readText(secrets, callerSecretName(thumbprint)));
     if (Option.isSome(stored) && stored.value.linkUserId === effectiveLinkUserId) {
       callerUserId = stored.value.callerUserId;
-    }
-  } else if (isFidePairing) {
-    const pairedCallerId = caller.session.subject.slice(FIDE_PAIRING_SUBJECT_PREFIX.length);
-    if (pairedCallerId.startsWith(`${effectiveLinkUserId}:`)) {
-      callerUserId = pairedCallerId;
     }
   }
   return {
     accessScope,
     ownerUserId,
     callerUserId,
-    isLoopback: caller.isLoopback,
+    // A session bound to a recorded workspace caller is never a local loopback session.
+    isLoopback: caller.isLoopback && callerUserId === null,
   } satisfies ProviderEligibilityContext;
 });

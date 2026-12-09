@@ -52,11 +52,20 @@ export function useFideCloudConnect() {
     const ticket = cloudConnections.begin(publicId, workspacePublicId);
     cloudConnections.markConnecting(ticket);
     try {
-      const answer = await createPairing({ publicId, operation: "pairing.create" });
-      if (answer.operation !== "pairing.create") {
-        throw new Error("The sandbox did not return a pairing code.");
-      }
-      const result = await connect({ ticket, pairingCode: answer.pairing.credential });
+      const result = await connect({
+        ticket,
+        requestPairing: async (proofKeyThumbprint) => {
+          const answer = await createPairing({
+            publicId,
+            operation: "pairing.create",
+            proofKeyThumbprint,
+          });
+          if (answer.operation !== "pairing.create") {
+            throw new Error("The sandbox did not return a pairing code.");
+          }
+          return answer.pairing.credential;
+        },
+      });
       if (result._tag === "Failure") {
         if (isAtomCommandInterrupted(result)) return;
         const cause = squashAtomCommandFailure(result);

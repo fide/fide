@@ -22,7 +22,9 @@ describe("publicOrigin / requestUrl", () => {
     expect(isPublicHttpsHost("3773-ABC.E2B.APP", env)).toBe(true);
     expect(isPublicHttpsHost("127.0.0.1:3773", env)).toBe(false);
     expect(isPublicHttpsHost("other.e2b.app", env)).toBe(false);
-    expect(isPublicHttpsHost("3773-abc.e2b.app", { FIDE_PUBLIC_ORIGIN: "http://3773-abc.e2b.app" })).toBe(false);
+    expect(
+      isPublicHttpsHost("3773-abc.e2b.app", { FIDE_PUBLIC_ORIGIN: "http://3773-abc.e2b.app" }),
+    ).toBe(false);
     expect(isPublicHttpsHost("3773-abc.e2b.app", {})).toBe(false);
   });
 
@@ -55,6 +57,34 @@ describe("publicOrigin / requestUrl", () => {
       }),
     );
     expect(Option.getOrNull(requestUrl(loopback))?.href).toBe("http://127.0.0.1:3773/ws");
+  });
+
+  it("rewrites Fly.io Sprites relay.sprites.dev requests to FIDE_PUBLIC_ORIGIN", () => {
+    process.env.FIDE_PUBLIC_ORIGIN = "https://fide-w8trrkfj75xsx3gc-b6qst.sprites.app";
+
+    const proxied = HttpServerRequest.fromWeb(
+      new Request("http://relay.sprites.dev/oauth/token?foo=1", {
+        method: "POST",
+        headers: { host: "relay.sprites.dev" },
+      }),
+    );
+    expect(Option.getOrNull(requestUrl(proxied))?.href).toBe(
+      "https://fide-w8trrkfj75xsx3gc-b6qst.sprites.app/oauth/token?foo=1",
+    );
+
+    const loopback = HttpServerRequest.fromWeb(
+      new Request("http://127.0.0.1:8080/ws", {
+        headers: { host: "127.0.0.1:8080" },
+      }),
+    );
+    expect(Option.getOrNull(requestUrl(loopback))?.href).toBe("http://127.0.0.1:8080/ws");
+
+    const tunnel = HttpServerRequest.fromWeb(
+      new Request("http://relay.fide.work/oauth/token", {
+        headers: { host: "relay.fide.work", "x-forwarded-proto": "https" },
+      }),
+    );
+    expect(Option.getOrNull(requestUrl(tunnel))?.href).toBe("https://relay.fide.work/oauth/token");
   });
 
   it("keeps X-Forwarded-Proto: https working when FIDE_PUBLIC_ORIGIN is unset", () => {
