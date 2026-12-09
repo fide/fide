@@ -144,6 +144,11 @@ export const FideRevokeEnvironmentApiKeyInput = Schema.Struct({
 });
 export type FideRevokeEnvironmentApiKeyInput = typeof FideRevokeEnvironmentApiKeyInput.Type;
 
+export const FideRemoveA2ACardInput = Schema.Struct({
+  projectId: ProjectId,
+});
+export type FideRemoveA2ACardInput = typeof FideRemoveA2ACardInput.Type;
+
 export class FideClientError extends Schema.TaggedError<FideClientError>()("FideClientError", {
   message: Schema.String,
 }) {}
@@ -151,6 +156,7 @@ export class FideClientError extends Schema.TaggedError<FideClientError>()("Fide
 export const FIDE_CLIENT_WS_METHODS = {
   fideClientList: "fide.client.list",
   fideA2aConfigure: "fide.a2a.configure",
+  fideA2aRemove: "fide.a2a.remove",
   fideEnvironmentApiKeyCreate: "fide.environmentApiKey.create",
   fideEnvironmentApiKeyUpdate: "fide.environmentApiKey.update",
   fideEnvironmentApiKeyRevoke: "fide.environmentApiKey.revoke",
@@ -167,6 +173,10 @@ export const FideClientRpcs = [
   Rpc.make(FIDE_CLIENT_WS_METHODS.fideA2aConfigure, {
     payload: FideProjectA2ACard,
     success: FideProjectA2ACard,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_CLIENT_WS_METHODS.fideA2aRemove, {
+    payload: FideRemoveA2ACardInput,
     error: rpcError,
   }),
   Rpc.make(FIDE_CLIENT_WS_METHODS.fideEnvironmentApiKeyCreate, {

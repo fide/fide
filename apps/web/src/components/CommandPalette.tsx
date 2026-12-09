@@ -1905,8 +1905,6 @@ function OpenCommandPaletteDialog(props: {
       "mcp",
       "connector",
       "another app",
-      "sdk",
-      "client api",
       "poke",
       "claude",
       "chatgpt",
@@ -1916,7 +1914,7 @@ function OpenCommandPaletteDialog(props: {
       "openclaw",
       "hermes",
     ],
-    title: gt`Use T3 Code in another app (MCP, A2A, SDK)`,
+    title: gt`Use T3 Code in another app (MCP)`,
     icon: <PlugIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       openUseInAnotherApp(
@@ -1924,7 +1922,6 @@ function OpenCommandPaletteDialog(props: {
           (paletteRouteTarget?.kind === "server"
             ? paletteRouteTarget.threadRef.environmentId
             : null),
-        currentProjectId,
       );
     },
   });

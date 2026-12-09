@@ -16,7 +16,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { Link } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
-import { BotIcon, Code2Icon, KeyRoundIcon, PlugIcon } from "lucide-react";
+import { BotIcon, Code2Icon, PlugIcon, PlusIcon } from "lucide-react";
 import { type FormEvent, useContext, useState } from "react";
 
 import { openUseInAnotherApp } from "~/components/mcp/useInAnotherAppDialogStore";
@@ -62,6 +62,7 @@ import {
   configureA2ACardCommand,
   createEnvironmentApiKeyCommand,
   isUnsupportedClientAccessRpc,
+  removeA2ACardCommand,
   revokeEnvironmentApiKeyCommand,
   updateEnvironmentApiKeyCommand,
 } from "./clientCommands";
@@ -81,7 +82,7 @@ import {
   type ClientProjectTarget,
   type KeyDraft,
 } from "./clientSettings.logic";
-import { A2AEndpointRows, KeyEndpointRows } from "./FideEndpointRows";
+import { A2AEndpointRows, ClientSdkSnippet, KeyEndpointRows } from "./FideEndpointRows";
 import { KeyModelPicker } from "./FideKeyModelPicker";
 
 const PROTOCOL_ICONS = { mcp: PlugIcon, sdk: Code2Icon, a2a: BotIcon } as const;
@@ -201,19 +202,20 @@ function EnvironmentApiKeyFormFields({
       </div>
 
       {showEnabled ? (
-        <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2.5">
-          <span className="flex flex-col gap-0.5">
+        <div className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2.5">
+          <div className="flex flex-col gap-0.5">
             <span className="text-sm font-medium">Enabled</span>
             <span className="text-xs text-muted-foreground">
               A disabled key is rejected on every protocol and ends its open streams, but is kept.
             </span>
-          </span>
+          </div>
           <Switch
+            aria-label="Enable API key"
             checked={draft.enabled}
             disabled={disabled}
             onCheckedChange={(enabled) => onChange({ enabled })}
           />
-        </label>
+        </div>
       ) : null}
 
       <div className="flex flex-col gap-1.5">
@@ -410,7 +412,7 @@ export function FideEnvironmentApiKeyEditDialog({
         if (!open) onClose();
       }}
     >
-      <DialogPopup className="max-w-xl sm:h-[min(40rem,calc(100dvh-4rem))]">
+      <DialogPopup className="max-w-2xl sm:max-h-[calc(100dvh-4rem)]">
         {apiKey !== null ? (
           <EditKeyForm
             key={apiKey.id}
@@ -575,31 +577,61 @@ function EditKeyForm({
 function CreateKeyDialog({
   environmentId,
   projects,
+  request,
+  onClose,
   onCreated,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projects: ReadonlyArray<ClientProjectTarget>;
+  readonly request: { readonly id: number; readonly preset?: Partial<KeyDraft> } | null;
+  readonly onClose: () => void;
+  readonly onCreated: () => void;
+}) {
+  return (
+    <Dialog open={request !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogPopup className="max-w-2xl sm:max-h-[calc(100dvh-4rem)]">
+        {request !== null ? (
+          <CreateKeyForm
+            key={request.id}
+            environmentId={environmentId}
+            projects={projects}
+            preset={request.preset}
+            onClose={onClose}
+            onCreated={onCreated}
+          />
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function CreateKeyForm({
+  environmentId,
+  projects,
+  preset,
+  onClose,
+  onCreated,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly projects: ReadonlyArray<ClientProjectTarget>;
+  readonly preset: Partial<KeyDraft> | undefined;
+  readonly onClose: () => void;
   readonly onCreated: () => void;
 }) {
   const runCreate = useAtomCommand(createEnvironmentApiKeyCommand, clientAccessCommandOptions);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<KeyDraft>(() => newKeyDraft([]));
+  const [draft, setDraft] = useState<KeyDraft>(() => ({
+    ...newKeyDraft(projects.length === 1 ? [projects[0]!.projectId] : []),
+    ...preset,
+  }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{
     readonly name: string;
     readonly secret: string;
+    readonly protocols: ReadonlyArray<FideExternalProtocol>;
+    readonly projectIds: ReadonlyArray<ProjectId> | null;
   } | null>(null);
-
-  function handleOpenChange(next: boolean) {
-    setOpen(next);
-    setRevealed(null);
-    setError(null);
-    if (next) {
-      setDraft(newKeyDraft(projects.length === 1 ? [projects[0]!.projectId] : []));
-    }
-  }
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -616,92 +648,90 @@ function CreateKeyDialog({
       setError(failureText(outcome));
       return;
     }
-    setRevealed({ name: outcome.value.key.name, secret: outcome.value.secret });
+    const { key, secret } = outcome.value;
+    setRevealed({
+      name: key.name,
+      secret,
+      protocols: key.protocols,
+      projectIds: key.scope.kind === "environment" ? null : key.scope.projectIds,
+    });
     onCreated();
   }
 
-  return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger
-        render={
-          <Button size="xs" variant="outline">
-            <KeyRoundIcon className="size-3" />
-            Create API key
-          </Button>
-        }
-      />
-      <DialogPopup className="max-w-xl sm:h-[min(40rem,calc(100dvh-4rem))]">
-        {revealed !== null ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>Copy your new key “{revealed.name}”</DialogTitle>
-              <DialogDescription>
-                Shown once. Store it on your server and never embed it in browser code.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogPanel>
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 break-all rounded-md border border-border/60 bg-muted/40 px-2.5 py-2 font-mono text-xs text-foreground">
-                  {revealed.secret}
-                </code>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => copyToClipboard(revealed.secret)}
-                >
-                  {isCopied ? "Copied" : "Copy key"}
-                </Button>
-              </div>
-            </DialogPanel>
-            <DialogFooter>
-              <Button type="button" onClick={() => handleOpenChange(false)}>
-                Done
-              </Button>
-            </DialogFooter>
-          </>
-        ) : (
-          <form
-            className="flex min-h-0 flex-1 flex-col"
-            onSubmit={(event) => void handleCreate(event)}
+  return revealed !== null ? (
+    <>
+      <DialogHeader>
+        <DialogTitle>Copy your new key “{revealed.name}”</DialogTitle>
+        <DialogDescription>
+          Shown once. Store it on your server and never embed it in browser code.
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        <div className="flex items-center gap-2">
+          <code className="min-w-0 flex-1 break-all rounded-md border border-border/60 bg-muted/40 px-2.5 py-2 font-mono text-xs text-foreground">
+            {revealed.secret}
+          </code>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => copyToClipboard(revealed.secret)}
           >
-            <DialogHeader>
-              <DialogTitle>Create Environment API key</DialogTitle>
-              <DialogDescription>
-                Create a key for a script or app that connects to this environment.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogPanel>
-              <EnvironmentApiKeyFormFields
-                environmentId={environmentId}
-                draft={draft}
-                onChange={(patch) => {
-                  setDraft((current) => ({ ...current, ...patch }));
-                  setError(null);
-                }}
-                projects={projects}
-                disabled={busy}
-                showEnabled={false}
-                error={error}
-              />
-            </DialogPanel>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => handleOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={busy || draft.name.trim() === ""}>
-                {busy ? "Creating…" : "Create key"}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogPopup>
-    </Dialog>
+            {isCopied ? "Copied" : "Copy key"}
+          </Button>
+        </div>
+        <div className="mt-4 flex flex-col gap-1.5">
+          <FieldLabel>Endpoints</FieldLabel>
+          <KeyEndpointRows
+            environmentId={environmentId}
+            protocols={revealed.protocols}
+            projectIds={revealed.projectIds}
+          />
+        </div>
+        {revealed.protocols.includes("sdk") ? (
+          <div className="mt-4 flex flex-col gap-1.5">
+            <FieldLabel>Client SDK</FieldLabel>
+            <ClientSdkSnippet environmentId={environmentId} projectIds={revealed.projectIds} />
+          </div>
+        ) : null}
+      </DialogPanel>
+      <DialogFooter>
+        <Button type="button" onClick={onClose}>
+          Done
+        </Button>
+      </DialogFooter>
+    </>
+  ) : (
+    <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => void handleCreate(event)}>
+      <DialogHeader>
+        <DialogTitle>Create Environment API key</DialogTitle>
+        <DialogDescription>
+          Create a key for a script or client that connects to this environment.
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        <EnvironmentApiKeyFormFields
+          environmentId={environmentId}
+          draft={draft}
+          onChange={(patch) => {
+            setDraft((current) => ({ ...current, ...patch }));
+            setError(null);
+          }}
+          projects={projects}
+          disabled={busy}
+          showEnabled={false}
+          error={error}
+        />
+      </DialogPanel>
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy || draft.name.trim() === ""}>
+          {busy ? "Creating…" : "Create key"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 
@@ -732,8 +762,8 @@ export function FideExternalAccessSection({
         control={
           canWrite ? (
             <Button size="xs" variant="default" onClick={() => openUseInAnotherApp(environmentId)}>
-              <PlugIcon className="size-3" />
-              Connect an app
+              <PlusIcon className="size-3" />
+              MCP client
             </Button>
           ) : undefined
         }
@@ -781,10 +811,31 @@ function FideExternalAccessContent({
   const runRevoke = useAtomCommand(revokeEnvironmentApiKeyCommand, clientAccessCommandOptions);
   const runConfigureCard = useAtomCommand(configureA2ACardCommand, clientAccessCommandOptions);
 
+  const [createKeyRequest, setCreateKeyRequest] = useState<{
+    readonly id: number;
+    readonly preset?: Partial<KeyDraft>;
+  } | null>(null);
   const [editingKey, setEditingKey] = useState<FideEnvironmentApiKey | null>(null);
   const [editingCard, setEditingCard] = useState<FideProjectA2ACard | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const openCreateKey = (preset?: Partial<KeyDraft>) => {
+    setCreateKeyRequest((current) => ({
+      id: (current?.id ?? 0) + 1,
+      ...(preset !== undefined ? { preset } : {}),
+    }));
+  };
+
+  const openCreateA2AKey = (projectId: ProjectId, projectTitle: string) => {
+    setEditingCard(null);
+    openCreateKey({
+      name: `${projectTitle} A2A`,
+      protocols: ["a2a"],
+      scopeMode: "projects",
+      projectIds: [projectId],
+    });
+  };
 
   const listError =
     canRead && AsyncResult.isFailure(listResult)
@@ -806,6 +857,14 @@ function FideExternalAccessContent({
               projectTitles.get(right.projectId) ?? right.projectId,
             ),
           )
+      : [];
+  // Offered only once the list has loaded: until then every project would look card-less.
+  const projectsWithoutCard =
+    canRead && AsyncResult.isSuccess(listResult)
+      ? projects.filter(
+          (project) =>
+            !listResult.value.a2aCards.some((card) => card.projectId === project.projectId),
+        )
       : [];
   const sessionsById = new Map<string, ExternalAccessSession>(
     sessions.map((session) => [session.sessionId, session]),
@@ -859,10 +918,21 @@ function FideExternalAccessContent({
 
   const headerControls = canWrite ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <CreateKeyDialog environmentId={environmentId} projects={projects} onCreated={reload} />
+      <Button size="xs" variant="outline" onClick={() => openCreateKey()}>
+        <PlusIcon className="size-3" />
+        API key
+      </Button>
+      {projectsWithoutCard.length > 0 ? (
+        <AddA2AAgentDialog
+          environmentId={environmentId}
+          projects={projectsWithoutCard}
+          onSaved={reload}
+          onCreateA2AKey={openCreateA2AKey}
+        />
+      ) : null}
       <Button size="xs" variant="default" onClick={() => openUseInAnotherApp(environmentId)}>
-        <PlugIcon className="size-3" />
-        Connect an app
+        <PlusIcon className="size-3" />
+        MCP client
       </Button>
     </div>
   ) : undefined;
@@ -898,21 +968,15 @@ function FideExternalAccessContent({
               <p role="alert" className="text-xs text-destructive">
                 {listError}
               </p>
+            ) : a2aCards.length === 0 && oauthGrants.length === 0 && keys.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No external apps, API keys, or A2A Agent Cards yet.
+              </p>
             ) : (
               <>
-                <div className="space-y-1.5">
-                  <div className="space-y-0.5">
+                {a2aCards.length > 0 ? (
+                  <div className="space-y-1.5">
                     <div className="text-xs font-medium text-muted-foreground">A2A Agent Cards</div>
-                    <p className="text-xs text-muted-foreground">
-                      Each project publishes its own Agent Card, independent of the Client SDK.
-                      Callers authenticate with an API key or OAuth.
-                    </p>
-                  </div>
-                  {a2aCards.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      No Agent Cards yet. Connect an app and choose A2A to publish one.
-                    </p>
-                  ) : (
                     <ul className="flex flex-col divide-y divide-border/60 rounded-md border border-border/60">
                       {a2aCards.map((card) => {
                         const projectTitle = projectTitles.get(card.projectId) ?? card.projectId;
@@ -958,7 +1022,7 @@ function FideExternalAccessContent({
                                   disabled={busy || pending}
                                   onClick={() => setEditingCard(card)}
                                 >
-                                  Edit
+                                  Manage
                                 </Button>
                               </div>
                             ) : null}
@@ -966,25 +1030,16 @@ function FideExternalAccessContent({
                         );
                       })}
                     </ul>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="space-y-0.5">
-                    <div className="text-xs font-medium text-muted-foreground">
-                      Apps &amp; API keys
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      An API key authenticates only on the protocols it lists: MCP, Client SDK, or
-                      A2A.
-                    </p>
                   </div>
-                  {oauthGrants.length === 0 && keys.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      No external apps or API keys yet. Connect an app to get started, or create an
-                      API key for a script.
-                    </p>
-                  ) : (
+                ) : null}
+
+                {oauthGrants.length > 0 || keys.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {a2aCards.length > 0 ? (
+                      <div className="text-xs font-medium text-muted-foreground">
+                        Apps &amp; API keys
+                      </div>
+                    ) : null}
                     <ul className="flex flex-col divide-y divide-border/60 rounded-md border border-border/60">
                       {oauthGrants.map((grant) => {
                         const session = sessionsById.get(grant.sessionId);
@@ -1113,8 +1168,8 @@ function FideExternalAccessContent({
                         </li>
                       ))}
                     </ul>
-                  )}
-                </div>
+                  </div>
+                ) : null}
               </>
             )}
 
@@ -1126,6 +1181,14 @@ function FideExternalAccessContent({
           </div>
         </ScrollArea>
       </FoldedSettingsSection>
+
+      <CreateKeyDialog
+        environmentId={environmentId}
+        projects={projects}
+        request={createKeyRequest}
+        onClose={() => setCreateKeyRequest(null)}
+        onCreated={reload}
+      />
 
       <FideEnvironmentApiKeyEditDialog
         environmentId={environmentId}
@@ -1144,6 +1207,7 @@ function FideExternalAccessContent({
         }
         onClose={() => setEditingCard(null)}
         onSaved={reload}
+        onCreateA2AKey={openCreateA2AKey}
       />
     </>
   );
@@ -1155,12 +1219,14 @@ function FideA2ACardEditDialog({
   projectTitle,
   onClose,
   onSaved,
+  onCreateA2AKey,
 }: {
   readonly environmentId: EnvironmentId;
   readonly card: FideProjectA2ACard | null;
   readonly projectTitle: string;
   readonly onClose: () => void;
   readonly onSaved: () => void;
+  readonly onCreateA2AKey: (projectId: ProjectId, projectTitle: string) => void;
 }) {
   return (
     <Dialog open={card !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -1173,10 +1239,292 @@ function FideA2ACardEditDialog({
             projectTitle={projectTitle}
             onClose={onClose}
             onSaved={onSaved}
+            onCreateA2AKey={() => onCreateA2AKey(card.projectId, projectTitle)}
           />
         ) : null}
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** Switch-only click target: the row itself is not a label, so only the switch toggles. */
+function RequireCardAuthRow({
+  checked,
+  disabled,
+  onChange,
+}: {
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+      <div className="flex flex-col gap-0.5">
+        <span className="text-sm font-medium">Require auth for Agent Card</span>
+        <span className="text-xs text-muted-foreground">
+          Require an API key or OAuth token to read agent-card.json.
+        </span>
+      </div>
+      <Switch
+        aria-label="Require auth for Agent Card"
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onChange}
+      />
+    </div>
+  );
+}
+
+function A2ACardTextFields({
+  title,
+  description,
+  disabled,
+  onTitleChange,
+  onDescriptionChange,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly disabled: boolean;
+  readonly onTitleChange: (title: string) => void;
+  readonly onDescriptionChange: (description: string) => void;
+}) {
+  return (
+    <>
+      <label className="block space-y-1.5">
+        <FieldLabel>Agent name</FieldLabel>
+        <Input
+          value={title}
+          maxLength={A2A_TITLE_MAX_LENGTH}
+          required
+          disabled={disabled}
+          onChange={(event) => onTitleChange(event.target.value)}
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <FieldLabel>Agent description</FieldLabel>
+        <Textarea
+          rows={3}
+          value={description}
+          maxLength={A2A_DESCRIPTION_MAX_LENGTH}
+          required
+          disabled={disabled}
+          onChange={(event) => onDescriptionChange(event.target.value)}
+        />
+      </label>
+    </>
+  );
+}
+
+function AddA2AAgentDialog({
+  environmentId,
+  projects,
+  onSaved,
+  onCreateA2AKey,
+}: {
+  readonly environmentId: EnvironmentId;
+  /** Projects on this environment that have no Agent Card yet. */
+  readonly projects: ReadonlyArray<ClientProjectTarget>;
+  readonly onSaved: () => void;
+  readonly onCreateA2AKey: (projectId: ProjectId, projectTitle: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          <Button size="xs" variant="outline">
+            <PlusIcon className="size-3" />
+            A2A card
+          </Button>
+        }
+      />
+      <DialogPopup className="max-w-lg">
+        {open ? (
+          <AddA2AAgentForm
+            environmentId={environmentId}
+            projects={projects}
+            onSaved={onSaved}
+            onClose={() => setOpen(false)}
+            onCreateA2AKey={(projectId, projectTitle) => {
+              setOpen(false);
+              onCreateA2AKey(projectId, projectTitle);
+            }}
+          />
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function AddA2AAgentForm({
+  environmentId,
+  projects,
+  onSaved,
+  onClose,
+  onCreateA2AKey,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly projects: ReadonlyArray<ClientProjectTarget>;
+  readonly onSaved: () => void;
+  readonly onClose: () => void;
+  readonly onCreateA2AKey: (projectId: ProjectId, projectTitle: string) => void;
+}) {
+  const runConfigure = useAtomCommand(configureA2ACardCommand, clientAccessCommandOptions);
+  const [pickedProjectId, setPickedProjectId] = useState<ProjectId | null>(null);
+  const [titleEdit, setTitleEdit] = useState<string | null>(null);
+  const [descriptionEdit, setDescriptionEdit] = useState<string | null>(null);
+  const [requireAuthForCard, setRequireAuthForCard] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedProject, setSavedProject] = useState<{
+    readonly projectId: ProjectId;
+    readonly title: string;
+  } | null>(null);
+
+  const selected =
+    projects.find((project) => project.projectId === pickedProjectId) ??
+    (projects.length === 1 ? projects[0]! : null);
+  const title = titleEdit ?? selected?.title ?? "";
+  const description =
+    descriptionEdit ??
+    (selected === null ? "" : `Run coding and project tasks in ${selected.title}.`);
+  const ready =
+    selected !== null && isA2ACardDraftReady({ title, description, requireAuthForCard });
+
+  if (savedProject !== null) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>A2A card added</DialogTitle>
+          <DialogDescription>
+            Copy these URLs into the client that will call the agent.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="space-y-3">
+            <A2AEndpointRows environmentId={environmentId} projectIds={[savedProject.projectId]} />
+            <p className="text-xs text-muted-foreground">
+              OAuth-capable clients can sign in directly from the Agent Card URL without a key. For
+              scripts or backends, create an API key.
+            </p>
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onCreateA2AKey(savedProject.projectId, savedProject.title)}
+          >
+            <PlusIcon className="size-3" />
+            Create A2A API key
+          </Button>
+          <Button type="button" onClick={onClose}>
+            Done
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (selected === null || !ready) {
+      setError(
+        "Choose a project and enter an agent name and description within the length limits.",
+      );
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const outcome = await runConfigure({
+      environmentId,
+      input: {
+        projectId: selected.projectId,
+        enabled: true,
+        title: title.trim(),
+        description: description.trim(),
+        requireAuthForCard,
+      },
+    });
+    setBusy(false);
+    if (outcome._tag === "Failure") {
+      setError(failureText(outcome));
+      return;
+    }
+    onSaved();
+    setSavedProject({ projectId: selected.projectId, title: selected.title });
+  }
+
+  return (
+    <form onSubmit={(event) => void handleSubmit(event)} className="flex min-h-0 flex-1 flex-col">
+      <DialogHeader>
+        <DialogTitle>Add A2A card</DialogTitle>
+        <DialogDescription>
+          Publish an A2A Agent Card for a project so A2A clients can discover and call it.
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        <div className="space-y-4">
+          <div className="flex flex-col gap-1.5">
+            <FieldLabel>Project</FieldLabel>
+            <Select
+              value={selected?.projectId ?? null}
+              onValueChange={(projectId) => {
+                setPickedProjectId(projectId);
+                setTitleEdit(null);
+                setDescriptionEdit(null);
+              }}
+              disabled={busy}
+            >
+              <SelectTrigger size="sm" aria-label="Project">
+                <SelectValue placeholder="Select a project">{selected?.title}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start" alignItemWithTrigger={false}>
+                {projects.map((project) => (
+                  <SelectItem
+                    key={project.projectId}
+                    value={project.projectId}
+                    label={project.title}
+                  >
+                    {project.title}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+
+          <div className="rounded-md border border-border/70">
+            <RequireCardAuthRow
+              checked={requireAuthForCard}
+              disabled={busy}
+              onChange={setRequireAuthForCard}
+            />
+          </div>
+
+          <A2ACardTextFields
+            title={title}
+            description={description}
+            disabled={busy}
+            onTitleChange={setTitleEdit}
+            onDescriptionChange={setDescriptionEdit}
+          />
+
+          {error !== null ? (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy || !ready}>
+          {busy ? "Adding…" : "Add agent"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 
@@ -1186,14 +1534,17 @@ function A2ACardEditForm({
   projectTitle,
   onClose,
   onSaved,
+  onCreateA2AKey,
 }: {
   readonly environmentId: EnvironmentId;
   readonly card: FideProjectA2ACard;
   readonly projectTitle: string;
   readonly onClose: () => void;
   readonly onSaved: () => void;
+  readonly onCreateA2AKey: () => void;
 }) {
   const runConfigure = useAtomCommand(configureA2ACardCommand, clientAccessCommandOptions);
+  const runRemove = useAtomCommand(removeA2ACardCommand, clientAccessCommandOptions);
   const [enabled, setEnabled] = useState(card.enabled);
   const [title, setTitle] = useState(card.title);
   const [description, setDescription] = useState(card.description);
@@ -1230,60 +1581,82 @@ function A2ACardEditForm({
     onClose();
   }
 
+  async function handleRemove() {
+    const confirmed = await requestConfirmDialog(
+      `Remove the A2A card for "${projectTitle}"? This stops serving its A2A endpoint and Agent Card and deletes its saved card settings.`,
+      { variant: "destructive" },
+    );
+    if (confirmed !== true) return;
+    setBusy(true);
+    setError(null);
+    const outcome = await runRemove({
+      environmentId,
+      input: { projectId: card.projectId },
+    });
+    setBusy(false);
+    if (outcome._tag === "Failure") {
+      setError(failureText(outcome));
+      return;
+    }
+    onSaved();
+    onClose();
+  }
+
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="flex min-h-0 flex-1 flex-col">
       <DialogHeader>
-        <DialogTitle>A2A Agent Card · {projectTitle}</DialogTitle>
-        <DialogDescription>
-          The Agent Card describes this project to A2A clients. Who may call it, and with which
-          limits, is set on API keys.
-        </DialogDescription>
+        <DialogTitle>A2A · {projectTitle}</DialogTitle>
       </DialogHeader>
       <DialogPanel>
         <div className="space-y-4">
-          <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2.5">
-            <span className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">Publish Agent Card</span>
-              <span className="text-xs text-muted-foreground">
-                A2A is served for this project exactly while this is on.
-              </span>
-            </span>
-            <Switch checked={enabled} disabled={busy} onCheckedChange={setEnabled} />
-          </label>
+          <div className="flex flex-col gap-1.5">
+            <FieldLabel>Endpoints</FieldLabel>
+            <A2AEndpointRows environmentId={environmentId} projectIds={[card.projectId]} />
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <p className="text-xs text-muted-foreground">
+                OAuth clients sign in from the Agent Card URL; scripts use an A2A API key.
+              </p>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                onClick={onCreateA2AKey}
+              >
+                <PlusIcon className="size-3" />
+                Create A2A API key
+              </Button>
+            </div>
+          </div>
 
-          <label className="block space-y-1.5">
-            <FieldLabel>Agent name</FieldLabel>
-            <Input
-              value={title}
-              maxLength={A2A_TITLE_MAX_LENGTH}
-              required
-              disabled={busy}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <FieldLabel>Agent description</FieldLabel>
-            <Textarea
-              rows={3}
-              value={description}
-              maxLength={A2A_DESCRIPTION_MAX_LENGTH}
-              required
-              disabled={busy}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </label>
-          <label className="flex items-center gap-2 text-xs text-foreground">
-            <Checkbox
+          <A2ACardTextFields
+            title={title}
+            description={description}
+            disabled={busy}
+            onTitleChange={setTitle}
+            onDescriptionChange={setDescription}
+          />
+
+          <div className="divide-y divide-border/60 rounded-md border border-border/70">
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-sm font-medium">Enable A2A</span>
+                <span className="text-xs text-muted-foreground">
+                  Serve the A2A endpoint and Agent Card for this project.
+                </span>
+              </div>
+              <Switch
+                aria-label="Enable A2A"
+                checked={enabled}
+                disabled={busy}
+                onCheckedChange={setEnabled}
+              />
+            </div>
+            <RequireCardAuthRow
               checked={requireAuthForCard}
               disabled={busy}
-              onCheckedChange={(checked) => setRequireAuthForCard(checked === true)}
+              onChange={setRequireAuthForCard}
             />
-            <span>Require authentication to read the Agent Card</span>
-          </label>
-
-          <div className="flex flex-col gap-1.5">
-            <FieldLabel>URLs</FieldLabel>
-            <A2AEndpointRows environmentId={environmentId} projectIds={[card.projectId]} />
           </div>
 
           {error !== null ? (
@@ -1294,6 +1667,15 @@ function A2ACardEditForm({
         </div>
       </DialogPanel>
       <DialogFooter>
+        <Button
+          type="button"
+          variant="destructive-outline"
+          className="sm:mr-auto"
+          disabled={busy}
+          onClick={() => void handleRemove()}
+        >
+          Remove
+        </Button>
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
           Cancel
         </Button>

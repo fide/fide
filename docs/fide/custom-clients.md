@@ -17,14 +17,13 @@ For server-to-server agent integrations speaking the standard Agent2Agent protoc
 
 Client SDK access is controlled per **Environment API key**—there is no per-project on/off switch. A key scoped to **All projects** works on every project in the environment, including newly added ones.
 
-1. Open **Settings → Sharing & access** → **External access** (or run **Use Fide in another app** from the command palette) and click **Connect an app**.
-2. Choose the target environment, pick **Client SDK**, choose **All projects** or **Selected projects**, and click **Next**.
-3. Configure your Client SDK key:
-   - **Permission mode:** Required; choices are constrained by your managed policy and provider support. Use **Full access** only on a dedicated sandbox environment that holds nothing else.
+1. Open **Settings → Sharing & access** → **External access** and click **+ API key**.
+2. Name the key, check **Client SDK** under **Protocols**, choose **All projects** or **Selected projects**, and configure:
+   - **Permission mode:** Choices are constrained by your managed policy and provider support. Use **Full access** only on a dedicated sandbox environment that holds nothing else.
    - **Model:** Optional key-level override. When left unset, turns use each project's default model (if neither is configured, turns fail with `MODEL_NOT_CONFIGURED`).
    - **Turn limit (seconds):** Per-key wall-clock limit that automatically interrupts stalled unattended turns (whole number from `30` to `3600`, default `600`).
    - **Allowed browser origins (CORS):** List each exact browser origin that will stream with this key—scheme, host, and optional port, with no path (for example `https://app.example.com` and `http://localhost:5173`).
-4. Create the key (`fide_proj_...` or `fide_env_...`). The secret is shown once; store it only on your app's backend, never in browser code. Copy your endpoint URL (`https://<host>/api/client/<projectId>`). You can toggle a key on/off, edit its settings, or revoke it any time under **Settings → Sharing & access → External access**.
+3. Click **Create key** (`fide_proj_...` or `fide_env_...`). The secret is shown once alongside your copyable endpoint URL (`https://<host>/api/client/<projectId>`) and `@fide-work/client/server` snippet; store the key only on your app's backend, never in browser code. You can toggle a key on/off, edit its settings, or revoke it any time under **Settings → Sharing & access → External access**.
 
 > External client turns run on this environment's signed-in provider account. A **Personal** app that only you use can keep using it; a **Shared** app (teammates, customers, or end users) needs an API key, Bedrock, or Vertex account whose terms allow it.
 

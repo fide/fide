@@ -259,6 +259,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.fidePluginsMoveNativeMcpToFide]: "server",
   [WS_METHODS.fideClientList]: "server",
   [WS_METHODS.fideA2aConfigure]: "server",
+  [WS_METHODS.fideA2aRemove]: "server",
   [WS_METHODS.fideEnvironmentApiKeyCreate]: "server",
   [WS_METHODS.fideEnvironmentApiKeyUpdate]: "server",
   [WS_METHODS.fideEnvironmentApiKeyRevoke]: "server",

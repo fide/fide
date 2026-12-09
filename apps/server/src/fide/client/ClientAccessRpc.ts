@@ -4,6 +4,7 @@ import {
   managedRuntimeModeDenial,
   type FideCreateEnvironmentApiKeyInput,
   type FideProjectA2ACard,
+  type FideRemoveA2ACardInput,
   type FideRevokeEnvironmentApiKeyInput,
   type FideUpdateEnvironmentApiKeyInput,
   type ManagedPolicySummary,
@@ -185,6 +186,8 @@ export const makeClientAccessRpcHandlers = (
       yield* activeProject(input.projectId);
       return yield* store.configureA2ACard(input).pipe(Effect.mapError(toRpcError));
     }),
+    [WS_METHODS.fideA2aRemove]: (input: FideRemoveA2ACardInput) =>
+      store.removeA2ACard(input).pipe(Effect.mapError(toRpcError)),
     [WS_METHODS.fideEnvironmentApiKeyCreate]: Effect.fn("ClientAccessRpc.createKey")(function* (
       input: FideCreateEnvironmentApiKeyInput,
     ) {

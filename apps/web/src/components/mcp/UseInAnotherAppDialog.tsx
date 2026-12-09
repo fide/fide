@@ -12,7 +12,6 @@ import {
   AuthRelayReadScope,
   type EnvironmentConnectReachability,
   type EnvironmentId,
-  type ProjectId,
   mcpClientScopes,
   sessionGrantsScope,
 } from "@t3tools/contracts";
@@ -54,68 +53,41 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { CommandBlock } from "../CommandBlock";
 import { AccessOption, accessConfig } from "../auth/ConnectAgentSurface";
-import { FideMcpCheckingSkeleton, FideUseInAnotherApp } from "~/fide/client/FideUseInAnotherApp";
+import { useAccessEnvironment } from "../settings/useAccessEnvironment";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { RadioGroup } from "../ui/radio-group";
+import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { WizardFooter, WizardHeader, WizardPanel, WizardSteps } from "../ui/wizard";
+import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 
-export function UseInAnotherAppDialog({
-  requested,
-  requestedProjectId = null,
-}: {
-  readonly requested: EnvironmentId | null;
-  readonly requestedProjectId?: ProjectId | null;
-}) {
+export function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
+  const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
+  const title = `${gt`Use T3 Code in another app (MCP)`} · ${label ?? "T3 Code"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : closeUseInAnotherApp())}>
-      <FideUseInAnotherApp
-        requestedEnvironmentId={requested}
-        requestedProjectId={requestedProjectId}
-        onClose={closeUseInAnotherApp}
-        renderMcp={({ environment, label, onBackToTarget }) => {
-          const title = `${gt`Use T3 Code in another app`} · ${label || "T3 Code"}`;
-          return hasCloudPublicConfig() ? (
-            <Wizard
-              key={environment.environmentId}
-              environment={environment}
-              title={title}
-              targetLabel={label}
-              onBackToTarget={onBackToTarget}
-            />
-          ) : (
-            <>
-              <WizardHeader title={title}>
-                <WizardSteps
-                  steps={["Target", "App", "Connect"]}
-                  currentStep={1}
-                  summaries={[label, null, null]}
-                  isStepDisabled={(index) => index > 1}
-                  onStepChange={(index) => {
-                    if (index === 0) onBackToTarget();
-                  }}
-                />
-              </WizardHeader>
-              <WizardPanel>
-                <GateMessage title={gt`T3 Connect is not available in this build.`} />
-              </WizardPanel>
-              <WizardFooter>
-                <Button variant="outline" onClick={onBackToTarget}>
-                  <T>Back</T>
-                </Button>
-                <Button variant="outline" onClick={closeUseInAnotherApp}>
-                  <T>Cancel</T>
-                </Button>
-              </WizardFooter>
-            </>
-          );
-        }}
-      />
+      <WizardPopup>
+        {environment !== null && hasCloudPublicConfig() ? (
+          <Wizard key={environment.environmentId} environment={environment} title={title} />
+        ) : (
+          <>
+            <WizardHeader title={title} />
+            <WizardPanel>
+              <GateMessage
+                title={
+                  environment === null
+                    ? gt`Connect to an environment first.`
+                    : gt`T3 Connect is not available in this build.`
+                }
+              />
+            </WizardPanel>
+          </>
+        )}
+      </WizardPopup>
     </Dialog>
   );
 }
@@ -132,13 +104,9 @@ type Choice = McpApp | "other";
 function Wizard({
   environment,
   title,
-  targetLabel,
-  onBackToTarget,
 }: {
   readonly environment: EnvironmentPresentation;
   readonly title: string;
-  readonly targetLabel: string;
-  readonly onBackToTarget: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -154,15 +122,7 @@ function Wizard({
     environment.serverConfig?.environment.capabilities.mcpHostedApproval === true;
   const steps = hostedApproval ? HOSTED_APPROVAL_STEPS : STEPS;
   const shownStep = hostedApproval && step === 2 ? 1 : step;
-  const currentWizardStep = open ? shownStep + 1 : 1;
   const next = () => setStep(step === 0 ? (hostedApproval ? 2 : 1) : 2);
-  const back = () => {
-    if (!open || step === 0) {
-      onBackToTarget();
-      return;
-    }
-    setStep(step === 2 && !hostedApproval ? 1 : 0);
-  };
   const levelsHeading =
     choice === null || choice === "other"
       ? gt`What can the app do?`
@@ -170,20 +130,14 @@ function Wizard({
   return (
     <>
       <WizardHeader title={title}>
-        <WizardSteps
-          steps={["Target", ...steps.map((label) => m(label))]}
-          currentStep={currentWizardStep}
-          summaries={[targetLabel, ...steps.map(() => null)]}
-          isStepDisabled={(index) => index > currentWizardStep}
-          onStepChange={(index) => {
-            if (index === 0) {
-              onBackToTarget();
-              return;
-            }
-            const mcpIndex = index - 1;
-            setStep(hostedApproval && mcpIndex === 1 ? 2 : (mcpIndex as Step));
-          }}
-        />
+        {open ? (
+          <WizardSteps
+            steps={steps.map((label) => m(label))}
+            currentStep={shownStep}
+            isStepDisabled={(index) => index > shownStep}
+            onStepChange={(index) => setStep(hostedApproval && index === 1 ? 2 : (index as Step))}
+          />
+        ) : null}
       </WizardHeader>
       <WizardPanel>
         {gate.gate.kind !== "open" ? (
@@ -222,30 +176,26 @@ function Wizard({
           />
         ) : null}
       </WizardPanel>
-      <WizardFooter
-        leading={open && step === 2 ? <ManageAccessButton environment={environment} /> : undefined}
-      >
-        <Button variant="outline" onClick={back}>
-          <T>Back</T>
-        </Button>
-        {!open || step !== 2 ? (
-          <Button variant="outline" onClick={closeUseInAnotherApp}>
-            <T>Cancel</T>
-          </Button>
-        ) : null}
-        {open && step === 2 ? (
-          <Button onClick={closeUseInAnotherApp}>
-            <T>Done</T>
-          </Button>
-        ) : (
-          <Button
-            disabled={!open || (step === 0 ? choice === null : access === null)}
-            onClick={next}
-          >
-            <T>Next</T>
-          </Button>
-        )}
-      </WizardFooter>
+      {open ? (
+        <WizardFooter
+          leading={step === 2 ? <ManageAccessButton environment={environment} /> : undefined}
+        >
+          {step === 1 ? (
+            <Button variant="outline" onClick={() => setStep(0)}>
+              <T>Back</T>
+            </Button>
+          ) : null}
+          {step === 2 ? (
+            <Button onClick={closeUseInAnotherApp}>
+              <T>Done</T>
+            </Button>
+          ) : (
+            <Button disabled={step === 0 ? choice === null : access === null} onClick={next}>
+              <T>Next</T>
+            </Button>
+          )}
+        </WizardFooter>
+      ) : null}
     </>
   );
 }
@@ -308,7 +258,7 @@ function useGate(environment: EnvironmentPresentation) {
     | { readonly result: EnvironmentConnectReachability | null; readonly since: string | null }
   >("idle");
   const [connecting, setConnecting] = useState(false);
-  const linkState = controller.linkState.data ?? readCachedCloudLinkState({ environmentId });
+  const linkState = controller.linkState.data;
   const reported = linkState?.reachability;
   const serverConfig = environment.serverConfig;
   const connected = environment.connection.phase === "connected";
@@ -337,9 +287,7 @@ function useGate(environment: EnvironmentPresentation) {
             : { status: "loading" },
       reachability:
         typeof check === "string"
-          ? reported?.status === "reachable"
-            ? reported
-            : "checking"
+          ? "checking"
           : reported !== undefined && check.since !== null && reported.checkedAt > check.since
             ? reported
             : check.result,
@@ -435,7 +383,12 @@ function GateScreen({
   const checkAgain = retry(() => void check());
   switch (gate.kind) {
     case "checking":
-      return <FideMcpCheckingSkeleton />;
+      return (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner size="sm" tone="muted" />
+          <T>Checking T3 Connect…</T>
+        </p>
+      );
     case "sign-in":
       return (
         <GateMessage
@@ -496,8 +449,8 @@ function GateScreen({
         <GateMessage
           title={gt`Turn on T3 Connect for ${{ environment: name }}`}
           lines={[
-            gt`Cloud MCP apps (Claude, ChatGPT, and others) need a public HTTPS address to reach ${{ environment: name }}.`,
-            gt`T3 Connect gives ${{ environment: name }} that address with no router setup. Only apps you approve can use it, and you can turn it off anytime in Sharing & access.`,
+            gt`${{ environment: name }} gets a public https address, with no router setup.`,
+            gt`Only apps you approve can use it. You can turn it off in Settings.`,
           ]}
         >
           {turnOnHere.kind === "here" ? (
@@ -520,25 +473,13 @@ function GateScreen({
           ) : turnOnHere.kind === "policy" ? (
             <p className="text-sm text-muted-foreground">{turnOnHere.reason}</p>
           ) : (
-            <div className="space-y-3 text-sm">
-              <ol className="list-decimal space-y-2.5 ps-5 text-muted-foreground">
-                <li className="space-y-1.5">
-                  <p className="text-foreground">
-                    <T>
-                      Open a terminal on <Var>{name}</Var> and run:
-                    </T>
-                  </p>
-                  <CommandBlock command="t3 connect link" />
-                </li>
-                <li>
-                  <T>
-                    Restart T3 Code on <Var>{name}</Var> so the tunnel starts.
-                  </T>
-                </li>
-                <li>
-                  <T>Come back here and click Check again.</T>
-                </li>
-              </ol>
+            <div className="space-y-2 text-sm">
+              <CommandBlock command="t3 connect link" />
+              <p>
+                <T>
+                  Restart T3 Code on <Var>{name}</Var>.
+                </T>
+              </p>
               {checkAgain}
             </div>
           )}

@@ -1,9 +1,12 @@
 import { ProjectId, type EnvironmentId, type FideExternalProtocol } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
+import { readCachedCloudLinkState } from "~/cloud/cloudLinkState";
 import { Button } from "~/components/ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { relayEnvironmentDiscovery } from "~/state/relay";
 import { usePreparedConnection } from "~/state/session";
 
 import {
@@ -20,9 +23,19 @@ const toPattern = (location: string) => location.replace(PATTERN_PROJECT_ID, "<p
 
 function useEndpointConnection(environmentId: EnvironmentId): ClientEndpointConnection | null {
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
-  return prepared === null
-    ? null
-    : { targetTag: prepared.target._tag, httpBaseUrl: prepared.httpBaseUrl };
+  const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
+  if (prepared === null) return null;
+  if (prepared.target._tag === "RelayConnectionTarget") {
+    const relayEndpoint = discovery.environments.get(environmentId)?.environment.endpoint;
+    if (relayEndpoint?.providerKind === "cloudflare_tunnel") {
+      return { targetTag: "PrimaryConnectionTarget", httpBaseUrl: relayEndpoint.httpBaseUrl };
+    }
+    const cachedTunnel = readCachedCloudLinkState({ environmentId })?.tunnelHostname;
+    if (cachedTunnel) {
+      return { targetTag: "PrimaryConnectionTarget", httpBaseUrl: `https://${cachedTunnel}` };
+    }
+  }
+  return { targetTag: prepared.target._tag, httpBaseUrl: prepared.httpBaseUrl };
 }
 
 /** The one project a row set names, or `null` when it covers several or every project. */
@@ -65,7 +78,7 @@ function DirectOriginRequired({
 }) {
   return (
     <div className="space-y-1 text-xs text-muted-foreground">
-      <p>Direct HTTPS origin required (relay does not proxy {service}):</p>
+      <p>Use this environment&apos;s public HTTPS origin with the {service} path below:</p>
       {paths.map((path) => (
         <p key={path} className="font-mono text-foreground">
           {path}

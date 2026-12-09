@@ -18,6 +18,10 @@ export const configureA2ACardCommand = createEnvironmentRpcCommand(connectionAto
   label: "environment-command:fide-a2a:configure",
   tag: WS_METHODS.fideA2aConfigure,
 });
+export const removeA2ACardCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-a2a:remove",
+  tag: WS_METHODS.fideA2aRemove,
+});
 export const createEnvironmentApiKeyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-environment-api-key:create",
   tag: WS_METHODS.fideEnvironmentApiKeyCreate,

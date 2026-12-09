@@ -31,10 +31,7 @@ export function UseInAnotherAppDialogHost() {
   if (request === null) return null;
   return (
     <Suspense fallback={null}>
-      <LazyUseInAnotherAppDialog
-        requested={request.environmentId}
-        requestedProjectId={request.projectId}
-      />
+      <LazyUseInAnotherAppDialog requested={request.environmentId} />
     </Suspense>
   );
 }

@@ -354,6 +354,28 @@ it.effect(
     ),
 );
 
+it.effect("removes an Agent Card and emits a2a-disabled only when it was enabled", () =>
+  run(
+    Effect.gen(function* () {
+      const { store } = yield* setup;
+      const events: ClientAccessRevocationEvent[] = [];
+      const unsubscribe = store.onAccessRevoked((event) => events.push(event));
+
+      yield* store.configureA2ACard(card(projectA));
+      yield* store.configureA2ACard(card(projectB, false));
+      yield* store.removeA2ACard({ projectId: projectA });
+      yield* store.removeA2ACard({ projectId: projectB });
+      // Removing a missing card is a no-op.
+      yield* store.removeA2ACard({ projectId: projectA });
+      unsubscribe();
+
+      assert.deepStrictEqual(events, [{ kind: "a2a-disabled", projectId: projectA }]);
+      assert.deepStrictEqual((yield* store.list()).a2aCards, []);
+      assert.isTrue(Option.isNone(yield* store.getA2ACard(projectA)));
+    }),
+  ),
+);
+
 it.effect("revokes a key, and fails loudly for unknown keys and duplicate names", () =>
   run(
     Effect.gen(function* () {

@@ -12,16 +12,15 @@ For browser-facing web apps, use [Custom clients](./custom-clients.md) instead�
 
 Each project publishes its own independent **A2A Agent Card** at `/a2a/<projectId>` (separate from Client SDK). Access, permission mode, turn limit, and optional model override live on each **Environment API key** (or OAuth 2.1 grant).
 
-1. Open **Settings → Sharing & access** → **External access** (or run **Use Fide in another app** from the command palette) and click **Connect an app**.
-2. Choose the target environment, pick **A2A**, choose a project, and click **Next**.
-3. Configure the project's Agent Card:
-   - **Agent name:** Published as the Agent Card `name`.
-   - **Description:** Required. Published as the Agent Card `description`, which A2A requires.
-   - **Require authentication for Agent Card:** Optional (off by default so standard A2A clients can discover `agent-card.json` before authenticating; projects without an enabled A2A card always return `404`).
-4. Click **Save & continue**. On the **Connect** step, Fide displays copyable URLs for:
+1. Open **Settings → Sharing & access** → **External access** and click **+ A2A card**.
+2. Choose a project and configure its Agent Card:
+   - **Agent name:** Published as the Agent Card `name` (defaults to the project title).
+   - **Description:** Published as the Agent Card `description` (pre-filled with a default you can edit).
+   - **Require auth for Agent Card:** Optional (off by default so standard A2A clients can discover `agent-card.json` before authenticating; projects without A2A enabled always return `404`).
+3. Save to enable A2A and copy the project's URLs:
    - **A2A endpoint:** `https://<host>/a2a/<projectId>`
    - **Agent Card:** `https://<host>/a2a/<projectId>/.well-known/agent-card.json`
-5. Create a named **Environment API key** enabled for **A2A** (`fide_proj_...` or `fide_env_...`) with your chosen permission mode, turn limit (`30`–`3600s`), and thread visibility—or connect via OAuth 2.1. The secret is shown once; store it only on your backend, never in browser code. You can edit or toggle a project's A2A Agent Card and manage keys any time under **Settings → Sharing & access → External access**.
+4. OAuth-capable A2A apps can sign in directly from the Agent Card URL without a key. For scripts or backends, click **+ API key**, check **A2A** under **Protocols**, and choose your project scope, permission mode, turn limit (`30`–`3600s`), and thread visibility. The secret is shown once; store it only on your backend, never in browser code. You can edit or toggle a project's A2A Agent Card and manage keys any time under **Settings → Sharing & access → External access**.
 
 > External client turns run on this environment's signed-in provider account. For multi-user or customer-facing apps, use an API key or commercial provider account whose terms allow it.
 

@@ -3,25 +3,18 @@ import {
   ProjectId,
   ProviderInstanceId,
   type FideEnvironmentApiKey,
-  type FideProjectA2ACard,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   changedKeyAccessFields,
-  isA2ACardDraftDirty,
   isA2ACardDraftReady,
-  isSdkKeySetupReady,
-  keyCoversScope,
   keyDraftFromKey,
   keyDraftSettings,
   keyUpdateInput,
   newKeyDraft,
   normalizeAllowedOrigins,
   parseTurnLimitSeconds,
-  resolveSdkTargets,
-  resolveSelectedEnvironmentId,
-  resolveSelectedProjectId,
   selectClientProjects,
 } from "./clientSettings.logic";
 
@@ -40,14 +33,6 @@ const projects = [
   project("p1", envB, "Alpha"),
   project("scratch", envA, "Scratch", true),
 ];
-
-const savedCard: FideProjectA2ACard = {
-  projectId: ProjectId.make("p1"),
-  enabled: true,
-  title: "Alpha agent",
-  description: "Helps with Alpha",
-  requireAuthForCard: false,
-};
 
 const savedKey: FideEnvironmentApiKey = {
   id: "key-1",
@@ -69,65 +54,6 @@ describe("selectClientProjects", () => {
     expect(selectClientProjects(projects, envB)).toEqual([
       { environmentId: envB, projectId: "p1", title: "Alpha" },
     ]);
-  });
-});
-
-describe("resolveSelectedEnvironmentId", () => {
-  it("prefers explicit pick, then requested filter, then lone environment", () => {
-    const two = [{ environmentId: envA }, { environmentId: envB }];
-    expect(resolveSelectedEnvironmentId(two, envB, envA)).toBe(envB);
-    expect(resolveSelectedEnvironmentId(two, null, envA)).toBe(envA);
-    expect(resolveSelectedEnvironmentId(two, null, null)).toBeNull();
-    expect(resolveSelectedEnvironmentId([{ environmentId: envA }], null, null)).toBe(envA);
-    expect(resolveSelectedEnvironmentId([], envA, envB)).toBeNull();
-  });
-});
-
-describe("resolveSelectedProjectId", () => {
-  it("prefers explicit pick, then requested project, then lone project", () => {
-    const listA = selectClientProjects(projects, envA);
-    const listB = selectClientProjects(projects, envB);
-    expect(resolveSelectedProjectId(listA, ProjectId.make("p2"), ProjectId.make("p1"))).toBe("p2");
-    expect(resolveSelectedProjectId(listA, null, ProjectId.make("p2"))).toBe("p2");
-    expect(resolveSelectedProjectId(listA, null, null)).toBeNull();
-    expect(resolveSelectedProjectId(listB, null, null)).toBe("p1");
-    expect(resolveSelectedProjectId(listB, ProjectId.make("p2"), null)).toBe("p1");
-  });
-});
-
-describe("resolveSdkTargets", () => {
-  it("resolves all-projects scope as an environment-wide key covering every project", () => {
-    const listA = selectClientProjects(projects, envA);
-    const resolved = resolveSdkTargets(listA, "all", null, null);
-    expect(resolved.targets.map((t) => t.projectId)).toEqual(["p1", "p2"]);
-    expect(resolved.keyScope).toEqual({ kind: "environment" });
-    expect(resolveSdkTargets([], "all", null, null).keyScope).toBeNull();
-  });
-
-  it("resolves selected-projects scope from explicit picks, requested project, or lone project", () => {
-    const listA = selectClientProjects(projects, envA);
-    const listB = selectClientProjects(projects, envB);
-
-    const requested = resolveSdkTargets(listA, "selected", null, ProjectId.make("p2"));
-    expect(requested.targets.map((t) => t.projectId)).toEqual(["p2"]);
-    expect(requested.keyScope).toEqual({ kind: "projects", projectIds: ["p2"] });
-
-    const multi = resolveSdkTargets(
-      listA,
-      "selected",
-      [ProjectId.make("p2"), ProjectId.make("p1"), ProjectId.make("missing")],
-      null,
-    );
-    expect(multi.targets.map((t) => t.projectId)).toEqual(["p1", "p2"]);
-    expect(multi.keyScope).toEqual({ kind: "projects", projectIds: ["p1", "p2"] });
-
-    const none = resolveSdkTargets(listA, "selected", [], null);
-    expect(none.targets).toEqual([]);
-    expect(none.keyScope).toBeNull();
-
-    const lone = resolveSdkTargets(listB, "selected", null, null);
-    expect(lone.targets.map((t) => t.projectId)).toEqual(["p1"]);
-    expect(lone.keyScope).toEqual({ kind: "projects", projectIds: ["p1"] });
   });
 });
 
@@ -251,57 +177,6 @@ describe("changedKeyAccessFields", () => {
   });
 });
 
-describe("keyCoversScope", () => {
-  const p1 = ProjectId.make("p1");
-  const p2 = ProjectId.make("p2");
-  const environmentKey = { ...savedKey, scope: { kind: "environment" } as const };
-
-  it("requires an environment-wide key for an all-projects setup", () => {
-    expect(keyCoversScope(environmentKey, { kind: "environment" }, [p1, p2])).toBe(true);
-    expect(keyCoversScope(savedKey, { kind: "environment" }, [p1])).toBe(false);
-  });
-
-  it("requires every selected project to be reachable", () => {
-    const scope = { kind: "projects", projectIds: [p1, p2] } as const;
-    expect(keyCoversScope(environmentKey, scope, [p1, p2])).toBe(true);
-    expect(keyCoversScope(savedKey, scope, [p1, p2])).toBe(false);
-    expect(keyCoversScope(savedKey, { kind: "projects", projectIds: [p1] }, [p1])).toBe(true);
-  });
-});
-
-describe("isSdkKeySetupReady", () => {
-  const customModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" };
-  const draft = {
-    name: "Backend",
-    accessLevel: "auto" as const,
-    turnLimitSeconds: "600",
-    modelSelection: undefined,
-  };
-
-  it("requires a name, permissions, and a valid turn limit", () => {
-    expect(isSdkKeySetupReady(draft, { hasProjectDefaultModel: true })).toBe(true);
-    expect(isSdkKeySetupReady({ ...draft, name: " " }, { hasProjectDefaultModel: true })).toBe(
-      false,
-    );
-    expect(
-      isSdkKeySetupReady({ ...draft, accessLevel: null }, { hasProjectDefaultModel: true }),
-    ).toBe(false);
-    expect(
-      isSdkKeySetupReady({ ...draft, turnLimitSeconds: "10" }, { hasProjectDefaultModel: true }),
-    ).toBe(false);
-  });
-
-  it("requires an explicit model when a project has no default model", () => {
-    expect(isSdkKeySetupReady(draft, { hasProjectDefaultModel: false })).toBe(false);
-    expect(
-      isSdkKeySetupReady(
-        { ...draft, modelSelection: customModel },
-        { hasProjectDefaultModel: false },
-      ),
-    ).toBe(true);
-  });
-});
-
 describe("A2A Agent Card drafts", () => {
   const draft = {
     title: "Alpha agent",
@@ -314,13 +189,5 @@ describe("A2A Agent Card drafts", () => {
     expect(isA2ACardDraftReady({ ...draft, title: "   " })).toBe(false);
     expect(isA2ACardDraftReady({ ...draft, description: "  " })).toBe(false);
     expect(isA2ACardDraftReady({ ...draft, title: "x".repeat(201) })).toBe(false);
-  });
-
-  it("is dirty when unpublished, off, or edited", () => {
-    expect(isA2ACardDraftDirty(savedCard, draft)).toBe(false);
-    expect(isA2ACardDraftDirty(savedCard, { ...draft, requireAuthForCard: true })).toBe(true);
-    expect(isA2ACardDraftDirty(savedCard, { ...draft, description: "Other" })).toBe(true);
-    expect(isA2ACardDraftDirty({ ...savedCard, enabled: false }, draft)).toBe(true);
-    expect(isA2ACardDraftDirty(undefined, draft)).toBe(true);
   });
 });
