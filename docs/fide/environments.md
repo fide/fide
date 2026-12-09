@@ -41,13 +41,13 @@ curl -fsSL https://fide.work/install.sh | sh
 
 2. Run `fide connect` on the computer and approve it in your browser. On a headless or SSH host, run `fide connect --headless` and enter the code at `fide.work/connect/device`.
 3. On the approval page, pick the workspace (defaults to your current one) and who can access it:
-   - **Only me (default):** Private to you in that workspace; teammates do not see it.
-   - **Workspace members (owners only):** Every member of the workspace can see and use the computer.
+   - **Personal (default):** Only you in that workspace can see and use the computer; your own provider sign-in works.
+   - **Shared (owners only):** Every member of the workspace can see and use the computer; teammates need an API key, Bedrock, or Vertex to send messages.
 4. In **Settings → Environments**, choose **Add** once. After that, it reconnects automatically in every browser where you're signed in to that workspace.
 
 The installer places files in `~/.fide` and puts `fide` in `~/.local/bin`. Run `fide update` directly on your computer—or click the one-click update button in the Fide sidebar whenever a newer release is available for a connected cloud sandbox or background-service computer.
 
-To switch between **Only me** and **Workspace members**, choose **Unlink from Fide Connect…** in the environment’s `⋯` menu and run `fide connect` again. Revoke existing sessions under **Settings → Sharing & access → Authorized clients**.
+To switch between **Personal** and **Shared**, choose **Unlink from Fide Connect…** in the environment’s `⋯` menu and run `fide connect` again. Revoke existing sessions under **Settings → Sharing & access → Authorized clients**.
 
 > **Relay encryption:** `fide connect` tunnels through Cloudflare and the Fide relay. Traffic is encrypted in transit but decrypted at Cloudflare, so it is not end-to-end encrypted. For direct connections (for example over Tailscale), use **Add environment → Remote link** or **SSH** in the desktop app instead.
 
@@ -58,7 +58,7 @@ Sharing an environment gives teammates access to its projects, threads, and file
 - **Computers shared through Fide Connect.** The person who linked the computer can still use their own provider sign-in on it. To send messages directly, teammates need a supported usage-billed credential configured on that computer, such as a provider API key, Amazon Bedrock, or Google Cloud Vertex AI. A per-user sign-in on a Team or Enterprise plan doesn’t count.
 - **Workspace cloud sandboxes.** Everyone needs a supported usage-billed credential configured in the sandbox, including the person who created it.
 
-These rules don’t change provider sign-in on **Only me** computers or on computers that aren’t shared through Fide Connect. If you can open a thread but can’t send a message, ask the environment owner to configure a supported credential. To use your own provider sign-in, run the agent in your own environment.
+These rules don’t change provider sign-in on **Personal** computers or on computers that aren’t shared through Fide Connect. If you can open a thread but can’t send a message, ask the environment owner to configure a supported credential. To use your own provider sign-in, run the agent in your own environment.
 
 ## Choose who hosts new sandboxes
 

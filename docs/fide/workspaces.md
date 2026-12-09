@@ -29,8 +29,8 @@ Open **Settings → Members** to manage who belongs to the workspace:
 
 > Access is granted per **environment**, not per project or chat. Anyone who can connect to a sandbox or shared computer can see its projects, threads, and files. Who can send messages depends on [provider access on shared environments](./environments.md#provider-access-on-shared-environments).
 
-- **Members** see and connect to the workspace's cloud sandboxes and any `Shared` (`Workspace members`) `fide connect` computers, pause or resume sandboxes, and view the workspace's default sandbox pause time in **Settings → Hosting**.
-- **Owners** additionally manage workspace details and members, connect sandbox hosting accounts, create, rename, or delete sandboxes, link computers as `Workspace members`, and unlink shared Fide Connect machines.
-- **`Only me` computers** let you link a personal machine into a team workspace so you can use it alongside team sandboxes without giving teammates access to it. See [Cloud sandboxes and connected computers](./environments.md#connect-your-own-computer-with-fide-connect).
+- **Members** see and connect to the workspace's cloud sandboxes and any `Shared` `fide connect` computers, pause or resume sandboxes, and view the workspace's default sandbox pause time in **Settings → Hosting**.
+- **Owners** additionally manage workspace details and members, connect sandbox hosting accounts, create, rename, or delete sandboxes, link computers as `Shared`, and unlink shared Fide Connect machines.
+- **`Personal` computers** let you link a personal machine into a team workspace so you can use it alongside team sandboxes without giving teammates access to it. See [Cloud sandboxes and connected computers](./environments.md#connect-your-own-computer-with-fide-connect).
 
 **Settings → Environments** lists the machines and sandboxes in the active workspace (and lets you add, connect, hide, remove, or unlink them). **Settings → Sharing & access** controls how one connected server accepts inbound connections—pairing links, authorized clients, network exposure, and tunnels. You can jump straight to it from a connected environment's `⋯` menu.

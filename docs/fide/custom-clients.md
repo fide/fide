@@ -26,7 +26,7 @@ Client SDK access is controlled per **Environment API key**—there is no per-pr
    - **Allowed browser origins (CORS):** List each exact browser origin that will stream with this key—scheme, host, and optional port, with no path (for example `https://app.example.com` and `http://localhost:5173`).
 4. Create the key (`fide_proj_...` or `fide_env_...`). The secret is shown once; store it only on your app's backend, never in browser code. Copy your endpoint URL (`https://<host>/api/client/<projectId>`). You can toggle a key on/off, edit its settings, or revoke it any time under **Settings → Sharing & access → External access**.
 
-> External client turns run on this environment's signed-in provider account. For multi-user or customer-facing apps, use an API key or commercial provider account whose terms allow it.
+> External client turns run on this environment's signed-in provider account. A **Personal** app that only you use can keep using it; a **Shared** app (teammates, customers, or end users) needs an API key, Bedrock, or Vertex account whose terms allow it.
 
 ## Connect with `@fide-work/client`
 
