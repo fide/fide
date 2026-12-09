@@ -204,9 +204,7 @@ const makeSource = (input: {
           Layer.succeed(SourceControlBuiltInDrivers.SourceControlDrivers, {
             kinds: [githubDefinition.kind],
             get: (kind) => Effect.succeed(kind === githubDefinition.kind ? instance : null),
-            loaded: () => [
-              { driver: { kind: githubDefinition.kind, definition: githubDefinition }, instance },
-            ],
+            loaded: () => [instance],
           }),
         ),
         Layer.provideMerge(

@@ -59,15 +59,40 @@ const cast = <T>(value: unknown) => value as T;
 
 const instructionSamples = (): ReadonlyArray<Sample> => {
   const states: ReadonlyArray<readonly [string, T3AcpInstructionState]> = [
-    ["default, no MCP", { interactionMode: "default", hasT3Mcp: false, hasDeviceTools: false }],
-    ["default", { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: false }],
-    ["plan, devices", { interactionMode: "plan", hasT3Mcp: true, hasDeviceTools: true }],
+    [
+      "default, no MCP",
+      {
+        interactionMode: "default",
+        hasT3Mcp: false,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    ],
+    [
+      "default",
+      {
+        interactionMode: "default",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    ],
+    [
+      "plan, devices",
+      {
+        interactionMode: "plan",
+        hasT3Mcp: true,
+        hasDeviceTools: true,
+        hasBrowserTools: true,
+      },
+    ],
     [
       "deferred proxy, devices",
       {
         interactionMode: "default",
         hasT3Mcp: true,
         hasDeviceTools: true,
+        hasBrowserTools: true,
         toolExposure: "deferred-proxy",
       },
     ],
@@ -95,17 +120,19 @@ const instructionSamples = (): ReadonlyArray<Sample> => {
       text: t3AcpPromptWithInstructions({ prompt: "Fix the build.", state }),
     })),
     ...[
-      [false, false],
-      [true, false],
-      [true, true],
-    ].map(([hasT3Mcp, hasDeviceTools]) => ({
-      source: `t3OrchestrationPrompt(mcp ${hasT3Mcp}, devices ${hasDeviceTools})`,
+      [false, false, false],
+      [true, false, false],
+      [true, true, true],
+    ].map(([hasT3Mcp, hasDeviceTools, hasBrowserTools]) => ({
+      source: `t3OrchestrationPrompt(mcp ${hasT3Mcp}, devices ${hasDeviceTools}, browser ${hasBrowserTools})`,
       text: t3OrchestrationPrompt({
         prompt: "Fix the build.",
         hasT3Mcp: hasT3Mcp!,
         hasDeviceTools: hasDeviceTools!,
+        hasBrowserTools: hasBrowserTools!,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
         providerInstructions: "Use the provider's own tools.",
       }),
     })),
@@ -115,13 +142,15 @@ const instructionSamples = (): ReadonlyArray<Sample> => {
         prompt: "Fix the build.",
         hasT3Mcp: true,
         hasDeviceTools: true,
+        hasBrowserTools: false,
         orchestrationDelivered: true,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
       }),
     },
     {
       source: "t3OrchestrationSystemPrompt",
-      text: t3OrchestrationSystemPrompt(true, true) ?? "",
+      text: t3OrchestrationSystemPrompt(true, true, true) ?? "",
     },
     { source: "PULL_REQUEST_LINKING_INSTRUCTIONS", text: PULL_REQUEST_LINKING_INSTRUCTIONS },
     ...(["off", "on-request", "auto"] as const).map((agentFeedback) => ({

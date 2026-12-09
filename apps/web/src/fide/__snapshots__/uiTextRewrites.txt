@@ -62,8 +62,8 @@ apps/web/src/components/CommandPalette.tsx
   - "An agent investigates a T3 Code problem and helps file an issue"
   + "An agent investigates a Fide problem and helps file an issue"
 apps/web/src/components/CommandPalette.tsx
-  - "Use T3 Code in another app (MCP, A2A, SDK)"
-  + "Use Fide in another app (MCP, A2A, SDK)"
+  - "Use T3 Code in another app (MCP)"
+  + "Use Fide in another app (MCP)"
 apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx
   - "T3 Connect"
   + "Fide Connect"
@@ -299,8 +299,8 @@ apps/web/src/components/issue/IssuesPage.tsx
   - "Update this environment's T3 Code server to browse issues."
   + "Update this environment's Fide server to browse issues."
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
-  - "Use T3 Code in another app"
-  + "Use Fide in another app"
+  - "Use T3 Code in another app (MCP)"
+  + "Use Fide in another app (MCP)"
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "T3 Code"
   + "Fide"
@@ -313,6 +313,9 @@ apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "Can't check T3 Connect on "
   + "Can't check Fide Connect on "
+apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
+  - "Checking T3 Connect…"
+  + "Checking Fide Connect…"
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "Sign in to T3 Connect"
   + "Sign in to Fide Connect"
@@ -329,17 +332,14 @@ apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "Turn on T3 Connect for "
   + "Turn on Fide Connect for "
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
-  - "T3 Connect gives "
-  + "Fide Connect gives "
-apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "Your T3 Connect account is out of tunnels."
   + "Your Fide Connect account is out of tunnels."
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "t3 connect link"
   + "fide connect link"
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
-  - "\n                    Restart T3 Code on "
-  + "\n                    Restart Fide on "
+  - "\n                  Restart T3 Code on "
+  + "\n                  Restart Fide on "
 apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
   - "When the app opens the sign-in page, choose what it may do and approve with your T3 Connect account."
   + "When the app opens the sign-in page, choose what it may do and approve with your Fide Connect account."
@@ -1100,6 +1100,9 @@ apps/desktop/src/backend/DesktopBackendPool.ts
   - "This T3 home is unavailable"
   + "This Fide home is unavailable"
 apps/desktop/src/backend/DesktopHomeOwner.ts
+  - "stopping a server launched over SSH to use this T3 home"
+  + "stopping a server launched over SSH to use this Fide home"
+apps/desktop/src/backend/DesktopHomeOwner.ts
   - "Another T3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server."
   + "Another Fide server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `fide update`. If the older launcher cannot update, run `fide service uninstall` and optionally reinstall with `fide service install` from a current CLI. Use `npx fide@latest` if `fide` is missing or outdated, and pass `--base-dir` with the service's Fide home to each command. Then reopen Fide. You can also set a separate T3CODE_HOME and pair with the running server."
 apps/desktop/src/backend/DesktopHomeOwner.ts
@@ -1292,6 +1295,15 @@ packages/client-runtime/src/connection/diagnosis.ts
   - " runs an older T3 Code"
   + " runs an older Fide"
 packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Code on "
+  + "Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Connect rejected this device's sign-in proof"
+  + "Fide Connect rejected this device's sign-in proof"
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Code on "
+  + "Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
   - " is not linked to your T3 Connect account"
   + " is not linked to your Fide Connect account"
 packages/client-runtime/src/connection/diagnosis.ts
@@ -1340,6 +1352,15 @@ packages/client-runtime/src/connection/diagnosis.ts
   - "Update T3 Code on "
   + "Update Fide on "
 packages/client-runtime/src/connection/diagnosis.ts
+  - " expired. Retry, or sign out of T3 Connect and sign in again."
+  + " expired. Retry, or sign out of Fide Connect and sign in again."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Retry. If it keeps failing, sign out of T3 Connect and sign in again."
+  + "Retry. If it keeps failing, sign out of Fide Connect and sign in again."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "Retry. If it keeps failing, sign out of T3 Connect and sign in again."
+  + "Retry. If it keeps failing, sign out of Fide Connect and sign in again."
+packages/client-runtime/src/connection/diagnosis.ts
   - "Check that this device is signed in to the same T3 Connect account as the host."
   + "Check that this device is signed in to the same Fide Connect account as the host."
 packages/client-runtime/src/connection/diagnosis.ts
@@ -1369,6 +1390,15 @@ packages/client-runtime/src/connection/diagnosis.ts
 packages/client-runtime/src/connection/diagnosis.ts
   - "A VPN, firewall, or ad blocker on this device can block T3 Connect."
   + "A VPN, firewall, or ad blocker on this device can block Fide Connect."
+packages/client-runtime/src/connection/diagnosis.ts
+  - " does not grant the required access. Retry, or sign out of T3 Connect and sign in again."
+  + " does not grant the required access. Retry, or sign out of Fide Connect and sign in again."
+packages/client-runtime/src/connection/diagnosis.ts
+  - "T3 Code on "
+  + "Fide on "
+packages/client-runtime/src/connection/diagnosis.ts
+  - " did not accept this device's sign-in. Retry, or sign out of T3 Connect and sign in again."
+  + " did not accept this device's sign-in. Retry, or sign out of Fide Connect and sign in again."
 packages/client-runtime/src/connection/diagnosis.ts
   - "Make sure T3 Code is running on "
   + "Make sure Fide is running on "
