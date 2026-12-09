@@ -175,6 +175,7 @@ import {
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
 import { EventSinkV2 } from "./EventSink.ts";
+import { isTrustedSuggestionGuestAttribution } from "../fide/suggestions/ThreadSuggestionRpc.ts";
 import {
   decideGuestMessageSend,
   guestShareAfterCancelledSend,
@@ -17556,7 +17557,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : yield* emitGuestMessageSent(command, command.guestMessageId, thread, events);
         const dispatched =
           guestSend === undefined
-            ? withoutGuestAttribution(command)
+            ? isTrustedSuggestionGuestAttribution(command.context?.guest)
+              ? command
+              : withoutGuestAttribution(command)
             : {
                 ...command,
                 text: guestSend.text,

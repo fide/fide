@@ -59,18 +59,6 @@ export function useFideThreadSuggestions(
   return AsyncResult.getOrElse(result, () => EMPTY_SNAPSHOT);
 }
 
-/** Shown above the composer input when a teammate's selected provider is in Suggest mode. */
-export function FideSuggestModeBar() {
-  return (
-    <div
-      role="status"
-      className="flex items-center justify-between gap-2 border-b border-dashed border-guest/40 bg-guest-surface/35 px-3 py-1.5 text-xs text-guest-foreground sm:px-4"
-    >
-      <span>Suggesting a message. The environment owner can send or dismiss it.</span>
-    </div>
-  );
-}
-
 /**
  * Pending teammate suggestions at the bottom of the timeline, matching Guest links' dashed bubble
  * treatment: the environment owner can Send or Dismiss, and the author can Withdraw.

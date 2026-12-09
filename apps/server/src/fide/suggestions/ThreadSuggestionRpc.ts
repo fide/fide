@@ -9,6 +9,9 @@ import {
   type FideSuggestionsSubscribeInput,
   type FideThreadSuggestion,
   type FideThreadSuggestionsSnapshot,
+  type GuestMessageAttribution,
+  GuestMessageId,
+  GuestShareId,
   MessageId,
   type OrchestrationV2ServerCommand,
   type ThreadId,
@@ -24,14 +27,19 @@ import { guardTurnCommand, type ProviderTurnGuard } from "../providerTurnGuard.t
 import { FideTurnGate, type FideTurnGateShape } from "../turnGate.ts";
 import type { ThreadSuggestionStore, ThreadSuggestionStoreError } from "./ThreadSuggestionStore.ts";
 
-/**
- * Formats a teammate's suggested message for the agent, naming the author so the agent does not
- * mistake it for the owner's own words and so a suggestion cannot trigger a slash command.
- */
+const trustedSuggestionGuestAttributions = new WeakSet<GuestMessageAttribution>();
+
+export function isTrustedSuggestionGuestAttribution(
+  guest: GuestMessageAttribution | undefined,
+): boolean {
+  return guest !== undefined && trustedSuggestionGuestAttributions.has(guest);
+}
+
+/** Returns the teammate's suggested message text verbatim once approved by the environment owner. */
 export function formatSuggestedMessagePrompt(
   suggestion: Pick<FideThreadSuggestion, "authorName" | "text">,
 ): string {
-  return `Message suggested by ${suggestion.authorName}, sent by the owner:\n\n${suggestion.text}`;
+  return suggestion.text;
 }
 
 const toRpcError = (error: ThreadSuggestionStoreError) =>
@@ -182,6 +190,13 @@ export function makeThreadSuggestionRpcHandlers(
 
           // Deterministic per-suggestion commandId ensures retries replay idempotently.
           const commandId = CommandId.make(`fide:suggestion:${suggestion.id}`);
+          const guest: GuestMessageAttribution = {
+            guestMessageId: GuestMessageId.make(suggestion.id),
+            name: suggestion.authorName,
+            text: suggestion.text,
+            shareId: GuestShareId.make("fide-suggestion"),
+          };
+          trustedSuggestionGuestAttributions.add(guest);
           const command: Extract<
             OrchestrationV2ServerCommand,
             { readonly type: "message.dispatch" }
@@ -192,6 +207,7 @@ export function makeThreadSuggestionRpcHandlers(
             messageId: MessageId.make(commandId),
             text: formatSuggestedMessagePrompt(suggestion),
             attachments: [],
+            context: { version: 1, records: [], guest },
             dispatchMode: { type: "queue_after_active" },
             createdBy: "user",
             creationSource: "web",

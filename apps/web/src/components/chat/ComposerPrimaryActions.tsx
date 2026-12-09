@@ -440,6 +440,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;
+  const isSuggestAction = suggestingMessage && !showResume && !isEditingQueuedMessage;
   const sendButton = (
     <button
       type={showResume ? "button" : "submit"}
@@ -448,6 +449,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         stageBackdropVariant
           ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110 disabled:opacity-64"
           : "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground",
+        isSuggestAction && "border border-dashed border-guest/65",
       )}
       {...pointerFocusProps}
       onClick={(event) => {
