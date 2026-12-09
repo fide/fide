@@ -241,12 +241,14 @@ it.effect(
         });
 
         const { key } = yield* store.createKey(projectKeyInput([projectA, projectB], "Catalina"));
-        // Rename, turn limit, model, and widening keep open streams.
+        // Rename, turn limit, model, and widening access/visibility/origins keep open streams.
         yield* store.updateKey({
           ...base(key.id, "Renamed"),
           turnLimitSeconds: 90,
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
           allowedOrigins: ["https://app.example.com"],
+          accessLevel: "full-access",
+          threadVisibility: "all-threads",
         });
         assert.deepStrictEqual(events, []);
 
@@ -256,7 +258,7 @@ it.effect(
           { protocols: ["mcp", "a2a"] },
           { scope: { kind: "projects", projectIds: [projectA] } },
           { accessLevel: "read-only" },
-          { threadVisibility: "all-threads" },
+          { threadVisibility: "own-threads" },
         ];
         for (const reduction of reductions) {
           // Restore full access first so each change is one reduction.
@@ -264,11 +266,14 @@ it.effect(
             ...base(key.id, "Renamed"),
             allowedOrigins: ["https://app.example.com"],
             accessLevel: "auto",
+            threadVisibility: "all-threads",
           });
           events.length = 0;
           yield* store.updateKey({
             ...base(key.id, "Renamed"),
             allowedOrigins: ["https://app.example.com"],
+            accessLevel: "auto",
+            threadVisibility: "all-threads",
             ...reduction,
           });
           assert.deepStrictEqual(

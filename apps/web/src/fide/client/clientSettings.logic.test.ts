@@ -212,20 +212,42 @@ describe("keyUpdateInput", () => {
 });
 
 describe("changedKeyAccessFields", () => {
-  it("lists only the settings that drop open streams", () => {
+  it("lists only narrowed settings that drop open streams", () => {
     const draft = keyDraftFromKey(savedKey);
     expect(changedKeyAccessFields(savedKey, draft)).toEqual([]);
     expect(
       changedKeyAccessFields(savedKey, { ...draft, name: "Renamed", turnLimitSeconds: "900" }),
     ).toEqual([]);
+    // Widening never drops open streams.
     expect(
       changedKeyAccessFields(savedKey, {
         ...draft,
         scopeMode: "environment",
-        accessLevel: "read-only",
-        protocols: ["sdk"],
+        accessLevel: "full-access",
+        threadVisibility: "all-threads",
+        protocols: ["mcp", "sdk", "a2a"],
+        allowedOriginsText: "https://app.example.com\nhttps://other.example.com",
       }),
-    ).toEqual(["projects", "permissions", "protocols"]);
+    ).toEqual([]);
+    // Narrowing each field reports it.
+    expect(
+      changedKeyAccessFields(
+        {
+          ...savedKey,
+          scope: { kind: "environment" },
+          threadVisibility: "all-threads",
+        },
+        {
+          ...draft,
+          scopeMode: "projects",
+          projectIds: [ProjectId.make("p1")],
+          accessLevel: "read-only",
+          threadVisibility: "own-threads",
+          protocols: ["sdk"],
+          allowedOriginsText: "",
+        },
+      ),
+    ).toEqual(["projects", "permissions", "thread visibility", "protocols", "allowed origins"]);
   });
 });
 

@@ -166,6 +166,97 @@ const scopeLosesAccess = (
   return previous.projectIds.some((id) => !next.projectIds.includes(id));
 };
 
+export class ClientAccessStoreError extends Schema.TaggedError<ClientAccessStoreError>()(
+  "ClientAccessStoreError",
+  {
+    /** What is wrong and what to change. */
+    problem: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.problem;
+  }
+}
+
+const KeyPrefixKind = Schema.Literals(["env", "proj"]);
+type KeyPrefixKind = typeof KeyPrefixKind.Type;
+
+const StoredKey = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  salt: Schema.String,
+  /** base64url SHA-256 of `salt || secret`; the secret itself is never written. */
+  hash: Schema.String,
+  /** Minted secret prefix kind (`fide_env_` vs `fide_proj_`), preserved if `scope` is later edited. */
+  prefixKind: Schema.optionalKey(KeyPrefixKind),
+  enabled: Schema.Boolean,
+  scope: FideEnvironmentApiKeyScope,
+  threadVisibility: FideClientThreadVisibility,
+  accessLevel: AuthMcpClientAccess,
+  protocols: Schema.Array(FideExternalProtocol),
+  turnLimitSeconds: FideClientTurnLimitSeconds,
+  allowedOrigins: FideClientAllowedOrigins,
+  modelSelection: Schema.optionalKey(ModelSelection),
+  createdAt: Schema.String,
+  lastUsedAt: Schema.optionalKey(Schema.String),
+});
+type StoredKey = typeof StoredKey.Type;
+
+const RecordFile = Schema.Struct({
+  version: Schema.Literal(recordVersion),
+  keys: Schema.Array(StoredKey),
+  a2aCards: Schema.Array(FideProjectA2ACard),
+});
+const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
+
+interface LoadedRecord {
+  readonly keys: ReadonlyArray<StoredKey>;
+  readonly a2aCards: ReadonlyArray<FideProjectA2ACard>;
+}
+
+const resolvePrefixKind = (key: Pick<StoredKey, "prefixKind" | "scope">): KeyPrefixKind =>
+  key.prefixKind ?? (key.scope.kind === "environment" ? "env" : "proj");
+
+const keyPrefix = (prefixKind: KeyPrefixKind, id: string) =>
+  prefixKind === "env" ? `fide_env_${id}_` : `fide_proj_${id}_`;
+
+const toHex = (bytes: Uint8Array) =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
+
+const shouldUpdateLastUsed = (lastUsedAt: string | undefined, nowMs: number): boolean => {
+  if (lastUsedAt === undefined) return true;
+  const parsed = Date.parse(lastUsedAt);
+  return Number.isNaN(parsed) || nowMs - parsed >= LAST_USED_THROTTLE_MS;
+};
+
+const toKey = (key: StoredKey): FideEnvironmentApiKey => ({
+  id: key.id,
+  name: key.name,
+  prefix: keyPrefix(resolvePrefixKind(key), key.id),
+  enabled: key.enabled,
+  scope: key.scope,
+  threadVisibility: key.threadVisibility,
+  accessLevel: key.accessLevel,
+  protocols: key.protocols,
+  turnLimitSeconds: key.turnLimitSeconds,
+  allowedOrigins: key.allowedOrigins,
+  ...(key.modelSelection !== undefined ? { modelSelection: key.modelSelection } : {}),
+  createdAt: key.createdAt,
+  ...(key.lastUsedAt !== undefined ? { lastUsedAt: key.lastUsedAt } : {}),
+});
+
+/** True when `next` no longer reaches something `previous` did. */
+const scopeLosesAccess = (
+  previous: FideEnvironmentApiKeyScope,
+  next: FideEnvironmentApiKeyScope,
+): boolean => {
+  if (next.kind === "environment") return false;
+  if (previous.kind === "environment") return true;
+  return previous.projectIds.some((id) => !next.projectIds.includes(id));
+};
+
 /** True when a settings change should end the key's open streams and runs. */
 const accessReduced = (previous: StoredKey, next: StoredKey): boolean =>
   (previous.enabled && !next.enabled) ||

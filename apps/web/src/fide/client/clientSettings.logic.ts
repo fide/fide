@@ -268,22 +268,33 @@ export function keyUpdateInput(
   };
 }
 
-/** The settings whose change drops streams already open on a key. */
+const ACCESS_LEVEL_RANK: Record<AuthMcpClientAccess, number> = {
+  "read-only": 0,
+  "approval-required": 1,
+  "auto-accept-edits": 2,
+  auto: 3,
+  "full-access": 4,
+};
+
+/** Fields whose narrowing will disconnect active streams using `key` (mirrors server `accessReduced`). */
 export function changedKeyAccessFields(key: FideEnvironmentApiKey, draft: KeyDraft): string[] {
-  const savedProjectIds = key.scope.kind === "projects" ? key.scope.projectIds : [];
-  const scopeChanged =
-    draft.scopeMode !== key.scope.kind ||
-    (draft.scopeMode === "projects" &&
-      (draft.projectIds.length !== savedProjectIds.length ||
-        draft.projectIds.some((id) => !savedProjectIds.includes(id))));
-  const protocolsChanged =
-    draft.protocols.length !== key.protocols.length ||
-    draft.protocols.some((protocol) => !key.protocols.includes(protocol));
+  const scopeReduced =
+    draft.scopeMode !== "environment" &&
+    (key.scope.kind === "environment" ||
+      key.scope.projectIds.some((id) => !draft.projectIds.includes(id)));
+  const protocolsReduced = key.protocols.some((protocol) => !draft.protocols.includes(protocol));
+  const nextOrigins = normalizeAllowedOrigins(draft.allowedOriginsText);
+  const originsReduced = key.allowedOrigins.some((origin) => !nextOrigins.includes(origin));
+  const accessReduced = ACCESS_LEVEL_RANK[draft.accessLevel] < ACCESS_LEVEL_RANK[key.accessLevel];
+  const visibilityReduced =
+    key.threadVisibility === "all-threads" && draft.threadVisibility === "own-threads";
+
   const fields: string[] = [];
-  if (scopeChanged) fields.push("projects");
-  if (draft.accessLevel !== key.accessLevel) fields.push("permissions");
-  if (draft.threadVisibility !== key.threadVisibility) fields.push("thread visibility");
-  if (protocolsChanged) fields.push("protocols");
+  if (scopeReduced) fields.push("projects");
+  if (accessReduced) fields.push("permissions");
+  if (visibilityReduced) fields.push("thread visibility");
+  if (protocolsReduced) fields.push("protocols");
+  if (originsReduced) fields.push("allowed origins");
   return fields;
 }
 

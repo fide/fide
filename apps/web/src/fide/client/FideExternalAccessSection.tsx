@@ -456,7 +456,7 @@ function EditKeyForm({
         : `${changedFields.slice(0, -1).join(", ")}, and ${changedFields[changedFields.length - 1]}`;
   const accessWarningMessage =
     changedFields.length > 0
-      ? `Changing ${changedSummary} disconnects active streams using this key.`
+      ? `Reducing ${changedSummary} disconnects active streams using this key.`
       : null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
