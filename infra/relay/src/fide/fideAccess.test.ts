@@ -64,6 +64,18 @@ describe("Fide relay access rules", () => {
     ).toBe(allowed);
   });
 
+  it("records linkOwnerUserId without granting personal machine access", () => {
+    const seedPrincipal = {
+      userId: WORKSPACE,
+      scope: "manage" as const,
+      linkOwnerUserId: ALICE,
+    };
+    expect(FideAccess.linkOwnerUserId(seedPrincipal)).toBe(ALICE);
+    expect(FideAccess.accessibleUserIds(seedPrincipal)).toEqual([WORKSPACE]);
+    expect(FideAccess.canManageOwner(seedPrincipal, ALICE)).toBe(false);
+    expect(FideAccess.canManageOwner(seedPrincipal, WORKSPACE)).toBe(true);
+  });
+
   it("raises the managed tunnel cap for shared workspace subjects only", () => {
     expect(FideAccess.defaultManagedTunnelLimit(WORKSPACE)).toBe(
       FideAccess.WORKSPACE_MANAGED_TUNNEL_LIMIT,

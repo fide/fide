@@ -84,6 +84,8 @@ export class EnvironmentLinker extends Context.Service<
       readonly userId: string;
       /** Fide: the linking token's personal subject, recorded as a `Shared` link's owner. */
       readonly personalUserId?: string;
+      /** Fide: explicit owner identity from a sandbox seed token (grants no personal relay access). */
+      readonly linkOwnerUserId?: string;
       readonly request: RelayEnvironmentLinkRequest;
     }) => Effect.Effect<
       {

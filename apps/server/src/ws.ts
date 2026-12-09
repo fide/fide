@@ -3587,15 +3587,50 @@ export const layerWsRpc = (
             );
             return { outcome };
           }),
-        [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
+        [WS_METHODS.providerAuthStart]: (input) =>
+          fideTurnGuard
+            .checkProviderAuth({
+              instanceId: input.instanceId,
+              operation: "start",
+              methodId: input.methodId,
+            })
+            .pipe(Effect.andThen(providerAuth.start(input, currentSessionId))),
         [WS_METHODS.providerAuthRespond]: (input) =>
           Effect.annotateCurrentSpan({ instanceId: input.instanceId }).pipe(
+            Effect.andThen(
+              fideTurnGuard.checkProviderAuth({
+                instanceId: input.instanceId,
+                operation: "respond",
+                credentialResponseOnly: input.response.type === "credentials",
+                alwaysBlockForNonOwner: input.response.type !== "credentials",
+              }),
+            ),
             Effect.andThen(providerAuth.respond(input, currentSessionId)),
           ),
         [WS_METHODS.providerAuthComplete]: (input) =>
-          providerAuth.complete(input, currentSessionId),
-        [WS_METHODS.chatGptReconnectProfile]: (input) => providerAuth.reconnectProfile(input),
-        [WS_METHODS.chatGptImportProfile]: (input) => providerAuth.importProfile(input),
+          fideTurnGuard
+            .checkProviderAuth({
+              instanceId: input.instanceId,
+              operation: "complete",
+              alwaysBlockForNonOwner: true,
+            })
+            .pipe(Effect.andThen(providerAuth.complete(input, currentSessionId))),
+        [WS_METHODS.chatGptReconnectProfile]: (input) =>
+          fideTurnGuard
+            .checkProviderAuth({
+              instanceId: input.instanceId,
+              operation: "reconnectProfile",
+              alwaysBlockForNonOwner: true,
+            })
+            .pipe(Effect.andThen(providerAuth.reconnectProfile(input))),
+        [WS_METHODS.chatGptImportProfile]: (input) =>
+          fideTurnGuard
+            .checkProviderAuth({
+              instanceId: input.instanceId,
+              operation: "importProfile",
+              alwaysBlockForNonOwner: true,
+            })
+            .pipe(Effect.andThen(providerAuth.importProfile(input))),
         [WS_METHODS.chatGptHandoffSubscribe]: (input) =>
           subscribeChatGptHandoff(input, currentSessionId),
         [WS_METHODS.providerAuthCancel]: (input) => providerAuth.cancel(input, currentSessionId),

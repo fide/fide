@@ -58,10 +58,10 @@ function parseScope(value: unknown): FideRelayTokenScope {
   return claimFailure("scope", "invalid");
 }
 
-function parsePersonalSub(value: unknown): string | undefined {
+function parseOptionalSubject(claim: string, value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "string" && value.length > 0) return value;
-  return claimFailure("fide_personal_sub", "invalid");
+  return claimFailure(claim, "invalid");
 }
 
 // Relay tokens (aud "fide-relay") are signed with a dedicated ES256 key published at
@@ -76,11 +76,13 @@ export function verifyFideBearerToken(config: FideRelayAuthConfig["Service"], to
         algorithms: ["ES256"],
         requiredClaims: ["sub", "exp"],
       });
-      const personalSub = parsePersonalSub(payload.fide_personal_sub);
+      const personalSub = parseOptionalSubject("fide_personal_sub", payload.fide_personal_sub);
+      const linkOwnerSub = parseOptionalSubject("fide_link_owner", payload.fide_link_owner);
       return {
         sub: payload.sub as string,
         scope: parseScope(payload.scope),
         ...(personalSub === undefined ? {} : { personalSub }),
+        ...(linkOwnerSub === undefined ? {} : { linkOwnerSub }),
       };
     },
     catch: (cause) => new FideTokenVerificationFailed({ cause }),

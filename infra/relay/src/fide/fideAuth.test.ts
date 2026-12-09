@@ -115,11 +115,29 @@ describe("Fide bearer token verification", () => {
     }),
   );
 
+  it.effect("reads fide_link_owner separately from fide_personal_sub", () =>
+    Effect.gen(function* () {
+      const token = yield* Effect.promise(() =>
+        sign({
+          sub: "workspace_acme",
+          extra: { scope: "manage", fide_link_owner: "workspace_acme:user_alice" },
+        }),
+      );
+      expect(yield* FideAuth.verifyFideBearerToken(config, token)).toEqual({
+        sub: "workspace_acme",
+        scope: "manage",
+        linkOwnerSub: "workspace_acme:user_alice",
+      });
+    }),
+  );
+
   it.effect.each([
     { claim: "scope", value: "admin" },
     { claim: "scope", value: ["manage"] },
     { claim: "fide_personal_sub", value: "" },
     { claim: "fide_personal_sub", value: 7 },
+    { claim: "fide_link_owner", value: "" },
+    { claim: "fide_link_owner", value: 7 },
   ])("rejects $claim $value", ({ claim, value }) =>
     Effect.gen(function* () {
       const token = yield* Effect.promise(() => sign({ extra: { [claim]: value } }));

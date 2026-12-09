@@ -11,6 +11,7 @@ import {
   type ProviderInstanceEnvironment,
   type ProviderInstanceId,
   type ProviderSessionId,
+  ProviderSetupError,
   type ThreadId,
 } from "@t3tools/contracts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
@@ -73,6 +74,9 @@ const dependencyError = (operation: string) => (cause: unknown) =>
 
 const UNVERIFIABLE_MESSAGE =
   "Fide couldn't check this shared environment's provider credentials, so it can't run turns for teammates right now. Try again, or hand this thread off to your own environment.";
+const OAUTH_SIGNIN_RESTRICTED_MESSAGE =
+  "Only the environment owner can sign in with a subscription on this shared environment. Use a usage-billed credential (API key, Amazon Bedrock, or Google Vertex AI) instead.";
+
 const SESSION_BUSY_MESSAGE =
   "This thread's provider credentials changed while a turn is running. Send again when the turn finishes.";
 
@@ -375,7 +379,57 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
     } satisfies FideProviderEligibilityResult;
   });
 
-  return { checkTurn, checkInstance, checkThread, eligibility };
+  /**
+   * Enforces owner-only subscription sign-in on `Shared` environments; commercial credential setup
+   * (Codex `apiKey`, Antigravity `gemini-api-key`/`agent-platform`) stays allowed.
+   */
+  const checkProviderAuth = Effect.fn("fide.providerTurnGuard.checkProviderAuth")(
+    function* (input: {
+      readonly instanceId: ProviderInstanceId;
+      readonly operation: string;
+      readonly methodId?: string | undefined;
+      readonly credentialResponseOnly?: boolean | undefined;
+      readonly alwaysBlockForNonOwner?: boolean | undefined;
+    }) {
+      const context = yield* deps.readContext.pipe(
+        Effect.mapError(
+          () =>
+            new ProviderSetupError({
+              instanceId: input.instanceId,
+              operation: input.operation,
+              detail: UNVERIFIABLE_MESSAGE,
+            }),
+        ),
+      );
+      if (providerEligibilityExemption(context) !== null) return;
+      const deny = () =>
+        new ProviderSetupError({
+          instanceId: input.instanceId,
+          operation: input.operation,
+          detail: OAUTH_SIGNIN_RESTRICTED_MESSAGE,
+        });
+      if (input.alwaysBlockForNonOwner) return yield* deny();
+      if (input.credentialResponseOnly) return;
+      const target = yield* deps.resolveAuthTarget(input.instanceId).pipe(Effect.option);
+      if (target._tag === "None") return yield* deny();
+      const { provider, input: authInput } = target.value;
+      const allowedCredentialFlow =
+        (provider === "codex" && input.methodId === "apiKey") ||
+        (provider === "antigravity" &&
+          (authInput.configuredAuthMethod === "gemini-api-key" ||
+            authInput.configuredAuthMethod === "agent-platform"));
+      if (!allowedCredentialFlow) return yield* deny();
+    },
+  );
+
+  return {
+    checkTurn,
+    checkInstance,
+    checkThread,
+    checkProviderAuth,
+    eligibility,
+    readContext: deps.readContext,
+  };
 }
 
 export type ProviderTurnGuard = ReturnType<typeof makeProviderTurnGuard>;

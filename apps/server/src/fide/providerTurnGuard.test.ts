@@ -19,7 +19,13 @@ import * as Option from "effect/Option";
 import { CLOUD_CONNECT_SUBJECT } from "../auth/EnvironmentAuth.ts";
 import type * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
-import { readCallerContext, recordMintIdentity, type FideCaller } from "./linkIdentity.ts";
+import {
+  fidePairingSubject,
+  readCallerContext,
+  recordMintIdentity,
+  recordOwnerIdentity,
+  type FideCaller,
+} from "./linkIdentity.ts";
 import { createProviderAuthInspector, type AuthFileSystem } from "./providerEligibility.ts";
 import {
   createWarmSessionCredentials,
@@ -367,6 +373,68 @@ describe("provider turn guard", () => {
       );
       assert.isTrue(Exit.isSuccess(yield* h.turn()));
     }),
+  );
+
+  it.effect("identifies sandbox creator and teammate over direct Fide pairing sessions", () =>
+    Effect.gen(function* () {
+      const h = harness();
+      // Even before CLOUD_LINKED_USER_ID is written, sandbox pairing records workspace ownership.
+      yield* recordOwnerIdentity(h.secrets, {
+        linkUserId: WORKSPACE_LINK,
+        ownerUserId: OWNER,
+      });
+      h.claudeLogin("max", 1);
+
+      h.state.caller = { session: { subject: fidePairingSubject(OWNER) }, isLoopback: false };
+      assert.isTrue(Exit.isSuccess(yield* h.turn()));
+      assert.isFalse((yield* h.guard.eligibility()).restricted);
+
+      h.state.caller = { session: { subject: fidePairingSubject(TEAMMATE) }, isLoopback: false };
+      assert.strictEqual(rejection(yield* h.turn()).reason, "personal-oauth");
+      const teammateCtx = yield* h.guard.readContext;
+      assert.strictEqual(teammateCtx.callerUserId, TEAMMATE);
+      assert.strictEqual(teammateCtx.ownerUserId, OWNER);
+    }),
+  );
+
+  it.effect(
+    "blocks non-owner subscription sign-in on Shared environments while allowing owner",
+    () =>
+      Effect.gen(function* () {
+        const h = harness();
+        yield* h.link(WORKSPACE_LINK);
+        yield* h.mint({ thumbprint: "owner-key", ownerUserId: OWNER, callerUserId: OWNER });
+        yield* h.mint({ thumbprint: "mate-key", ownerUserId: OWNER, callerUserId: TEAMMATE });
+
+        h.state.caller = connectCaller("owner-key");
+        assert.isTrue(
+          Exit.isSuccess(
+            yield* h.guard
+              .checkProviderAuth({ instanceId: CLAUDE, operation: "start", methodId: "claudeai" })
+              .pipe(Effect.exit),
+          ),
+        );
+
+        h.state.caller = connectCaller("mate-key");
+        assert.isTrue(
+          Exit.isFailure(
+            yield* h.guard
+              .checkProviderAuth({ instanceId: CLAUDE, operation: "start", methodId: "claudeai" })
+              .pipe(Effect.exit),
+          ),
+        );
+        assert.isTrue(
+          Exit.isFailure(
+            yield* h.guard
+              .checkProviderAuth({
+                instanceId: CLAUDE,
+                operation: "complete",
+                alwaysBlockForNonOwner: true,
+              })
+              .pipe(Effect.exit),
+          ),
+        );
+      }),
   );
 
   it.effect("leaves outside MCP clients unrestricted on Personal and local hosts", () =>

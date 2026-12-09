@@ -21,7 +21,7 @@ export interface ProviderAuthStatus {
 
 export interface ProviderEligibilityContext {
   readonly accessScope: FideAccessScope;
-  /** The member who linked the environment; `null` on team-owned BYOK workspace sandboxes. */
+  /** The member who linked or created the environment; `null` only for ownerless legacy links. */
   readonly ownerUserId: string | null;
   /** Verified `fideUserId` of the paired client session; `null` when there is none. */
   readonly callerUserId: string | null;
@@ -91,7 +91,7 @@ export function providerEligibilityExemption(
 ): ProviderEligibilityExemption | null {
   if (context.accessScope !== "shared") return "access-scope";
   if (context.isLoopback) return "loopback";
-  // A team sandbox (`ownerUserId: null`) has no owner, so two nulls are not a match.
+  // An ownerless legacy link (`ownerUserId: null`) has no owner, so two nulls are not a match.
   if (context.ownerUserId !== null && context.callerUserId === context.ownerUserId) return "owner";
   return null;
 }

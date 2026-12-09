@@ -720,6 +720,8 @@ export class RelayClientPrincipal extends Context.Service<
     readonly dpopScopes?: ReadonlyArray<RelayDpopAccessTokenScope>;
     readonly scope?: "connect" | "manage";
     readonly personalUserId?: string;
+    /** Recorded as a `Shared` link's owner on initial link; grants no personal relay access. */
+    readonly linkOwnerUserId?: string;
   }
 >()("@t3tools/contracts/relay/RelayClientPrincipal") {}
 

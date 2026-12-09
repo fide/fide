@@ -58,8 +58,15 @@ export const ServicePairing = Schema.Struct({
 });
 export type ServicePairing = typeof ServicePairing.Type;
 
-export const ServiceOperation = Schema.Literals(["status", "providers.list", "pairing.create"]);
+export const ServiceOperation = Schema.Literals(["status", "providers.list"]);
 export type ServiceOperation = typeof ServiceOperation.Type;
+
+export const PairingCreateInput = Schema.Struct({
+  linkUserId: Schema.String,
+  ownerUserId: Schema.String,
+  callerUserId: Schema.String,
+});
+export type PairingCreateInput = typeof PairingCreateInput.Type;
 
 export const T3RpcInput = Schema.Struct({ method: Schema.String, payload: Schema.Unknown });
 export type T3RpcInput = typeof T3RpcInput.Type;
@@ -71,8 +78,16 @@ export const ServiceResult = Schema.Union([
     providers: Schema.Array(ManagedProvider),
   }),
   Schema.Struct({ operation: Schema.Literal("pairing.create"), pairing: ServicePairing }),
-  Schema.Struct({ operation: Schema.Literal("t3.rpc"), ok: Schema.Literal(true), value: Schema.Unknown }),
-  Schema.Struct({ operation: Schema.Literal("t3.rpc"), ok: Schema.Literal(false), error: Schema.Unknown }),
+  Schema.Struct({
+    operation: Schema.Literal("t3.rpc"),
+    ok: Schema.Literal(true),
+    value: Schema.Unknown,
+  }),
+  Schema.Struct({
+    operation: Schema.Literal("t3.rpc"),
+    ok: Schema.Literal(false),
+    error: Schema.Unknown,
+  }),
 ]);
 export type ServiceResult = typeof ServiceResult.Type;
 
@@ -84,6 +99,11 @@ const requestBase = {
 
 export const EnvironmentRequest = Schema.Union([
   Schema.Struct({ ...requestBase, operation: ServiceOperation }),
+  Schema.Struct({
+    ...requestBase,
+    operation: Schema.Literal("pairing.create"),
+    input: PairingCreateInput,
+  }),
   Schema.Struct({ ...requestBase, operation: Schema.Literal("t3.rpc"), input: T3RpcInput }),
 ]);
 export type EnvironmentRequest = typeof EnvironmentRequest.Type;

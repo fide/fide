@@ -23,6 +23,11 @@ import type { FideAccessScope, ProviderEligibilityContext } from "./providerElig
 
 const OWNER_SECRET = "fide-link-owner";
 const CALLER_SECRET_PREFIX = "fide-connect-caller-";
+/** Prefix for subjects minted by FideControlServer `pairing.create` carrying verified caller identity. */
+export const FIDE_PAIRING_SUBJECT_PREFIX = "fide-pairing:";
+
+export const fidePairingSubject = (callerUserId: string): string =>
+  `${FIDE_PAIRING_SUBJECT_PREFIX}${callerUserId}`;
 
 const StoredOwner = Schema.Struct({
   linkUserId: Schema.String,
@@ -47,9 +52,7 @@ type Secrets = ServerSecretStore.ServerSecretStore["Service"];
 /** The workspace subject (`workspace_<id>`, no member part) marks a `Shared` link. */
 export function accessScopeForLink(linkUserId: string | null): FideAccessScope {
   if (linkUserId === null) return "local";
-  return linkUserId.startsWith("workspace_") && !linkUserId.includes(":")
-    ? "shared"
-    : "personal";
+  return linkUserId.startsWith("workspace_") && !linkUserId.includes(":") ? "shared" : "personal";
 }
 
 const callerSecretName = (proofKeyThumbprint: string): string =>
@@ -62,6 +65,23 @@ const readText = (secrets: Secrets, name: string) =>
       Effect.map(Option.map((bytes) => textDecoder.decode(bytes))),
       Effect.map(Option.getOrNull),
     );
+
+/** Records the environment owner for a `Shared` workspace link (from relay mint or sandbox pairing). */
+export const recordOwnerIdentity = Effect.fn("fide.linkIdentity.recordOwnerIdentity")(function* (
+  secrets: Secrets,
+  input: {
+    readonly linkUserId: string;
+    readonly ownerUserId: string | null;
+  },
+) {
+  if (accessScopeForLink(input.linkUserId) !== "shared") return;
+  yield* secrets.set(
+    OWNER_SECRET,
+    textEncoder.encode(
+      encodeOwner({ linkUserId: input.linkUserId, ownerUserId: input.ownerUserId }),
+    ),
+  );
+});
 
 /** Records the owner and caller claims of a verified mint proof for `linkUserId`'s link. */
 export const recordMintIdentity = Effect.fn("fide.linkIdentity.recordMintIdentity")(function* (
@@ -76,10 +96,7 @@ export const recordMintIdentity = Effect.fn("fide.linkIdentity.recordMintIdentit
 ) {
   if (accessScopeForLink(input.linkUserId) !== "shared") return;
   const { proof, linkUserId } = input;
-  yield* secrets.set(
-    OWNER_SECRET,
-    textEncoder.encode(encodeOwner({ linkUserId, ownerUserId: proof.ownerUserId ?? null })),
-  );
+  yield* recordOwnerIdentity(secrets, { linkUserId, ownerUserId: proof.ownerUserId ?? null });
   const callerName = callerSecretName(proof.clientProofKeyThumbprint);
   // A mint naming no member leaves the client without a caller, rather than a stale one.
   yield* proof.callerUserId === undefined
@@ -112,6 +129,7 @@ export function fideCallerFromRequest(
     session,
     isLoopback:
       session.subject !== CLOUD_CONNECT_SUBJECT &&
+      !session.subject.startsWith(FIDE_PAIRING_SUBJECT_PREFIX) &&
       !proxied &&
       ipAddress !== undefined &&
       isLocalLoopbackHost(ipAddress),
@@ -126,9 +144,19 @@ export const readCallerContext = Effect.fn("fide.linkIdentity.readCallerContext"
   secrets: Secrets,
   caller: FideCaller,
 ) {
-  const linkUserId = yield* readText(secrets, CLOUD_LINKED_USER_ID);
-  const accessScope = accessScopeForLink(linkUserId);
-  if (accessScope !== "shared" || linkUserId === null) {
+  const isFidePairing = caller.session.subject.startsWith(FIDE_PAIRING_SUBJECT_PREFIX);
+  const rawLinkUserId = yield* readText(secrets, CLOUD_LINKED_USER_ID);
+  const owner = decodeOwner(yield* readText(secrets, OWNER_SECRET));
+  // A sandbox paired directly over HTTPS before relay linking still carries its workspace owner record.
+  const effectiveLinkUserId =
+    rawLinkUserId ??
+    (isFidePairing &&
+    Option.isSome(owner) &&
+    accessScopeForLink(owner.value.linkUserId) === "shared"
+      ? owner.value.linkUserId
+      : null);
+  const accessScope = accessScopeForLink(effectiveLinkUserId);
+  if (accessScope !== "shared" || effectiveLinkUserId === null) {
     return {
       accessScope,
       ownerUserId: null,
@@ -136,15 +164,21 @@ export const readCallerContext = Effect.fn("fide.linkIdentity.readCallerContext"
       isLoopback: caller.isLoopback,
     } satisfies ProviderEligibilityContext;
   }
-  const owner = decodeOwner(yield* readText(secrets, OWNER_SECRET));
   const ownerUserId =
-    Option.isSome(owner) && owner.value.linkUserId === linkUserId ? owner.value.ownerUserId : null;
+    Option.isSome(owner) && owner.value.linkUserId === effectiveLinkUserId
+      ? owner.value.ownerUserId
+      : null;
   let callerUserId: string | null = null;
   const thumbprint = caller.session.proofKeyThumbprint;
   if (caller.session.subject === CLOUD_CONNECT_SUBJECT && thumbprint !== undefined) {
     const stored = decodeCaller(yield* readText(secrets, callerSecretName(thumbprint)));
-    if (Option.isSome(stored) && stored.value.linkUserId === linkUserId) {
+    if (Option.isSome(stored) && stored.value.linkUserId === effectiveLinkUserId) {
       callerUserId = stored.value.callerUserId;
+    }
+  } else if (isFidePairing) {
+    const pairedCallerId = caller.session.subject.slice(FIDE_PAIRING_SUBJECT_PREFIX.length);
+    if (pairedCallerId.startsWith(`${effectiveLinkUserId}:`)) {
+      callerUserId = pairedCallerId;
     }
   }
   return {

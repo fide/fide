@@ -45,13 +45,17 @@ const isWorkspaceOwner = (userId: string): boolean =>
 export const requiresFideServer = isWorkspaceOwner;
 
 /**
- * The member a new link records as its owner. A `Shared` link takes the linking token's
- * personal subject, and has none when the token names no member (a team-owned sandbox seed).
+ * The member a new link records as its owner. A `Shared` link takes an explicit `linkOwnerUserId`
+ * (sandbox seed tokens, which carry no personal relay access) or the linking token's personal subject.
  */
 export const linkOwnerUserId = (
-  principal: Pick<FideAccessPrincipal, "userId" | "personalUserId">,
+  principal: Pick<FideAccessPrincipal, "userId" | "personalUserId"> & {
+    readonly linkOwnerUserId?: string;
+  },
 ): string | null =>
-  isWorkspaceOwner(principal.userId) ? (principal.personalUserId ?? null) : principal.userId;
+  isWorkspaceOwner(principal.userId)
+    ? (principal.linkOwnerUserId ?? principal.personalUserId ?? null)
+    : principal.userId;
 
 /** Owner and caller claims the relay signs into a `Shared` mint proof for the `fide` server's guard. */
 export const mintProofOwnershipClaims = (input: {

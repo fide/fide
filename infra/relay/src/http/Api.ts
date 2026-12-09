@@ -346,6 +346,7 @@ export const layerClientAuth = Layer.effect(
             token,
             scope: verified.scope,
             ...(verified.personalSub ? { personalUserId: verified.personalSub } : {}),
+            ...(verified.linkOwnerSub ? { linkOwnerUserId: verified.linkOwnerSub } : {}),
           }),
         );
       }),
@@ -1152,6 +1153,7 @@ export const layerClientApi = HttpApiBuilder.group(
             const result = yield* linker.link({
               userId,
               ...(principal.personalUserId ? { personalUserId: principal.personalUserId } : {}),
+              ...(principal.linkOwnerUserId ? { linkOwnerUserId: principal.linkOwnerUserId } : {}),
               request: payload,
             });
             return {

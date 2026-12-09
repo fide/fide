@@ -49,6 +49,7 @@ import {
   environmentSignatureHeader,
   fideBuildFile,
 } from "./contracts.ts";
+import { fidePairingSubject, recordOwnerIdentity } from "./linkIdentity.ts";
 import { createRequestHandler, type OperationOutcome } from "./requestServer.ts";
 import {
   createSpriteActivityLease,
@@ -92,7 +93,9 @@ export async function readFideBuild(
   }
 }
 
-export function environmentStateDirectory(env: Readonly<Record<string, string | undefined>> = process.env) {
+export function environmentStateDirectory(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) {
   const configured = env.FIDE_STATE_DIR;
   if (configured && !path.isAbsolute(configured)) {
     throw new Error("FIDE_STATE_DIR must be an absolute path.");
@@ -100,7 +103,9 @@ export function environmentStateDirectory(env: Readonly<Record<string, string | 
   return configured || path.join(os.homedir(), ".fide", "environment");
 }
 
-export async function readFideSettings(env: Readonly<Record<string, string | undefined>> = process.env) {
+export async function readFideSettings(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) {
   const state = environmentStateDirectory(env);
   const file = path.join(state, environmentConfigFile);
   let contents: string;
@@ -198,14 +203,20 @@ export function validateRpcRequest(input: T3RpcInput) {
   }
   if (RpcSchema.isStreamSchema(rpc.successSchema)) {
     return Effect.succeed(
-      rpcFailure("t3_rpc_streaming_unsupported", `streaming methods are not supported ("${input.method}").`),
+      rpcFailure(
+        "t3_rpc_streaming_unsupported",
+        `streaming methods are not supported ("${input.method}").`,
+      ),
     );
   }
   return Schema.decodeUnknownEffect(Schema.toCodecJson(rpc.payloadSchema))(input.payload).pipe(
     Effect.map((payload) => ({ ok: true as const, rpc, payload })),
     Effect.catch((cause) =>
       Effect.succeed(
-        rpcFailure("t3_rpc_invalid_payload", `Invalid payload for "${input.method}": ${messageOf(cause)}`),
+        rpcFailure(
+          "t3_rpc_invalid_payload",
+          `Invalid payload for "${input.method}": ${messageOf(cause)}`,
+        ),
       ),
     ),
   );
@@ -225,14 +236,12 @@ const cleanupRelaySeedOnceLinked = Effect.gen(function* () {
     );
     if (state?.linked && !state.linkRevoked) {
       for (const name of [CLOUD_CLI_OAUTH_TOKEN_SECRET, CLOUD_CLI_DESIRED_LINK_SECRET]) {
-        yield* secrets
-          .remove(name)
-          .pipe(
-            Effect.tapError((error) =>
-              Effect.logWarning(`Could not clear relay seed secret ${name}.`, error),
-            ),
-            Effect.ignore,
-          );
+        yield* secrets.remove(name).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning(`Could not clear relay seed secret ${name}.`, error),
+          ),
+          Effect.ignore,
+        );
       }
       yield* Effect.logInfo("Fide sandbox relay link confirmed; cleared one-time relay seed.");
       return;
@@ -260,7 +269,8 @@ export const routeLayer = HttpRouter.use((router) =>
       try: () => readFideBuild(),
       catch: (cause) =>
         new FideControlServerError({
-          message: cause instanceof Error ? cause.message : "Could not read the Fide build description.",
+          message:
+            cause instanceof Error ? cause.message : "Could not read the Fide build description.",
         }),
     });
     const buildStatus = build ? { build } : {};
@@ -274,7 +284,11 @@ export const routeLayer = HttpRouter.use((router) =>
         : serverConfig.port;
 
     let currentSession:
-      | { readonly sessionId: EnvironmentAuth.IssuedBearerSession["sessionId"]; readonly token: string; readonly expiresAt: number }
+      | {
+          readonly sessionId: EnvironmentAuth.IssuedBearerSession["sessionId"];
+          readonly token: string;
+          readonly expiresAt: number;
+        }
       | undefined;
     const sessionMutex = yield* Semaphore.make(1);
 
@@ -365,31 +379,35 @@ export const routeLayer = HttpRouter.use((router) =>
           );
 
         case "pairing.create":
-          return environmentAuth
-            .createPairingLink({
-              ttl: Duration.minutes(5),
-              scopes: AuthStandardClientScopes,
-              subject: "fide-pairing",
-              label: "Fide pairing",
-            })
-            .pipe(
-              Effect.map((link) => ({
-                ok: true as const,
-                result: {
-                  operation: "pairing.create" as const,
-                  pairing: {
-                    credential: link.credential,
-                    expiresAt: DateTime.toEpochMillis(link.expiresAt),
-                  },
+          return recordOwnerIdentity(secrets, {
+            linkUserId: request.input.linkUserId,
+            ownerUserId: request.input.ownerUserId,
+          }).pipe(
+            Effect.andThen(
+              environmentAuth.createPairingLink({
+                ttl: Duration.minutes(5),
+                scopes: AuthStandardClientScopes,
+                subject: fidePairingSubject(request.input.callerUserId),
+                label: "Fide pairing",
+              }),
+            ),
+            Effect.map((link) => ({
+              ok: true as const,
+              result: {
+                operation: "pairing.create" as const,
+                pairing: {
+                  credential: link.credential,
+                  expiresAt: DateTime.toEpochMillis(link.expiresAt),
                 },
-              })),
-              Effect.catch((cause) =>
-                Effect.succeed({
-                  ok: false as const,
-                  message: `Could not generate a T3 pairing code (${messageOf(cause)}).`,
-                }),
-              ),
-            );
+              },
+            })),
+            Effect.catch((cause) =>
+              Effect.succeed({
+                ok: false as const,
+                message: `Could not generate a T3 pairing code (${messageOf(cause)}).`,
+              }),
+            ),
+          );
 
         case "providers.list":
           return getControlToken.pipe(
@@ -544,9 +562,8 @@ export const routeLayer = HttpRouter.use((router) =>
     };
 
     const runtimeServices = yield* Effect.context<never>();
-    const sandboxActivity = Option.getOrElse(
-      yield* Effect.serviceOption(SandboxActivity),
-      () => createSandboxActivityTracker(),
+    const sandboxActivity = Option.getOrElse(yield* Effect.serviceOption(SandboxActivity), () =>
+      createSandboxActivityTracker(),
     );
     const spriteLease = hasSpriteTaskSocket()
       ? yield* Effect.acquireRelease(
@@ -572,7 +589,9 @@ export const routeLayer = HttpRouter.use((router) =>
     if (spriteLease) {
       yield* Effect.forkScoped(
         Effect.forever(
-          Effect.sleep(Duration.minutes(4)).pipe(Effect.andThen(Effect.sync(() => spriteLease.renew()))),
+          Effect.sleep(Duration.minutes(4)).pipe(
+            Effect.andThen(Effect.sync(() => spriteLease.renew())),
+          ),
         ),
       );
       yield* Effect.logInfo("Sprites Tasks API lease active on /.sprite/api.sock.");
