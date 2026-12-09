@@ -47,6 +47,8 @@ import { cancelTask, getTask, listTasks } from "./A2ATasks.ts";
 
 export const A2A_API_PATH_PREFIX = "/a2a/";
 
+const JSON_RPC_ROUTE = `${A2A_API_PATH_PREFIX}:projectId` as const;
+const AGENT_CARD_PATH_SUFFIX = "/.well-known/agent-card.json";
 const JSON_RPC_MAX_BODY_BYTES = 256 * 1024;
 const NO_STORE = { "cache-control": "no-store" } as const;
 const API_KEY_SCHEME = "apiKey";
@@ -449,6 +451,18 @@ const agentCard = (card: FideProjectA2ACard, endpoint: string, origin: string): 
   ],
 });
 
+const jsonRpcGetHandler = Effect.gen(function* () {
+  const guard = yield* guardProject();
+  if (!guard.ok) return guard.response;
+  const cardPath = `${A2A_API_PATH_PREFIX}${encodeURIComponent(guard.projectId)}${AGENT_CARD_PATH_SUFFIX}`;
+  return httpError(
+    405,
+    "METHOD_NOT_ALLOWED",
+    `This is the A2A JSON-RPC endpoint. To fetch the Agent Card, use GET ${cardPath}.`,
+    { allow: "POST, OPTIONS" },
+  );
+});
+
 /** GET /a2a/:projectId/.well-known/agent-card.json — served before clients know the version. */
 const agentCardHandler = Effect.gen(function* () {
   const guard = yield* guardProject();
@@ -563,10 +577,11 @@ export const routeLayer = Layer.unwrap(
       );
 
     return Layer.mergeAll(
-      HttpRouter.add("POST", "/a2a/:projectId", provide(jsonRpcHandler)),
+      HttpRouter.add("POST", JSON_RPC_ROUTE, provide(jsonRpcHandler)),
+      HttpRouter.add("GET", JSON_RPC_ROUTE, provide(jsonRpcGetHandler)),
       HttpRouter.add(
         "GET",
-        "/a2a/:projectId/.well-known/agent-card.json",
+        `${JSON_RPC_ROUTE}${AGENT_CARD_PATH_SUFFIX}`,
         provide(agentCardHandler),
       ),
       HttpRouter.add(
@@ -574,8 +589,8 @@ export const routeLayer = Layer.unwrap(
         "/.well-known/oauth-protected-resource/a2a/:projectId",
         provide(protectedResourceMetadataHandler),
       ),
-      HttpRouter.add("OPTIONS", "/a2a/:projectId", preflightHandler),
-      HttpRouter.add("OPTIONS", "/a2a/:projectId/.well-known/agent-card.json", preflightHandler),
+      HttpRouter.add("OPTIONS", JSON_RPC_ROUTE, preflightHandler),
+      HttpRouter.add("OPTIONS", `${JSON_RPC_ROUTE}${AGENT_CARD_PATH_SUFFIX}`, preflightHandler),
     );
   }),
 );

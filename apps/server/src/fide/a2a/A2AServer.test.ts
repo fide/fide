@@ -81,6 +81,7 @@ it.effect("hides projects without an enabled Agent Card, and refuses browsers be
       const cardPath = `/a2a/${projectA}/.well-known/agent-card.json`;
 
       assert.strictEqual((yield* send(cardPath)).status, 404);
+      assert.strictEqual((yield* send(`/a2a/${projectA}`)).status, 404);
       // A key that covers the project does not serve A2A without an Agent Card.
       const { secret } = yield* store.createKey(a2aKey(projectA));
       assert.strictEqual((yield* send(cardPath)).status, 404);
@@ -92,6 +93,7 @@ it.effect("hides projects without an enabled Agent Card, and refuses browsers be
       // A disabled Agent Card keeps its metadata but serves nothing.
       yield* store.configureA2ACard(agentCard(projectA, { enabled: false }));
       assert.strictEqual((yield* send(cardPath)).status, 404);
+      assert.strictEqual((yield* send(`/a2a/${projectA}`)).status, 404);
 
       yield* store.configureA2ACard(agentCard(projectA));
       for (const response of [
@@ -100,6 +102,7 @@ it.effect("hides projects without an enabled Agent Card, and refuses browsers be
           rpc({ origin: "https://app.example.com", "x-api-key": secret, "a2a-version": "1.0" }),
         ),
         yield* send(cardPath, { headers: { origin: "https://app.example.com" } }),
+        yield* send(`/a2a/${projectA}`, { headers: { origin: "https://app.example.com" } }),
         yield* send(`/a2a/${projectA}`, {
           method: "OPTIONS",
           headers: {
@@ -240,6 +243,17 @@ it.effect("serves a v1.0 Agent Card without A2A-Version, keyed when the project 
       yield* store.configureA2ACard(agentCard(projectA));
       const { secret } = yield* store.createKey(a2aKey(projectA));
       const cardPath = `/a2a/${projectA}/.well-known/agent-card.json`;
+
+      const wrongUrl = yield* send(`/a2a/${projectA}`);
+      assert.strictEqual(wrongUrl.status, 405);
+      assert.strictEqual(wrongUrl.headers.get("allow"), "POST, OPTIONS");
+      assert.match(wrongUrl.headers.get("content-type") ?? "", /^application\/json\b/);
+      assert.deepInclude(yield* json(wrongUrl), {
+        error: {
+          code: "METHOD_NOT_ALLOWED",
+          message: `This is the A2A JSON-RPC endpoint. To fetch the Agent Card, use GET ${cardPath}.`,
+        },
+      });
 
       const response = yield* send(cardPath, {
         headers: { host: "env.example.com", "x-forwarded-proto": "https" },
