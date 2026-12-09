@@ -375,6 +375,7 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
     return {
       accessScope: context.accessScope,
       restricted,
+      hasOwner: context.ownerUserId !== null,
       providers,
     } satisfies FideProviderEligibilityResult;
   });

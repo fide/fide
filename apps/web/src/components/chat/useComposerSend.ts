@@ -122,6 +122,10 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import {
+  deriveDraftSuggestionTitle,
+  type FideSuggestModeHandle,
+} from "~/fide/suggestions/useFideSuggestMode";
 import type { SideChatMessage } from "./useSideChat";
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
@@ -261,6 +265,7 @@ interface ComposerSendInput {
   readonly threadDetailLoading: boolean;
   readonly activeEnvironmentUnavailable: boolean;
   readonly isSendBusy: boolean;
+  readonly suggestMode?: FideSuggestModeHandle;
   readonly sendQueuesBehindSetup: boolean;
   readonly isDraftHeroState: boolean;
   readonly panelAnimationsActive: boolean;
@@ -404,6 +409,9 @@ export function useComposerSend(input: ComposerSendInput) {
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
   const clientSettingsHydrated = useClientSettingsHydrated();
+  const createThread = useOrchestrationCommand(threadEnvironment.create, {
+    reportFailure: false,
+  });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
@@ -580,6 +588,73 @@ export function useComposerSend(input: ComposerSendInput) {
           description: sideChatDisabledReason,
         }),
       );
+      return;
+    }
+    if (
+      input.suggestMode?.isSuggesting &&
+      !queuedRunEdit.isEditing &&
+      !startsSideChat &&
+      !directAnnotation
+    ) {
+      const draftThreadRef =
+        !isServerThread && isLocalDraftThread
+          ? scopeThreadRef(environmentId, activeThread.id)
+          : null;
+      const ok = await input.suggestMode.submitSuggestion({
+        text: promptAtSend,
+        hasAttachments: draftHasNonPromptContent(composerDraftTarget),
+        ensureServerThread:
+          draftThreadRef !== null
+            ? async () => {
+                if (!activeProject || !sendCtx) return null;
+                const modelSelection = createModelSelection(
+                  sendCtx.selectedModelSelection.instanceId,
+                  sendCtx.selectedModel ||
+                    activeProjectDefaultModelSelection?.model ||
+                    DEFAULT_MODEL,
+                  sendCtx.selectedModelSelection.options,
+                );
+                const created = await createThread({
+                  environmentId,
+                  input: {
+                    threadId: activeThread.id,
+                    projectId: activeProject.id,
+                    title: deriveDraftSuggestionTitle(promptAtSend),
+                    modelSelection,
+                    runtimeMode,
+                    interactionMode: DEFAULT_INTERACTION_MODE,
+                    branch: activeThreadBranch,
+                    worktreePath: activeThread.worktreePath,
+                  },
+                });
+                if (created._tag === "Failure") {
+                  if (!isAtomCommandInterrupted(created)) {
+                    const cause = squashAtomCommandFailure(created);
+                    toastManager.add({
+                      type: "error",
+                      title: m(msg("Could not create thread")),
+                      description: thrownErrorMessage(cause, m) ?? m(msg("Try again.")),
+                    });
+                  }
+                  return null;
+                }
+                markPromotedDraftThreadByRef(draftThreadRef);
+                return activeThread.id;
+              }
+            : undefined,
+      });
+      if (ok) {
+        if (promptRef.current === promptAtSend) {
+          setComposerDraftPrompt(composerDraftTarget, "");
+          if (isCurrentRouteThread()) {
+            promptRef.current = "";
+            composerRef.current?.resetCursorState();
+          }
+        }
+        if (draftThreadRef !== null && !isCurrentRouteThread()) {
+          finalizePromotedDraftThreadByRef(draftThreadRef);
+        }
+      }
       return;
     }
     const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);

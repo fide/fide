@@ -822,6 +822,7 @@ type ThreadStatusInput = Pick<
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
   blockedOnThreadWait?: boolean | undefined;
+  pendingSuggestionCount?: number | undefined;
 };
 
 // Read at event time: subscribing Sidebar to terminal or modifier state re-renders every row.
@@ -1233,6 +1234,15 @@ export function resolveThreadStatusPill(input: {
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
     return {
       label: msg("Guest Request"),
+      colorClass: "text-guest-foreground",
+      dotClass: "bg-guest",
+      pulse: false,
+    };
+  }
+
+  if ((thread.pendingSuggestionCount ?? 0) > 0) {
+    return {
+      label: msg("Suggested"),
       colorClass: "text-guest-foreground",
       dotClass: "bg-guest",
       pulse: false,

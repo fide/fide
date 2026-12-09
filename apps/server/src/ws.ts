@@ -163,6 +163,7 @@ import {
   turnGateFor,
 } from "./fide/providerTurnGuard.ts";
 import { FideTurnGate } from "./fide/turnGate.ts";
+import { ThreadSuggestionStore } from "./fide/suggestions/ThreadSuggestionStore.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
@@ -2156,11 +2157,14 @@ export const layerWsRpc = (
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const fideTurnGuard = yield* makeConnectionProviderTurnGuard(fideCaller);
       const fideTurnGate = turnGateFor(fideTurnGuard);
+      const fideThreadSuggestions = yield* ThreadSuggestionStore;
       const fideRpcHandlers = yield* makeFideRpcHandlers({
         currentSession,
         projectStore,
         providerRegistry,
+        threadManagement,
         turnGuard: fideTurnGuard,
+        turnGate: fideTurnGate,
       });
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
@@ -2736,7 +2740,12 @@ export const layerWsRpc = (
                 )
                 .pipe(
                   Effect.tap((result) =>
-                    result.replayed ? Effect.void : recordClientCommandAnalytics(command),
+                    Effect.all([
+                      result.replayed ? Effect.void : recordClientCommandAnalytics(command),
+                      command.type === "thread.delete"
+                        ? fideThreadSuggestions.clearThread(command.threadId).pipe(Effect.ignore)
+                        : Effect.void,
+                    ]),
                   ),
                   Effect.map((result) => ({ sequence: result.sequence })),
                   Effect.mapError((cause) => {

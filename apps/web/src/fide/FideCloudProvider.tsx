@@ -8,6 +8,7 @@ import type { AppRouter } from "~/router";
 import { FideCloudConnectionScope } from "./FideCloudConnectionScope";
 import { FideLabsSync } from "./FideLabsSync";
 import { FideWorkspaceConnectionSync } from "./FideWorkspaceConnectionSync";
+import { FideSuggestionsWatcher } from "./suggestions/FideSuggestionsWatcher";
 import { FIDE_CLOUD_AUTH_PATH, fideCloudConvexUrl } from "./cloudConfig";
 import { FideWorkspaceIconPicker } from "./FideWorkspaceIconPicker";
 import { FideCloudSessionTracker } from "./fideCloudSessionState";
@@ -70,6 +71,7 @@ export function FideCloudProvider({
             <FideWorkspaceConnectionSync />
             <FideCloudConnectionScope />
             <FideLabsSync />
+            <FideSuggestionsWatcher />
           </>
         ) : null}
         {!isGuestPage() && hasCloudPublicConfig() ? (

@@ -30,11 +30,13 @@ export type FideProviderEligibility = typeof FideProviderEligibility.Type;
 export const FideProviderEligibilityResult = Schema.Struct({
   accessScope: FideAccessScope,
   /**
-   * The caller is a non-owner on a `Shared` environment (or the environment is a
-   * team-owned sandbox), so only usage-billed credentials run its turns and provider sign-in
-   * belongs to the owner. False for the owner, `Personal`, and local sessions.
+   * The caller is a non-owner on a `Shared` environment, so only usage-billed credentials run
+   * its turns and provider sign-in belongs to the owner. False for the owner, `Personal`, and
+   * local sessions.
    */
   restricted: Schema.Boolean,
+  /** Whether this environment has a recorded owner who can approve suggested messages. */
+  hasOwner: Schema.Boolean,
   /** Every enabled provider instance; all allowed when `restricted` is false. */
   providers: Schema.Array(FideProviderEligibility),
 });

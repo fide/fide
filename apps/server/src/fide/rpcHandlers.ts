@@ -16,6 +16,7 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import type * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -30,6 +31,9 @@ import { makePluginRpcHandlers } from "./plugins/PluginRpc.ts";
 import * as PluginSource from "./plugins/PluginSource.ts";
 import { PluginToolCatalog } from "./plugins/PluginTools.ts";
 import { FideProviderCredentials, type ProviderTurnGuard } from "./providerTurnGuard.ts";
+import { makeThreadSuggestionRpcHandlers } from "./suggestions/ThreadSuggestionRpc.ts";
+import { ThreadSuggestionStore } from "./suggestions/ThreadSuggestionStore.ts";
+import type { FideTurnGateShape } from "./turnGate.ts";
 
 /**
  * Request handlers run in the HTTP router's context, so the Fide RPC services are captured
@@ -42,6 +46,7 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
   const clientAccessStore = yield* ClientAccessStore;
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
+  const threadSuggestionStore = yield* ThreadSuggestionStore;
   const providerCredentials = yield* FideProviderCredentials;
   return Layer.mergeAll(
     Layer.succeed(PluginRecord.PluginRecord, pluginRecord),
@@ -50,6 +55,7 @@ export const captureFideRpcServices = Effect.gen(function* () {
     Layer.succeed(PluginToolCatalog, pluginToolCatalog),
     Layer.succeed(ClientAccessStore, clientAccessStore),
     Layer.succeed(BuiltinToolPolicyStore, builtinToolPolicyStore),
+    Layer.succeed(ThreadSuggestionStore, threadSuggestionStore),
     ...(Option.isSome(pluginOAuth)
       ? [Layer.succeed(PluginOAuth.PluginOAuth, pluginOAuth.value)]
       : []),
@@ -64,9 +70,12 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly projectStore: ProjectStore.ProjectStoreV2["Service"];
   readonly providerRegistry: ProviderRegistry.ProviderRegistry["Service"];
+  readonly threadManagement: ThreadManagementService.ThreadManagementService["Service"];
   readonly turnGuard: ProviderTurnGuard;
+  readonly turnGate: FideTurnGateShape;
 }) {
-  const { currentSession, projectStore, providerRegistry, turnGuard } = input;
+  const { currentSession, projectStore, providerRegistry, threadManagement, turnGuard, turnGate } =
+    input;
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
   const config = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -77,6 +86,7 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
   const clientAccessStore = yield* ClientAccessStore;
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
+  const threadSuggestionStore = yield* ThreadSuggestionStore;
   const pluginPath = yield* Path.Path;
   const pluginSpawner = yield* Effect.serviceOption(ChildProcessSpawner);
   const pluginHttpClient = yield* Effect.serviceOption(HttpClient.HttpClient);
@@ -127,6 +137,11 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
               new FideBuiltinToolsError({ message: "Could not read this environment's projects." }),
           ),
         ),
+    }),
+    ...makeThreadSuggestionRpcHandlers(threadSuggestionStore, {
+      turnGuard,
+      turnGate,
+      threadManagement,
     }),
     [WS_METHODS.fideAuthUpdateClientSessionScopes]: (
       update: FideAuthUpdateClientSessionScopesInput,

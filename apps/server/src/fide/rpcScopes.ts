@@ -4,6 +4,7 @@ import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthMcpClientAccess,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
@@ -65,6 +66,11 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fideAuthUpdateClientSessionScopes]: AuthAccessWriteScope,
   // The caller's own provider eligibility, which the model picker and provider setup show.
   [WS_METHODS.fideProvidersEligibility]: AuthOrchestrationReadScope,
+  // Pending teammate message suggestions on shared environments.
+  [WS_METHODS.fideSuggestionsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.fideSuggestionsSubscribeSummary]: AuthOrchestrationReadScope,
+  [WS_METHODS.fideSuggestionsSubmit]: AuthOrchestrationOperateScope,
+  [WS_METHODS.fideSuggestionsResolve]: AuthOrchestrationOperateScope,
 } as const;
 
 /**

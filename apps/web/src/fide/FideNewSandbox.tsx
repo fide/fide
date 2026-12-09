@@ -582,9 +582,10 @@ function FideNewSandboxForm({
             role="note"
             className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
           >
-            Shared sandboxes require a Console API key, Amazon Bedrock, or Google Vertex configured
-            directly inside the sandbox (never stored by Fide). Provider OAuth sign-in is disabled
-            on team-owned sandboxes.
+            As the sandbox creator, you can use your own provider sign-in. Teammates can only run
+            direct turns with a Console API key, Amazon Bedrock, or Google Vertex configured
+            directly inside the sandbox (never stored by Fide); otherwise they can suggest a message
+            for you to send, or hand off the thread to their own environment.
           </p>
 
           {error ? (

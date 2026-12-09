@@ -53,12 +53,13 @@ To switch between **Personal** and **Shared**, choose **Unlink from Fide Connect
 
 ## Provider access on shared environments
 
-Sharing an environment gives teammates access to its projects, threads, and files. It doesn’t let them send messages using someone else’s provider sign-in.
+Sharing an environment gives teammates access to its projects, threads, and files. It doesn’t let them send messages directly using someone else’s provider sign-in.
 
-- **Computers shared through Fide Connect.** The person who linked the computer can still use their own provider sign-in on it. To send messages directly, teammates need a supported usage-billed credential configured on that computer, such as a provider API key, Amazon Bedrock, or Google Cloud Vertex AI. A per-user sign-in on a Team or Enterprise plan doesn’t count.
-- **Workspace cloud sandboxes.** Everyone needs a supported usage-billed credential configured in the sandbox, including the person who created it.
+- **Environment owner.** Whoever connects a `Shared` computer through Fide Connect or creates a workspace cloud sandbox owns that environment and can use their own provider sign-in on it.
+- **Teammates.** To send messages directly on someone else’s shared environment, teammates need a supported usage-billed credential configured there, such as a provider API key, Amazon Bedrock, or Google Cloud Vertex AI. A per-user sign-in on a Team or Enterprise plan doesn’t count.
+- **Suggested messages.** When a teammate opens a thread whose selected provider uses the owner’s sign-in, the composer switches to **Suggest** mode. Suggested messages appear in the thread for the environment owner to **Send** or **Dismiss** (and the teammate can **Withdraw** their own pending suggestion).
 
-These rules don’t change provider sign-in on **Personal** computers or on computers that aren’t shared through Fide Connect. If you can open a thread but can’t send a message, ask the environment owner to configure a supported credential. To use your own provider sign-in, run the agent in your own environment.
+These rules don’t change provider sign-in on **Personal** computers or on computers that aren’t shared through Fide Connect. To run turns directly on this environment, switch to a usage-billed provider; to use your own provider sign-in, hand the thread off to your own environment.
 
 ## Choose who hosts new sandboxes
 

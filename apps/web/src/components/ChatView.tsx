@@ -239,6 +239,11 @@ import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.lo
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
 import {
+  FidePendingSuggestions,
+  useFideThreadSuggestions,
+} from "~/fide/suggestions/FideThreadSuggestions";
+import { useFideSuggestMode } from "~/fide/suggestions/useFideSuggestMode";
+import {
   ThreadHandoffFollower,
   threadHandoffSendBlockReason,
   useThreadHandoffBannerItem,
@@ -3435,8 +3440,21 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
+  const fideSuggestMode = useFideSuggestMode({
+    environmentId,
+    threadId: activeThread?.id ?? null,
+    isServerThread,
+    isLocalDraftThread,
+    selectedInstanceId: activeProviderInstanceId,
+  });
+  const fideSuggestions = useFideThreadSuggestions(
+    isServerThread && activeThread
+      ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+      : null,
+  );
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
+    suggestMode: fideSuggestMode,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -3741,6 +3759,7 @@ export default function ChatView(props: ChatViewProps) {
     !hasThreadNow &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
+    fideSuggestions.suggestions.length === 0 &&
     !hasQueuedTurns &&
     missingWorkspace === null ? null : (
       <>
@@ -3761,6 +3780,12 @@ export default function ChatView(props: ChatViewProps) {
             threadRef={scopeThreadRef(activeThread.environmentId, activeThread.id)}
             onImageExpand={onExpandTimelineImageStable}
             onFileOpen={openFileAttachmentStable}
+          />
+        ) : null}
+        {fideSuggestions.suggestions.length > 0 && isServerThread && activeThread ? (
+          <FidePendingSuggestions
+            threadRef={scopeThreadRef(activeThread.environmentId, activeThread.id)}
+            snapshot={fideSuggestions}
           />
         ) : null}
         {hasQueuedTurns ? queuedRunsControl : null}
@@ -4304,8 +4329,10 @@ export default function ChatView(props: ChatViewProps) {
                                   (setupQueueSendThreadKey !== null &&
                                     setupQueueSendThreadKey === activeThreadKey) ||
                                   queuedRunEdit.isSaving ||
-                                  isResuming
+                                  isResuming ||
+                                  fideSuggestMode.isSubmitting
                                 }
+                                suggestingMessage={fideSuggestMode.isSuggesting}
                                 canResume={canResume && missingWorkspace === null}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={

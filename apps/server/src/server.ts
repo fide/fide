@@ -43,6 +43,7 @@ import * as ClientApiServer from "./fide/client/ClientApiServer.ts";
 import { OAuthAudienceStore } from "./fide/auth/OAuthAudienceStore.ts";
 import { ClientAccessStore } from "./fide/client/ClientAccessStore.ts";
 import { BuiltinToolPolicyStore } from "./fide/mcp/BuiltinToolPolicyStore.ts";
+import { ThreadSuggestionStore } from "./fide/suggestions/ThreadSuggestionStore.ts";
 import { ExternalThreadScopeStore } from "./fide/mcp/ExternalThreadScopeStore.ts";
 import { ClientTokenService } from "./fide/client/ClientTokenService.ts";
 import { ExternalTurnRegistry } from "./fide/client/ExternalTurnRegistry.ts";
@@ -988,6 +989,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(SandboxActivity.layer),
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(BuiltinToolPolicyStore.layer),
+      Layer.provide(ThreadSuggestionStore.layer),
       Layer.provide(FideProviderCredentials.layer),
     ),
     speechStreamRouteLayer,
