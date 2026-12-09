@@ -13,6 +13,7 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
+import { guestBubbleClassName } from "~/components/chat/guestMessageStyle";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { m } from "~/i18n/messages";
@@ -131,7 +132,8 @@ export function FidePendingSuggestions({
             </p>
             <div
               className={cn(
-                "flex min-w-0 max-w-[80%] flex-col gap-2 rounded-2xl border border-dashed border-guest/50 bg-transparent p-3 text-foreground",
+                "flex min-w-0 max-w-[80%] flex-col gap-2 rounded-2xl p-3 text-foreground",
+                guestBubbleClassName(true),
               )}
             >
               <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
