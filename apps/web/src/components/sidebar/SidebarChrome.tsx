@@ -1,4 +1,4 @@
-import { FideLogo } from "@fide-work/ui";
+import { FideBrandMark } from "~/fide/FideBrandMark";
 import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import { lazy, Suspense, type ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -191,16 +191,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex min-w-0 items-baseline text-sm font-medium tracking-tight",
-        onBackdrop ? "text-white" : "text-foreground",
-      )}
-    >
-      <FideLogo className="text-base" />
-    </span>
-  );
+  return <FideBrandMark onBackdrop={onBackdrop} />;
 }
 
 function SidebarUtilityItem({
