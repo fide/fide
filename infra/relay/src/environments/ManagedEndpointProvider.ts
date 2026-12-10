@@ -29,6 +29,7 @@ import {
   managedEndpointHostname,
   managedEndpointTunnelName,
 } from "../deploymentConfig.ts";
+import * as FideManagedEndpointNames from "../fide/managedEndpointNames.ts";
 import * as CloudflareApiPause from "./CloudflareApiPause.ts";
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
 import * as ManagedTunnelBinding from "./ManagedTunnelBinding.ts";
@@ -1309,7 +1310,12 @@ const make = Effect.gen(function* () {
       const { hostname, tunnelName } = allocation;
       // reserve() keeps an existing row's names, so a zone or stage change would otherwise
       // keep serving a hostname that connect and status checks reject.
-      if (hostname !== requestedHostname || tunnelName !== requestedTunnelName) {
+      if (
+        !FideManagedEndpointNames.matchesStageAndZone(
+          { hostname, tunnelName },
+          { hostname: requestedHostname, tunnelName: requestedTunnelName },
+        )
+      ) {
         return yield* new ManagedEndpointProvisioningFailed({
           userId: input.userId,
           environmentId: input.environmentId,

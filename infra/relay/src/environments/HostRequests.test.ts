@@ -203,6 +203,7 @@ function makeHarness() {
               });
             }
             return {
+              linkUserId: input.userId,
               environmentId: ENV as never,
               endpoint: {
                 httpBaseUrl: "https://managed.example.test/",

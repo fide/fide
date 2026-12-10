@@ -105,6 +105,8 @@ const linkedRecord = (
 });
 
 describe("EnvironmentLinker fideServer requirement", () => {
+  // The key a link stores is the one its proof carried.
+  const linkedKey = environmentKeyPair.publicKey.trim();
   const makeLinkRequest = (userId: string, capabilities: { readonly fideServer?: boolean }) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
@@ -157,6 +159,7 @@ describe("EnvironmentLinker fideServer requirement", () => {
 
   const layerLinker = (
     upserts: Array<Parameters<EnvironmentLinks.EnvironmentLinks["Service"]["upsert"]>[0]>,
+    existing: Readonly<Record<string, EnvironmentLinks.RelayLinkedEnvironmentRecord>> = {},
   ) =>
     EnvironmentLinker.layer.pipe(
       Layer.provideMerge(RelayTokens.layer.pipe(Layer.provide(CloudMintSigner.layer))),
@@ -171,6 +174,7 @@ describe("EnvironmentLinker fideServer requirement", () => {
           }),
           Layer.succeed(EnvironmentLinks.EnvironmentLinks, {
             ...unusedLinks,
+            getForUser: ({ userId }) => Effect.succeed(existing[userId] ?? null),
             upsert: (input) => Effect.sync(() => void upserts.push(input)),
           }),
           Layer.succeed(EnvironmentCredentials.EnvironmentCredentials, {
@@ -232,6 +236,59 @@ describe("EnvironmentLinker fideServer requirement", () => {
       yield* linker.link({ userId: WORKSPACE, request });
       expect(upserts[0]).toMatchObject({ userId: WORKSPACE, ownerUserId: null });
     }).pipe(Effect.provide(layerLinker(upserts)));
+  });
+
+  it.effect("relinks a Personal token to the Shared link its owner switched to", () => {
+    const upserts: Array<Parameters<EnvironmentLinks.EnvironmentLinks["Service"]["upsert"]>[0]> =
+      [];
+    const existing = {
+      [WORKSPACE]: linkedRecord({
+        ownerUserId: ALICE,
+        fideServer: true,
+        environmentPublicKey: linkedKey,
+      }),
+    };
+    return Effect.gen(function* () {
+      const linker = yield* EnvironmentLinker.EnvironmentLinker;
+      const request = yield* makeLinkRequest(ALICE, { fideServer: true });
+      const result = yield* linker.link({ userId: ALICE, request });
+      expect(result.linkUserId).toBe(WORKSPACE);
+      expect(upserts[0]).toMatchObject({ userId: WORKSPACE, ownerUserId: ALICE });
+    }).pipe(Effect.provide(layerLinker(upserts, existing)));
+  });
+
+  it.effect("relinks a Shared token to the Personal link its owner switched to", () => {
+    const upserts: Array<Parameters<EnvironmentLinks.EnvironmentLinks["Service"]["upsert"]>[0]> =
+      [];
+    const existing = {
+      [ALICE]: linkedRecord({ ownerUserId: ALICE, environmentPublicKey: linkedKey }),
+    };
+    return Effect.gen(function* () {
+      const linker = yield* EnvironmentLinker.EnvironmentLinker;
+      const request = yield* makeLinkRequest(WORKSPACE, { fideServer: true });
+      const result = yield* linker.link({ userId: WORKSPACE, personalUserId: ALICE, request });
+      expect(result.linkUserId).toBe(ALICE);
+      expect(upserts[0]).toMatchObject({ userId: ALICE, ownerUserId: ALICE });
+    }).pipe(Effect.provide(layerLinker(upserts, existing)));
+  });
+
+  it.effect("keeps a member's relink off a teammate's Shared link", () => {
+    const upserts: Array<Parameters<EnvironmentLinks.EnvironmentLinks["Service"]["upsert"]>[0]> =
+      [];
+    const existing = {
+      [WORKSPACE]: linkedRecord({
+        ownerUserId: BOB,
+        fideServer: true,
+        environmentPublicKey: linkedKey,
+      }),
+    };
+    return Effect.gen(function* () {
+      const linker = yield* EnvironmentLinker.EnvironmentLinker;
+      const request = yield* makeLinkRequest(ALICE, { fideServer: true });
+      const result = yield* linker.link({ userId: ALICE, request });
+      expect(result.linkUserId).toBe(ALICE);
+      expect(upserts[0]).toMatchObject({ userId: ALICE, ownerUserId: ALICE });
+    }).pipe(Effect.provide(layerLinker(upserts, existing)));
   });
 
   it.effect("keeps Personal open to stock t3 servers", () => {

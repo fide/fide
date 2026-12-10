@@ -109,6 +109,53 @@ export const findLinkOwner = Effect.fn("relay.fide.find_link_owner")(function* (
   return null;
 });
 
+const workspaceOfMember = (userId: string): string | null =>
+  /^(workspace_[^:]+):user_[^:]+$/.exec(userId)?.[1] ?? null;
+
+/**
+ * An access-mode switch moves a link between subjects, but the server's token keeps the one it
+ * signed in with. A relink stays on whichever of the caller's subjects holds this environment's
+ * link for the same key (a `Shared` one only when the caller owns it), else the token's subject.
+ */
+export const resolveLinkSubject = Effect.fn("relay.fide.resolve_link_subject")(function* (
+  links: EnvironmentLinks.EnvironmentLinks["Service"],
+  input: {
+    readonly userId: string;
+    readonly personalUserId?: string;
+    readonly environmentId: string;
+    readonly environmentPublicKey: string;
+  },
+) {
+  const memberUserId =
+    input.personalUserId ?? (workspaceOfMember(input.userId) !== null ? input.userId : undefined);
+  const workspaceUserId = memberUserId === undefined ? null : workspaceOfMember(memberUserId);
+  const candidates = [input.userId, memberUserId, workspaceUserId].filter(
+    (userId, index, all): userId is string =>
+      userId !== undefined && userId !== null && all.indexOf(userId) === index,
+  );
+  for (const userId of candidates) {
+    const link = yield* links.getForUser({ userId, environmentId: input.environmentId });
+    if (link === null || link.environmentPublicKey !== input.environmentPublicKey) continue;
+    if (
+      userId === workspaceUserId &&
+      userId !== input.userId &&
+      link.ownerUserId !== memberUserId
+    ) {
+      continue;
+    }
+    return {
+      userId,
+      ...(memberUserId !== undefined && memberUserId !== userId
+        ? { personalUserId: memberUserId }
+        : {}),
+    };
+  }
+  return {
+    userId: input.userId,
+    ...(input.personalUserId !== undefined ? { personalUserId: input.personalUserId } : {}),
+  };
+});
+
 /** The owner that environment proofs are minted for; without a link it is the token's own subject, which then reports no link. */
 export const resolveLinkOwner = Effect.fn("relay.fide.resolve_link_owner")(function* (
   links: EnvironmentLinks.EnvironmentLinks["Service"],

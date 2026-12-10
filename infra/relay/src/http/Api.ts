@@ -1158,7 +1158,7 @@ export const layerClientApi = HttpApiBuilder.group(
             });
             return {
               ok: true,
-              cloudUserId: userId,
+              cloudUserId: result.linkUserId,
               environmentId: result.environmentId,
               endpoint: result.endpoint,
               endpointRuntime: result.endpointRuntime,

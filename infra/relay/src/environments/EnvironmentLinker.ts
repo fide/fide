@@ -89,6 +89,8 @@ export class EnvironmentLinker extends Context.Service<
       readonly request: RelayEnvironmentLinkRequest;
     }) => Effect.Effect<
       {
+        /** The subject the link lives under, which a relink keeps across access-mode switches. */
+        readonly linkUserId: string;
         readonly environmentId: RelayEnvironmentLinkProofPayload["environmentId"];
         readonly endpoint: RelayEnvironmentLinkProofPayload["endpoint"];
         readonly endpointRuntime:
@@ -237,12 +239,18 @@ const make = Effect.gen(function* () {
           stage: "validate_descriptor",
         });
       }
+      const subject = yield* FideAccess.resolveLinkSubject(links, {
+        ...input,
+        environmentId: verified.environmentId,
+        environmentPublicKey: verified.environmentPublicKey,
+      });
+      const linkUserId = subject.userId;
       if (
-        FideAccess.requiresFideServer(input.userId) &&
+        FideAccess.requiresFideServer(linkUserId) &&
         verified.descriptor.capabilities.fideServer !== true
       ) {
         return yield* new EnvironmentLinkProofInvalid({
-          userId: input.userId,
+          userId: linkUserId,
           environmentId: verified.environmentId,
           reason: "fide_server_required",
           stage: "validate_descriptor",
@@ -313,12 +321,12 @@ const make = Effect.gen(function* () {
       // The account bearer alone must not move an active link, its tunnel and its trusted key to
       // another key. Unlinking first releases the tunnel.
       const existing = yield* links.getForUser({
-        userId: input.userId,
+        userId: linkUserId,
         environmentId: verified.environmentId,
       });
       if (existing !== null && existing.environmentPublicKey !== verified.environmentPublicKey) {
         return yield* new EnvironmentLinkProofInvalid({
-          userId: input.userId,
+          userId: linkUserId,
           environmentId: verified.environmentId,
           reason: "environment_key_mismatch",
           stage: "validate_existing_link",
@@ -329,7 +337,7 @@ const make = Effect.gen(function* () {
       // it could turn tunnels on and inherit the old one. Forced, because a host whose link was
       // revoked keeps its connector up, and Cloudflare refuses to delete a connected tunnel.
       if (existing === null) {
-        const key = { userId: input.userId, environmentId: verified.environmentId };
+        const key = { userId: linkUserId, environmentId: verified.environmentId };
         const leftover = yield* managedEndpointProvider.prepareDeprovision(key);
         const removed = yield* managedEndpointProvider.deprovision({
           ...key,
@@ -348,7 +356,7 @@ const make = Effect.gen(function* () {
       if (existing !== null && !input.request.managedTunnelsEnabled) {
         yield* managedEndpointProvider
           .deprovision({
-            userId: input.userId,
+            userId: linkUserId,
             environmentId: verified.environmentId,
           })
           .pipe(
@@ -363,7 +371,7 @@ const make = Effect.gen(function* () {
       }
       const provisioned = input.request.managedTunnelsEnabled
         ? yield* managedEndpointProvider.provision({
-            userId: input.userId,
+            userId: linkUserId,
             environmentId: verified.environmentId,
             origin: verified.origin,
           })
@@ -372,7 +380,7 @@ const make = Effect.gen(function* () {
       // Only advertised managed endpoints need secure URLs; publish-only links route out of band.
       if (input.request.managedTunnelsEnabled && !isSecureManagedEndpoint(endpoint)) {
         return yield* new EnvironmentLinkProofInvalid({
-          userId: input.userId,
+          userId: linkUserId,
           environmentId: verified.environmentId,
           reason: "endpoint_not_secure",
           stage: "validate_endpoint",
@@ -382,8 +390,8 @@ const make = Effect.gen(function* () {
         .withTransaction(
           links
             .upsert({
-              userId: input.userId,
-              ownerUserId: FideAccess.linkOwnerUserId(input),
+              userId: linkUserId,
+              ownerUserId: FideAccess.linkOwnerUserId({ ...input, ...subject }),
               request: input.request,
               proof: verified,
               endpoint,
@@ -401,7 +409,7 @@ const make = Effect.gen(function* () {
           Effect.mapError((cause) =>
             SqlError.isSqlError(cause)
               ? new EnvironmentLinks.EnvironmentLinkUpsertPersistenceError({
-                  userId: input.userId,
+                  userId: linkUserId,
                   environmentId: verified.environmentId,
                   cause,
                 })
@@ -409,6 +417,7 @@ const make = Effect.gen(function* () {
           ),
         );
       return {
+        linkUserId,
         environmentId: verified.environmentId,
         endpoint,
         endpointRuntime: provisioned?.runtime ?? null,

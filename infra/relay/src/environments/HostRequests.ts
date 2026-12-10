@@ -672,7 +672,7 @@ const make = Effect.gen(function* () {
         request: { proof: input.proof, ...challengeRequest(row) },
       });
       return {
-        cloudUserId: approverUserId,
+        cloudUserId: result.linkUserId,
         environmentId: result.environmentId,
         endpoint: result.endpoint,
         endpointRuntime: result.endpointRuntime,
