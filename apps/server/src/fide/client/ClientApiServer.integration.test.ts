@@ -40,6 +40,7 @@ import {
 } from "../providerTurnGuard.ts";
 import { ExternalThreadScopeStore } from "../mcp/ExternalThreadScopeStore.ts";
 import { UNRESTRICTED_TURN_GATE, type FideTurnGateShape } from "../turnGate.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
 import { makeKeyInput } from "./ClientAccessStore.testkit.ts";
 import * as ClientApiServer from "./ClientApiServer.ts";
@@ -279,7 +280,10 @@ const makeIntegrationHarness = (
       }),
       fakeThreadManagement,
     );
-    const storeLayer = ClientAccessStore.layer.pipe(Layer.provideMerge(depsLayer));
+    const storeLayer = ClientAccessStore.layer.pipe(
+      Layer.provideMerge(FideDatabase.layerMemory),
+      Layer.provideMerge(depsLayer),
+    );
     const tokenLayer = ClientTokenService.layer.pipe(
       Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(NodeCrypto.layer))),
       Layer.provideMerge(storeLayer),

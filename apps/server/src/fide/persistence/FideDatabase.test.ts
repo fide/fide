@@ -1,0 +1,245 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerConfig from "../../config.ts";
+import { initializeV2Database } from "../../persistence/initializeV2Database.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as FideDatabase from "./FideDatabase.ts";
+import {
+  fideMigrationHead,
+  fideMigrationManifest,
+  makeRunFideMigrations,
+  runFideMigrations,
+} from "./FideMigrations.ts";
+
+const FIDE_TABLES = [
+  "a2a_cards",
+  "api_keys",
+  "builtin_tool_policies",
+  "event_cursors",
+  "external_threads",
+  "oauth_grants",
+  "plugin_hook_claims",
+  "plugin_hook_pull_request_states",
+  "plugins",
+  "thread_suggestions",
+];
+
+const withTempDir = <A, E, R>(use: (dir: string) => Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fide-database-"))),
+    use,
+    (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+  );
+
+const open = (dbPath: string) =>
+  FideDatabase.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer));
+
+const tableNames = Effect.gen(function* () {
+  const { sql } = yield* FideDatabase.FideDatabase;
+  const rows = yield* sql<{ readonly name: string }>`
+    SELECT name FROM sqlite_master
+    WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'fide_migrations'
+    ORDER BY name
+  `;
+  return rows.map((row) => row.name);
+});
+
+const ledger = (sql: SqlClient.SqlClient) =>
+  sql<{ readonly migration_id: number; readonly name: string }>`
+    SELECT migration_id, name FROM fide_migrations ORDER BY migration_id
+  `.pipe(Effect.map((rows) => rows.map((row) => [row.migration_id, row.name] as const)));
+
+const mode = (path: string) => NodeFS.statSync(path).mode & 0o777;
+
+it.effect("migrates a fresh file and records the manifest", () =>
+  withTempDir((dir) =>
+    Effect.gen(function* () {
+      const dbPath = NodePath.join(dir, "fide", "state.sqlite");
+      yield* Effect.gen(function* () {
+        const { sql } = yield* FideDatabase.FideDatabase;
+        assert.deepStrictEqual(yield* tableNames, FIDE_TABLES);
+        assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
+        assert.strictEqual(fideMigrationHead, 1);
+      }).pipe(Effect.provide(open(dbPath)));
+    }),
+  ),
+);
+
+it.effect("keeps the data and ledger on a rerun that has nothing to do", () =>
+  withTempDir((dir) =>
+    Effect.gen(function* () {
+      const dbPath = NodePath.join(dir, "fide", "state.sqlite");
+      yield* Effect.gen(function* () {
+        const { sql } = yield* FideDatabase.FideDatabase;
+        yield* sql`INSERT INTO event_cursors (consumer, last_sequence, updated_at) VALUES ('hooks', 7, 'now')`;
+      }).pipe(Effect.provide(open(dbPath)));
+      yield* Effect.gen(function* () {
+        const { sql } = yield* FideDatabase.FideDatabase;
+        assert.deepStrictEqual(
+          yield* runFideMigrations.pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          [],
+        );
+        assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
+        const rows = yield* sql<{
+          readonly last_sequence: number;
+        }>`SELECT last_sequence FROM event_cursors`;
+        assert.deepStrictEqual(
+          rows.map((row) => row.last_sequence),
+          [7],
+        );
+      }).pipe(Effect.provide(open(dbPath)));
+    }),
+  ),
+);
+
+it.effect("leaves no schema or ledger change when a migration fails", () =>
+  withTempDir((dir) =>
+    Effect.gen(function* () {
+      const dbPath = NodePath.join(dir, "state.sqlite");
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const failing = makeRunFideMigrations([
+          [1, "Creates", sql`CREATE TABLE half_done (id INTEGER)`],
+          [2, "Fails", sql`SELECT * FROM missing_table`],
+        ]);
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(failing)));
+        const tables = yield* sql<{ readonly name: string }>`
+          SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'half_done'
+        `;
+        assert.strictEqual(tables.length, 0);
+        assert.deepStrictEqual(yield* ledger(sql), []);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+    }),
+  ),
+);
+
+it.effect("warns about a newer recorded id and runs nothing", () =>
+  withTempDir((dir) =>
+    Effect.gen(function* () {
+      const dbPath = NodePath.join(dir, "fide", "state.sqlite");
+      yield* Effect.gen(function* () {
+        const { sql } = yield* FideDatabase.FideDatabase;
+        yield* sql`INSERT INTO fide_migrations (migration_id, name) VALUES (99, 'FromTheFuture')`;
+      }).pipe(Effect.provide(open(dbPath)));
+
+      const warnings: Array<string> = [];
+      const logger = Logger.make((options) => {
+        if (options.logLevel === "Warn") warnings.push(String(options.message));
+      });
+      yield* Effect.gen(function* () {
+        const { sql } = yield* FideDatabase.FideDatabase;
+        assert.deepStrictEqual(yield* ledger(sql), [
+          ...fideMigrationManifest,
+          [99, "FromTheFuture"],
+        ]);
+      }).pipe(
+        Effect.provide(
+          open(dbPath).pipe(Layer.provide(Logger.layer([logger], { mergeWithExisting: false }))),
+        ),
+      );
+      assert.strictEqual(warnings.length, 1);
+      assert.include(warnings[0], "history diverges");
+    }),
+  ),
+);
+
+it.effect("names fide/state.sqlite when the file is damaged", () =>
+  withTempDir((dir) =>
+    Effect.gen(function* () {
+      const dbPath = NodePath.join(dir, "fide", "state.sqlite");
+      NodeFS.mkdirSync(NodePath.dirname(dbPath), { recursive: true });
+      NodeFS.writeFileSync(dbPath, "this is not a sqlite database ".repeat(40));
+      const exit = yield* Effect.exit(Effect.void.pipe(Effect.provide(open(dbPath))));
+      assert.isTrue(Exit.isFailure(exit));
+      const message = String(exit);
+      assert.include(message, "FideDatabaseError");
+      assert.include(message, "fide/state.sqlite");
+      assert.include(message, "move that file");
+    }),
+  ),
+);
+
+it.effect("creates the folder owner-only and the database files owner-only", () =>
+  withTempDir((dir) =>
+    Effect.gen(function* () {
+      const folder = NodePath.join(dir, "fide");
+      const dbPath = NodePath.join(folder, "state.sqlite");
+      yield* Effect.gen(function* () {
+        const { sql } = yield* FideDatabase.FideDatabase;
+        yield* sql`INSERT INTO event_cursors (consumer, last_sequence, updated_at) VALUES ('hooks', 1, 'now')`;
+        assert.strictEqual(mode(folder), 0o700);
+        assert.strictEqual(mode(dbPath), 0o600);
+        assert.strictEqual(mode(`${dbPath}-wal`), 0o600);
+      }).pipe(Effect.provide(open(dbPath)));
+    }),
+  ),
+);
+
+it.effect("keeps Fide and statev2 tables out of each other's database", () =>
+  withTempDir((dir) =>
+    Effect.gen(function* () {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* initializeV2Database(dbPath);
+      const t3Tables = yield* SqlClient.SqlClient.pipe(
+        Effect.flatMap(
+          (sql) => sql<{ readonly name: string }>`
+              SELECT name FROM sqlite_master WHERE type = 'table'
+            `,
+        ),
+        Effect.provide(SqlitePersistence.layerFromPath(dbPath)),
+        Effect.map((rows) => rows.map((row) => row.name)),
+      );
+      const fideTables = yield* tableNames;
+      for (const name of FIDE_TABLES) assert.notInclude(t3Tables, name);
+      assert.notInclude(t3Tables, "fide_migrations");
+      assert.notInclude(fideTables, "orchestration_events");
+      assert.notInclude(fideTables, "effect_sql_migrations");
+    }).pipe(
+      Effect.provide(
+        FideDatabase.layer.pipe(
+          Layer.provideMerge(ServerConfig.layerTest(dir, { prefix: "fide-database-config-" })),
+        ),
+      ),
+    ),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("builds one client for every consumer that provides the same layer", () =>
+  Effect.gen(function* () {
+    const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "fide-database-share-" });
+    const seen: Array<SqlClient.SqlClient> = [];
+    const makeConsumer = () =>
+      Layer.effectDiscard(
+        Effect.gen(function* () {
+          seen.push((yield* FideDatabase.FideDatabase).sql);
+        }),
+      );
+    yield* Layer.build(
+      Layer.mergeAll(
+        makeConsumer().pipe(Layer.provide(FideDatabase.layer)),
+        makeConsumer().pipe(Layer.provide(FideDatabase.layer)),
+      ),
+    ).pipe(Effect.provide(layerConfig));
+    assert.strictEqual(seen.length, 2);
+    assert.strictEqual(seen[0], seen[1]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("migrates an in-memory database", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* FideDatabase.FideDatabase;
+    assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
+  }).pipe(Effect.provide(FideDatabase.layerMemory)),
+);

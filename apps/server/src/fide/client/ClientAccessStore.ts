@@ -16,25 +16,23 @@ import {
   type FideClientListResult,
   type FideUpdateEnvironmentApiKeyInput,
 } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import type * as SqlError from "effect/sql/SqlError";
+import * as SqlSchema from "effect/sql/SqlSchema";
 
 import { timingSafeEqualBase64Url } from "../../auth/utils.ts";
-import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 
-const recordVersion = 3;
 const keyIdBytes = 8;
 const secretBytes = 32;
 const saltBytes = 16;
@@ -105,17 +103,93 @@ const StoredKey = Schema.Struct({
 });
 type StoredKey = typeof StoredKey.Type;
 
-const RecordFile = Schema.Struct({
-  version: Schema.Literal(recordVersion),
-  keys: Schema.Array(StoredKey),
-  a2aCards: Schema.Array(FideProjectA2ACard),
-});
-const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
+const SqliteFlag = Schema.Literals([0, 1]);
 
-interface LoadedRecord {
-  readonly keys: ReadonlyArray<StoredKey>;
-  readonly a2aCards: ReadonlyArray<FideProjectA2ACard>;
-}
+const ApiKeyRow = Schema.Struct({
+  key_id: Schema.String,
+  name: Schema.String,
+  salt: Schema.String,
+  hash: Schema.String,
+  enabled: SqliteFlag,
+  scope_json: Schema.fromJsonString(FideEnvironmentApiKeyScope),
+  thread_visibility: FideClientThreadVisibility,
+  access_level: AuthMcpClientAccess,
+  protocols_json: Schema.fromJsonString(Schema.Array(FideExternalProtocol)),
+  turn_limit_seconds: FideClientTurnLimitSeconds,
+  allowed_origins_json: Schema.fromJsonString(FideClientAllowedOrigins),
+  model_selection_json: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
+  created_at: Schema.String,
+  last_used_at: Schema.NullOr(Schema.String),
+});
+
+const A2ACardRow = Schema.Struct({
+  project_id: ProjectId,
+  enabled: SqliteFlag,
+  title: Schema.String,
+  description: Schema.String,
+  card_auth_required: SqliteFlag,
+});
+
+const fromKeyRow = (row: typeof ApiKeyRow.Type): StoredKey => ({
+  id: row.key_id,
+  name: row.name,
+  salt: row.salt,
+  hash: row.hash,
+  enabled: row.enabled === 1,
+  scope: row.scope_json,
+  threadVisibility: row.thread_visibility,
+  accessLevel: row.access_level,
+  protocols: row.protocols_json,
+  turnLimitSeconds: row.turn_limit_seconds,
+  allowedOrigins: row.allowed_origins_json,
+  ...(row.model_selection_json === null ? {} : { modelSelection: row.model_selection_json }),
+  createdAt: row.created_at,
+  ...(row.last_used_at === null ? {} : { lastUsedAt: row.last_used_at }),
+});
+
+const toKeyRow = (key: StoredKey): typeof ApiKeyRow.Type => ({
+  key_id: key.id,
+  name: key.name,
+  salt: key.salt,
+  hash: key.hash,
+  enabled: key.enabled ? 1 : 0,
+  scope_json: key.scope,
+  thread_visibility: key.threadVisibility,
+  access_level: key.accessLevel,
+  protocols_json: key.protocols,
+  turn_limit_seconds: key.turnLimitSeconds,
+  allowed_origins_json: key.allowedOrigins,
+  model_selection_json: key.modelSelection ?? null,
+  created_at: key.createdAt,
+  last_used_at: key.lastUsedAt ?? null,
+});
+
+const fromCardRow = (row: typeof A2ACardRow.Type): FideProjectA2ACard => ({
+  projectId: row.project_id,
+  enabled: row.enabled === 1,
+  title: row.title,
+  description: row.description,
+  requireAuthForCard: row.card_auth_required === 1,
+});
+
+const toCardRow = (card: FideProjectA2ACard): typeof A2ACardRow.Type => ({
+  project_id: card.projectId,
+  enabled: card.enabled ? 1 : 0,
+  title: card.title,
+  description: card.description,
+  card_auth_required: card.requireAuthForCard ? 1 : 0,
+});
+
+const hasNameConstraintViolation = (error: unknown): boolean => {
+  const seen = new Set<unknown>();
+  let cause: unknown = error;
+  while (Predicate.isObject(cause) && !seen.has(cause)) {
+    seen.add(cause);
+    if (typeof cause.message === "string" && cause.message.includes("api_keys.name")) return true;
+    cause = cause.cause;
+  }
+  return false;
+};
 
 const keyPrefix = (id: string) => `fide_key_${id}_`;
 
@@ -232,14 +306,9 @@ export class ClientAccessStore extends Context.Service<
   static readonly layer = Layer.effect(
     ClientAccessStore,
     Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
+      const { sql } = yield* FideDatabase.FideDatabase;
       const random = yield* SecureRandom.SecureRandom;
       const digest = yield* Digest.Digest;
-      const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-      const file = path.join(config.stateDir, "fide", "client-access.json");
-      const lock = yield* Semaphore.make(1);
       const revocationListeners = new Set<(event: ClientAccessRevocationEvent) => void>();
 
       const notifyRevoked = (event: ClientAccessRevocationEvent) => {
@@ -252,44 +321,115 @@ export class ClientAccessStore extends Context.Service<
         }
       };
 
-      const corrupt = (detail: string) =>
+      const storeError = (cause: SqlError.SqlError | Schema.SchemaError) =>
         new ClientAccessStoreError({
-          problem: `${file} ${detail}. Fix or delete the file; deleting it revokes every Environment API key and turns off every A2A Agent Card.`,
+          problem: Schema.isSchemaError(cause)
+            ? `A client access record in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that row; deleting a key row revokes it and deleting an A2A card row turns that Agent Card off.`
+            : `Fide's database (fide/state.sqlite) could not be used for client access records (${cause.message}).`,
         });
 
-      const load = Effect.gen(function* (): Effect.fn.Return<LoadedRecord, ClientAccessStoreError> {
-        const present = yield* fs
-          .exists(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be inspected (${cause.message})`)));
-        if (!present) return { keys: [], a2aCards: [] };
-        const text = yield* fs
-          .readFileString(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be read (${cause.message})`)));
-        const decoded = yield* decodeRecordFile(text).pipe(
-          Effect.mapError((cause) =>
-            corrupt(`is not a valid client access record (${cause.message})`),
+      const db = <A, R>(
+        effect: Effect.Effect<
+          A,
+          SqlError.SqlError | Schema.SchemaError | ClientAccessStoreError,
+          R
+        >,
+      ) =>
+        effect.pipe(
+          Effect.mapError((error) =>
+            Predicate.isTagged(error, "ClientAccessStoreError") ? error : storeError(error),
           ),
         );
-        return { keys: decoded.keys, a2aCards: decoded.a2aCards };
+
+      const listKeyRows = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: ApiKeyRow,
+        execute: () => sql`SELECT * FROM api_keys ORDER BY rowid`,
+      });
+      const findKeyRow = SqlSchema.findOneOption({
+        Request: Schema.Struct({ key_id: Schema.String }),
+        Result: ApiKeyRow,
+        execute: ({ key_id }) => sql`SELECT * FROM api_keys WHERE key_id = ${key_id}`,
+      });
+      const insertKeyRow = SqlSchema.void({
+        Request: ApiKeyRow,
+        execute: (row) => sql`
+          INSERT INTO api_keys (
+            key_id, name, salt, hash, enabled, scope_json, thread_visibility, access_level,
+            protocols_json, turn_limit_seconds, allowed_origins_json, model_selection_json,
+            created_at, last_used_at
+          ) VALUES (
+            ${row.key_id}, ${row.name}, ${row.salt}, ${row.hash}, ${row.enabled}, ${row.scope_json},
+            ${row.thread_visibility}, ${row.access_level}, ${row.protocols_json},
+            ${row.turn_limit_seconds}, ${row.allowed_origins_json}, ${row.model_selection_json},
+            ${row.created_at}, ${row.last_used_at}
+          )
+        `,
+      });
+      // Salt, hash, creation time and last use are not settings, so an update never rewrites them.
+      const updateKeySettings = SqlSchema.void({
+        Request: ApiKeyRow,
+        execute: (row) => sql`
+          UPDATE api_keys SET
+            name = ${row.name},
+            enabled = ${row.enabled},
+            scope_json = ${row.scope_json},
+            thread_visibility = ${row.thread_visibility},
+            access_level = ${row.access_level},
+            protocols_json = ${row.protocols_json},
+            turn_limit_seconds = ${row.turn_limit_seconds},
+            allowed_origins_json = ${row.allowed_origins_json},
+            model_selection_json = ${row.model_selection_json}
+          WHERE key_id = ${row.key_id}
+        `,
+      });
+      const updateKeyScope = SqlSchema.void({
+        Request: Schema.Struct({
+          key_id: Schema.String,
+          scope_json: Schema.fromJsonString(FideEnvironmentApiKeyScope),
+        }),
+        execute: ({ key_id, scope_json }) =>
+          sql`UPDATE api_keys SET scope_json = ${scope_json} WHERE key_id = ${key_id}`,
+      });
+      const updateKeyLastUsed = SqlSchema.void({
+        Request: Schema.Struct({ key_id: Schema.String, last_used_at: Schema.String }),
+        execute: ({ key_id, last_used_at }) =>
+          sql`UPDATE api_keys SET last_used_at = ${last_used_at} WHERE key_id = ${key_id}`,
+      });
+      const deleteKeyRow = SqlSchema.findAll({
+        Request: Schema.Struct({ key_id: Schema.String }),
+        Result: Schema.Struct({ key_id: Schema.String }),
+        execute: ({ key_id }) =>
+          sql`DELETE FROM api_keys WHERE key_id = ${key_id} RETURNING key_id`,
       });
 
-      // New files are created owner-only (0o600) by writeFileStringAtomically.
-      const save = (record: LoadedRecord) =>
-        writeFileStringAtomically({
-          filePath: file,
-          contents: `${JSON.stringify({ version: recordVersion, keys: record.keys, a2aCards: record.a2aCards }, null, 2)}\n`,
-        }).pipe(
-          Effect.provide(io),
-          Effect.mapError(
-            (cause) =>
-              new ClientAccessStoreError({
-                problem: `${file} could not be written (${cause.message}); check that the folder is writable.`,
-              }),
-          ),
-        );
-
-      const locked = <A>(effect: Effect.Effect<A, ClientAccessStoreError>) =>
-        lock.withPermits(1)(effect);
+      const listCardRows = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: A2ACardRow,
+        execute: () => sql`SELECT * FROM a2a_cards ORDER BY rowid`,
+      });
+      const findCardRow = SqlSchema.findOneOption({
+        Request: Schema.Struct({ project_id: ProjectId }),
+        Result: A2ACardRow,
+        execute: ({ project_id }) => sql`SELECT * FROM a2a_cards WHERE project_id = ${project_id}`,
+      });
+      // An upsert keeps the card's place in the list.
+      const upsertCardRow = SqlSchema.void({
+        Request: A2ACardRow,
+        execute: (row) => sql`
+          INSERT INTO a2a_cards (project_id, enabled, title, description, card_auth_required)
+          VALUES (${row.project_id}, ${row.enabled}, ${row.title}, ${row.description}, ${row.card_auth_required})
+          ON CONFLICT(project_id) DO UPDATE SET
+            enabled = excluded.enabled,
+            title = excluded.title,
+            description = excluded.description,
+            card_auth_required = excluded.card_auth_required
+        `,
+      });
+      const deleteCardRow = SqlSchema.void({
+        Request: Schema.Struct({ project_id: ProjectId }),
+        execute: ({ project_id }) => sql`DELETE FROM a2a_cards WHERE project_id = ${project_id}`,
+      });
 
       const hashSecret = (salt: Uint8Array, secret: string) => {
         const secretBytesUtf8 = new TextEncoder().encode(secret);
@@ -305,7 +445,9 @@ export class ClientAccessStore extends Context.Service<
       ) {
         const salt = Base64Url.decode(key.salt);
         if (Result.isFailure(salt)) {
-          return yield* corrupt(`has an unreadable salt on key ${key.id}`);
+          return yield* new ClientAccessStoreError({
+            problem: `Environment API key ${key.id} has an unreadable salt in Fide's database (fide/state.sqlite). Revoke it and create a new key.`,
+          });
         }
         const hash = yield* hashSecret(salt.success, presented);
         return timingSafeEqualBase64Url(hash, key.hash);
@@ -315,35 +457,32 @@ export class ClientAccessStore extends Context.Service<
         key: StoredKey,
       ) {
         const now = yield* DateTime.now;
-        const nowMs = DateTime.toEpochMillis(now);
-        if (!shouldUpdateLastUsed(key.lastUsedAt, nowMs)) {
+        if (!shouldUpdateLastUsed(key.lastUsedAt, DateTime.toEpochMillis(now))) {
           return toKey(key);
         }
         const lastUsedAt = DateTime.formatIso(now);
-        const persisted = yield* locked(
-          Effect.gen(function* () {
-            const record = yield* load;
-            const existing = record.keys.find((candidate) => candidate.id === key.id);
-            if (existing === undefined) return toKey(key);
-            if (!shouldUpdateLastUsed(existing.lastUsedAt, nowMs)) {
-              return toKey(existing);
-            }
-            const nextKey: StoredKey = { ...existing, lastUsedAt };
-            yield* save({
-              ...record,
-              keys: record.keys.map((candidate) => (candidate.id === key.id ? nextKey : candidate)),
-            });
-            return toKey(nextKey);
-          }),
-        ).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Failed to update Environment API key lastUsedAt.", {
-              keyId: key.id,
-              cause,
-            }).pipe(Effect.as(toKey(key))),
-          ),
-        );
-        return persisted;
+        return yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              // Another verification can record use while this request hashes the secret.
+              const row = yield* findKeyRow({ key_id: key.id });
+              if (Option.isNone(row)) return toKey(key);
+              const current = fromKeyRow(row.value);
+              if (!shouldUpdateLastUsed(current.lastUsedAt, DateTime.toEpochMillis(now))) {
+                return toKey(current);
+              }
+              yield* updateKeyLastUsed({ key_id: key.id, last_used_at: lastUsedAt });
+              return toKey({ ...current, lastUsedAt });
+            }),
+          )
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Failed to update Environment API key lastUsedAt.", {
+                keyId: key.id,
+                cause,
+              }).pipe(Effect.as(toKey(key))),
+            ),
+          );
       });
 
       const normalizeScope = (
@@ -367,29 +506,27 @@ export class ClientAccessStore extends Context.Service<
 
       return ClientAccessStore.of({
         list: Effect.fn("ClientAccessStore.list")(function* () {
-          const record = yield* locked(load);
-          return { keys: record.keys.map(toKey), a2aCards: record.a2aCards };
+          const keys = yield* db(listKeyRows(undefined));
+          const cards = yield* db(listCardRows(undefined));
+          return {
+            keys: keys.map((row) => toKey(fromKeyRow(row))),
+            a2aCards: cards.map(fromCardRow),
+          };
         }),
 
         getA2ACard: Effect.fn("ClientAccessStore.getA2ACard")(function* (projectId) {
-          const record = yield* locked(load);
-          return Option.fromNullishOr(record.a2aCards.find((card) => card.projectId === projectId));
+          return Option.map(yield* db(findCardRow({ project_id: projectId })), fromCardRow);
         }),
 
         configureA2ACard: Effect.fn("ClientAccessStore.configureA2ACard")(function* (card) {
-          const disabledNow = yield* locked(
-            Effect.gen(function* () {
-              const record = yield* load;
-              const existing = record.a2aCards.find((item) => item.projectId === card.projectId);
-              yield* save({
-                ...record,
-                a2aCards:
-                  existing === undefined
-                    ? [...record.a2aCards, card]
-                    : record.a2aCards.map((item) => (item === existing ? card : item)),
-              });
-              return existing?.enabled === true && !card.enabled;
-            }),
+          const disabledNow = yield* db(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                const existing = yield* findCardRow({ project_id: card.projectId });
+                yield* upsertCardRow(toCardRow(card));
+                return Option.isSome(existing) && existing.value.enabled === 1 && !card.enabled;
+              }),
+            ),
           );
           if (disabledNow) {
             notifyRevoked({ kind: "a2a-disabled", projectId: card.projectId });
@@ -398,17 +535,15 @@ export class ClientAccessStore extends Context.Service<
         }),
 
         removeA2ACard: Effect.fn("ClientAccessStore.removeA2ACard")(function* ({ projectId }) {
-          const disabledNow = yield* locked(
-            Effect.gen(function* () {
-              const record = yield* load;
-              const existing = record.a2aCards.find((item) => item.projectId === projectId);
-              if (existing === undefined) return false;
-              yield* save({
-                ...record,
-                a2aCards: record.a2aCards.filter((item) => item.projectId !== projectId),
-              });
-              return existing.enabled;
-            }),
+          const disabledNow = yield* db(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                const existing = yield* findCardRow({ project_id: projectId });
+                if (Option.isNone(existing)) return false;
+                yield* deleteCardRow({ project_id: projectId });
+                return existing.value.enabled === 1;
+              }),
+            ),
           );
           if (disabledNow) {
             notifyRevoked({ kind: "a2a-disabled", projectId });
@@ -427,51 +562,53 @@ export class ClientAccessStore extends Context.Service<
             ...settings,
             createdAt: DateTime.formatIso(yield* DateTime.now),
           };
-          return yield* locked(
-            Effect.gen(function* () {
-              const record = yield* load;
-              if (record.keys.some((key) => key.name === settings.name)) {
-                return yield* new ClientAccessStoreError({
-                  problem: `An Environment API key named "${settings.name}" already exists; choose another name or revoke that key first.`,
-                });
-              }
-              yield* save({ ...record, keys: [...record.keys, stored] });
-              return { key: toKey(stored), secret };
-            }),
+          yield* db(
+            insertKeyRow(toKeyRow(stored)).pipe(
+              Effect.catchIf(hasNameConstraintViolation, () =>
+                Effect.fail(
+                  new ClientAccessStoreError({
+                    problem: `An Environment API key named "${settings.name}" already exists; choose another name or revoke that key first.`,
+                  }),
+                ),
+              ),
+            ),
           );
+          return { key: toKey(stored), secret };
         }),
 
         updateKey: Effect.fn("ClientAccessStore.updateKey")(function* (input) {
           const settings = keySettings(input);
-          const { updated, reduced } = yield* locked(
-            Effect.gen(function* () {
-              const record = yield* load;
-              const existing = record.keys.find((key) => key.id === input.keyId);
-              if (existing === undefined) {
-                return yield* new ClientAccessStoreError({
-                  problem: `Environment API key ${input.keyId} was not found; it may already be revoked.`,
-                });
-              }
-              if (record.keys.some((key) => key.id !== input.keyId && key.name === settings.name)) {
-                return yield* new ClientAccessStoreError({
-                  problem: `An Environment API key named "${settings.name}" already exists; choose another name.`,
-                });
-              }
-              // `settings` replaces the whole configuration, so an omitted modelSelection clears it.
-              const next: StoredKey = {
-                id: existing.id,
-                salt: existing.salt,
-                hash: existing.hash,
-                createdAt: existing.createdAt,
-                ...(existing.lastUsedAt === undefined ? {} : { lastUsedAt: existing.lastUsedAt }),
-                ...settings,
-              };
-              yield* save({
-                ...record,
-                keys: record.keys.map((key) => (key.id === input.keyId ? next : key)),
-              });
-              return { updated: toKey(next), reduced: accessReduced(existing, next) };
-            }),
+          const { updated, reduced } = yield* db(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                const row = yield* findKeyRow({ key_id: input.keyId });
+                if (Option.isNone(row)) {
+                  return yield* new ClientAccessStoreError({
+                    problem: `Environment API key ${input.keyId} was not found; it may already be revoked.`,
+                  });
+                }
+                const existing = fromKeyRow(row.value);
+                // `settings` replaces the whole configuration, so an omitted modelSelection clears it.
+                const next: StoredKey = {
+                  id: existing.id,
+                  salt: existing.salt,
+                  hash: existing.hash,
+                  createdAt: existing.createdAt,
+                  ...(existing.lastUsedAt === undefined ? {} : { lastUsedAt: existing.lastUsedAt }),
+                  ...settings,
+                };
+                yield* updateKeySettings(toKeyRow(next)).pipe(
+                  Effect.catchIf(hasNameConstraintViolation, () =>
+                    Effect.fail(
+                      new ClientAccessStoreError({
+                        problem: `An Environment API key named "${settings.name}" already exists; choose another name.`,
+                      }),
+                    ),
+                  ),
+                );
+                return { updated: toKey(next), reduced: accessReduced(existing, next) };
+              }),
+            ),
           );
           if (reduced) {
             notifyRevoked({ kind: "key-revoked", keyId: input.keyId });
@@ -480,20 +617,12 @@ export class ClientAccessStore extends Context.Service<
         }),
 
         revokeKey: Effect.fn("ClientAccessStore.revokeKey")(function* (input) {
-          yield* locked(
-            Effect.gen(function* () {
-              const record = yield* load;
-              if (!record.keys.some((key) => key.id === input.keyId)) {
-                return yield* new ClientAccessStoreError({
-                  problem: `Environment API key ${input.keyId} was not found; it may already be revoked.`,
-                });
-              }
-              yield* save({
-                ...record,
-                keys: record.keys.filter((key) => key.id !== input.keyId),
-              });
-            }),
-          );
+          const deleted = yield* db(deleteKeyRow({ key_id: input.keyId }));
+          if (deleted.length === 0) {
+            return yield* new ClientAccessStoreError({
+              problem: `Environment API key ${input.keyId} was not found; it may already be revoked.`,
+            });
+          }
           notifyRevoked({ kind: "key-revoked", keyId: input.keyId });
         }),
 
@@ -503,11 +632,12 @@ export class ClientAccessStore extends Context.Service<
           projectId,
         }) {
           const match = FIDE_ENVIRONMENT_API_KEY_PATTERN.exec(presented);
-          if (match === null) return { ok: false, reason: "invalid" } as const;
-          const [, keyId] = match;
-          const record = yield* locked(load);
-          const key = record.keys.find((candidate) => candidate.id === keyId);
-          if (key === undefined || !(yield* verifyKeyHash(key, presented))) {
+          const keyId = match?.[1];
+          if (keyId === undefined) return { ok: false, reason: "invalid" } as const;
+          const row = yield* db(findKeyRow({ key_id: keyId }));
+          if (Option.isNone(row)) return { ok: false, reason: "invalid" } as const;
+          const key = fromKeyRow(row.value);
+          if (!(yield* verifyKeyHash(key, presented))) {
             return { ok: false, reason: "invalid" } as const;
           }
           const denial = keyAccessDenial(key, protocol, projectId);
@@ -516,53 +646,50 @@ export class ClientAccessStore extends Context.Service<
         }),
 
         lookupKey: Effect.fn("ClientAccessStore.lookupKey")(function* (keyId) {
-          const record = yield* locked(load);
-          return Option.map(
-            Option.fromNullishOr(record.keys.find((candidate) => candidate.id === keyId)),
-            toKey,
-          );
+          const row = yield* db(findKeyRow({ key_id: keyId }));
+          return Option.map(row, (value) => toKey(fromKeyRow(value)));
         }),
 
         isOriginAllowedForProject: Effect.fn("ClientAccessStore.isOriginAllowedForProject")(
           function* (projectId, origin) {
-            const record = yield* locked(load);
-            return record.keys.some(
-              (key) =>
-                keyAccessDenial(key, "sdk", projectId) === undefined &&
-                key.allowedOrigins.includes(origin),
-            );
+            const rows = yield* db(listKeyRows(undefined));
+            return rows
+              .map(fromKeyRow)
+              .some(
+                (key) =>
+                  keyAccessDenial(key, "sdk", projectId) === undefined &&
+                  key.allowedOrigins.includes(origin),
+              );
           },
         ),
 
         retainProjects: Effect.fn("ClientAccessStore.retainProjects")(function* (projectIds) {
           const keep = new Set(projectIds);
-          const { droppedCards, emptiedKeyIds } = yield* locked(
-            Effect.gen(function* () {
-              const record = yield* load;
-              const removedCards = record.a2aCards.filter((card) => !keep.has(card.projectId));
-              let keysChanged = false;
-              const emptied: string[] = [];
-              const nextKeys = record.keys.map((key) => {
-                if (key.scope.kind === "environment") return key;
-                const remaining = key.scope.projectIds.filter((id) => keep.has(id));
-                if (remaining.length === key.scope.projectIds.length) return key;
-                keysChanged = true;
-                if (remaining.length === 0 && key.scope.projectIds.length > 0) {
-                  emptied.push(key.id);
+          const { droppedCards, emptiedKeyIds } = yield* db(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                const cards = (yield* listCardRows(undefined)).map(fromCardRow);
+                const removedCards = cards.filter((card) => !keep.has(card.projectId));
+                for (const card of removedCards) {
+                  yield* deleteCardRow({ project_id: card.projectId });
                 }
-                return { ...key, scope: { kind: "projects" as const, projectIds: remaining } };
-              });
-              if (removedCards.length > 0 || keysChanged) {
-                yield* save({
-                  keys: nextKeys,
-                  a2aCards: record.a2aCards.filter((card) => keep.has(card.projectId)),
-                });
-              }
-              return {
-                droppedCards: removedCards.map((card) => card.projectId),
-                emptiedKeyIds: emptied,
-              };
-            }),
+                const emptied: string[] = [];
+                for (const key of (yield* listKeyRows(undefined)).map(fromKeyRow)) {
+                  if (key.scope.kind === "environment") continue;
+                  const remaining = key.scope.projectIds.filter((id) => keep.has(id));
+                  if (remaining.length === key.scope.projectIds.length) continue;
+                  if (remaining.length === 0) emptied.push(key.id);
+                  yield* updateKeyScope({
+                    key_id: key.id,
+                    scope_json: { kind: "projects", projectIds: remaining },
+                  });
+                }
+                return {
+                  droppedCards: removedCards.map((card) => card.projectId),
+                  emptiedKeyIds: emptied,
+                };
+              }),
+            ),
           );
           for (const projectId of droppedCards) {
             notifyRevoked({ kind: "a2a-disabled", projectId });

@@ -10,32 +10,33 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2StoredEvent,
+  NonNegativeInt,
+  PullRequestState,
   type ProjectId,
   type RunId,
   type ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
+import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { ServerConfig } from "../../config.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import { forkParked } from "../../serverActivation.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import {
   clip,
   describeServer,
@@ -64,15 +65,13 @@ import {
 export const HOOK_CALL_TIMEOUT = Duration.seconds(30);
 const FIRED_LIMIT = 2_000;
 const PULL_REQUEST_STATE_LIMIT = 5_000;
-/** The cursor is saved this often; a claim saves it too, so a restart replays at most this many. */
-const CURSOR_SAVE_EVERY = 100;
 const WINDOWS_PER_THREAD = 20;
 const CAUSED_LIMIT = 1_000;
 
 export class PluginHookLedgerError extends Schema.TaggedError<PluginHookLedgerError>()(
   "PluginHookLedgerError",
   {
-    /** What is wrong and what to change; names the file. */
+    /** What is wrong and what to change. */
     problem: Schema.String,
   },
 ) {
@@ -81,142 +80,152 @@ export class PluginHookLedgerError extends Schema.TaggedError<PluginHookLedgerEr
   }
 }
 
-export interface HookLedgerState {
-  /** The stream position every earlier event is dispatched through; undefined before the first run. */
-  readonly cursor: number | undefined;
-  /** Claimed `event × hook` keys, oldest first; a key here never fires again. */
-  readonly fired: ReadonlyArray<string>;
-  /** Last seen state of each linked pull request, so a replay sees changes, not just states. */
-  readonly pullRequestStates: Readonly<Record<string, string>>;
-}
+const LedgerClaimRow = Schema.Struct({ claim_key: Schema.String });
+const LedgerState = Schema.Union([PullRequestState, Schema.Literal("none")]);
+const LedgerStateRow = Schema.Struct({ state: LedgerState });
+const LedgerCursorRow = Schema.Struct({ last_sequence: NonNegativeInt });
 
-const LedgerFile = Schema.Struct({
-  version: Schema.Literal(1),
-  cursor: Schema.optionalKey(Schema.Number),
-  fired: Schema.Array(Schema.String),
-  pullRequestStates: Schema.Record(Schema.String, Schema.String),
-});
-const decodeLedgerFile = Schema.decodeUnknownEffect(Schema.fromJsonString(LedgerFile));
-
-export interface HookLedgerStorage {
-  readonly load: Effect.Effect<HookLedgerState | undefined, PluginHookLedgerError>;
-  readonly save: (state: HookLedgerState) => Effect.Effect<void, PluginHookLedgerError>;
-}
+/** The one `event_cursors` row the dispatcher owns. */
+const HOOK_CONSUMER = "plugin-hooks";
 
 /**
- * What survives a restart or a projection rebuild: which hook calls were claimed (before the call,
- * so a crash loses a call instead of repeating it) and how far the event stream was read.
+ * What survives a restart or a projection rebuild: which hook calls were claimed (committed before
+ * the call, so a crash loses a call instead of repeating it) and how far the event stream was read.
+ * Rows are ordered by timestamp, then `rowid`, because timestamps can tie.
  */
 export const makeHookLedger = Effect.fn("PluginHooks.makeHookLedger")(function* (
-  storage: HookLedgerStorage,
+  sql: SqlClient.SqlClient,
 ) {
-  const loaded = yield* storage.load;
-  let cursor = loaded?.cursor;
-  let savedCursor = loaded?.cursor;
-  const fired: Array<string> = [...(loaded?.fired ?? [])];
-  const firedSet = new Set(fired);
-  const pullRequestStates = new Map(Object.entries(loaded?.pullRequestStates ?? {}));
-  const lock = yield* Semaphore.make(1);
+  const db = <A, R>(
+    effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, R>,
+  ): Effect.Effect<A, PluginHookLedgerError, R> =>
+    effect.pipe(
+      Effect.mapError(
+        (cause) =>
+          new PluginHookLedgerError({
+            problem: `Fide's database (fide/state.sqlite) could not be used for the plugin hook ledger (${cause.message}), so plugin hooks are not running. Check that the file is readable and writable.`,
+          }),
+      ),
+    );
 
-  const snapshot = (): HookLedgerState => ({
-    cursor,
-    fired: [...fired],
-    pullRequestStates: Object.fromEntries(pullRequestStates),
+  const findCursor = SqlSchema.findOneOption({
+    Request: Schema.String,
+    Result: LedgerCursorRow,
+    execute: (consumer) =>
+      sql`SELECT last_sequence FROM event_cursors WHERE consumer = ${consumer}`,
   });
-  const persist = Effect.suspend(() => {
-    savedCursor = cursor;
-    return storage.save(snapshot());
+  const upsertCursor = SqlSchema.void({
+    Request: Schema.Struct({ last_sequence: NonNegativeInt, updated_at: Schema.String }),
+    execute: ({ last_sequence, updated_at }) => sql`
+      INSERT INTO event_cursors (consumer, last_sequence, updated_at)
+      VALUES (${HOOK_CONSUMER}, ${last_sequence}, ${updated_at})
+      ON CONFLICT(consumer) DO UPDATE SET
+        last_sequence = excluded.last_sequence,
+        updated_at = excluded.updated_at
+    `,
+  });
+  const insertClaim = SqlSchema.findAll({
+    Request: Schema.Struct({ claim_key: Schema.String, claimed_at: Schema.String }),
+    Result: LedgerClaimRow,
+    execute: ({ claim_key, claimed_at }) => sql`
+      INSERT INTO plugin_hook_claims (claim_key, claimed_at)
+      VALUES (${claim_key}, ${claimed_at})
+      ON CONFLICT(claim_key) DO NOTHING
+      RETURNING claim_key
+    `,
+  });
+  const evictClaims = SqlSchema.void({
+    Request: Schema.Void,
+    execute: () => sql`
+      DELETE FROM plugin_hook_claims WHERE rowid IN (
+        SELECT rowid FROM plugin_hook_claims
+        ORDER BY claimed_at DESC, rowid DESC
+        LIMIT -1 OFFSET ${FIRED_LIMIT}
+      )
+    `,
+  });
+  const findState = SqlSchema.findOneOption({
+    Request: Schema.String,
+    Result: LedgerStateRow,
+    execute: (key) =>
+      sql`SELECT state FROM plugin_hook_pull_request_states WHERE pull_request_key = ${key}`,
+  });
+  const replaceState = SqlSchema.void({
+    Request: Schema.Struct({
+      pull_request_key: Schema.String,
+      state: LedgerState,
+      updated_at: Schema.String,
+    }),
+    execute: ({ pull_request_key, state, updated_at }) => sql`
+      INSERT OR REPLACE INTO plugin_hook_pull_request_states
+        (pull_request_key, state, updated_at)
+      VALUES (${pull_request_key}, ${state}, ${updated_at})
+    `,
+  });
+  const evictStates = SqlSchema.void({
+    Request: Schema.Void,
+    execute: () => sql`
+      DELETE FROM plugin_hook_pull_request_states WHERE rowid IN (
+        SELECT rowid FROM plugin_hook_pull_request_states
+        ORDER BY updated_at DESC, rowid DESC
+        LIMIT -1 OFFSET ${PULL_REQUEST_STATE_LIMIT}
+      )
+    `,
   });
 
+  const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+
+  const loaded = yield* db(findCursor(HOOK_CONSUMER));
   return {
     /** Undefined on the first run, which starts at the stream's end instead of replaying history. */
-    cursor: () => cursor,
-    /** Records `key` and saves it; false when an earlier claim already holds it. */
-    claim: (key: string) =>
-      lock.withPermits(1)(
-        Effect.suspend(() => {
-          if (firedSet.has(key)) return Effect.succeed(false);
-          fired.push(key);
-          firedSet.add(key);
-          while (fired.length > FIRED_LIMIT) firedSet.delete(fired.shift()!);
-          return persist.pipe(Effect.as(true));
-        }),
+    cursor: Option.getOrUndefined(Option.map(loaded, (row) => row.last_sequence)),
+    /** Records `key` in one transaction with the eviction; false when an earlier claim holds it. */
+    claim: Effect.fn("PluginHooks.ledger.claim")(function* (key: string) {
+      const claimed_at = yield* nowIso;
+      return yield* db(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const inserted = yield* insertClaim({ claim_key: key, claimed_at });
+            if (inserted.length === 0) return false;
+            yield* evictClaims();
+            return true;
+          }),
+        ),
+      );
+    }),
+    setCursor: Effect.fn("PluginHooks.ledger.setCursor")(function* (sequence: number) {
+      const updated_at = yield* nowIso;
+      yield* db(upsertCursor({ last_sequence: NonNegativeInt.make(sequence), updated_at }));
+    }),
+    pullRequestState: (key: string) =>
+      db(findState(key)).pipe(
+        Effect.map(Option.map((row) => row.state)),
+        Effect.map(Option.getOrUndefined),
       ),
-    setCursor: (sequence: number) =>
-      lock.withPermits(1)(
-        Effect.suspend(() => {
-          cursor = sequence;
-          return savedCursor === undefined || sequence - savedCursor >= CURSOR_SAVE_EVERY
-            ? persist
-            : Effect.void;
-        }),
-      ),
-    flush: lock.withPermits(1)(persist),
-    pullRequestState: (key: string): string | undefined => pullRequestStates.get(key),
-    setPullRequestStates: (entries: ReadonlyArray<readonly [string, string]>) =>
-      lock.withPermits(1)(
-        Effect.suspend(() => {
-          let changed = false;
-          for (const [key, state] of entries) {
-            if (pullRequestStates.get(key) === state) continue;
-            // Re-inserted last, so the oldest entries are the ones dropped at the limit.
-            pullRequestStates.delete(key);
-            pullRequestStates.set(key, state);
-            changed = true;
-          }
-          while (pullRequestStates.size > PULL_REQUEST_STATE_LIMIT) {
-            pullRequestStates.delete(pullRequestStates.keys().next().value!);
-          }
-          return changed ? persist : Effect.void;
-        }),
-      ),
+    /** A changed state becomes a new row, so the oldest changes are the ones dropped at the limit. */
+    setPullRequestStates: Effect.fn("PluginHooks.ledger.setPullRequestStates")(function* (
+      entries: ReadonlyArray<readonly [string, typeof LedgerState.Type]>,
+    ) {
+      if (entries.length === 0) return;
+      const updated_at = yield* nowIso;
+      yield* db(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            let changed = false;
+            for (const [pull_request_key, state] of entries) {
+              const known = yield* findState(pull_request_key);
+              if (Option.isSome(known) && known.value.state === state) continue;
+              yield* replaceState({ pull_request_key, state, updated_at });
+              changed = true;
+            }
+            if (changed) yield* evictStates();
+          }),
+        ),
+      );
+    }),
   };
 });
 export type HookLedger = Effect.Success<ReturnType<typeof makeHookLedger>>;
-
-/** Saves the ledger as `<stateDir>/fide/plugin-hooks.json`; an unreadable file stops hooks. */
-const fileStorage = Effect.fn("PluginHooks.fileStorage")(function* () {
-  const config = yield* ServerConfig;
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const file = path.join(config.stateDir, "fide", "plugin-hooks.json");
-  const unreadable = (detail: string) =>
-    new PluginHookLedgerError({
-      problem: `${file} ${detail}, so plugin hooks are not running. Fix or delete the file; deleting it forgets which hook calls were made.`,
-    });
-  return {
-    load: Effect.gen(function* () {
-      if (!(yield* fs.exists(file).pipe(Effect.mapError((cause) => unreadable(cause.message))))) {
-        return undefined;
-      }
-      const text = yield* fs
-        .readFileString(file)
-        .pipe(Effect.mapError((cause) => unreadable(cause.message)));
-      const decoded = yield* decodeLedgerFile(text).pipe(
-        Effect.mapError((cause) => unreadable(`is not a valid hook ledger (${cause.message})`)),
-      );
-      return {
-        cursor: decoded.cursor,
-        fired: decoded.fired,
-        pullRequestStates: decoded.pullRequestStates,
-      } satisfies HookLedgerState;
-    }),
-    save: (state) =>
-      writeFileStringAtomically({
-        filePath: file,
-        contents: `${JSON.stringify({ version: 1, ...state }, null, 2)}\n`,
-      }).pipe(
-        Effect.provide(io),
-        Effect.mapError(
-          (cause) =>
-            new PluginHookLedgerError({
-              problem: `${file} could not be written (${cause.message}); check that the folder is writable. Plugin hooks stop until it can be.`,
-            }),
-        ),
-      ),
-  } satisfies HookLedgerStorage;
-});
 
 /** One event for hooks to react to, with where it was committed and where to show a failure. */
 export interface HookEvent {
@@ -591,17 +600,18 @@ export const hookEventsFor = Effect.fn("PluginHooks.hookEventsFor")(function* (
         return { ...none, afterDispatch: remember };
       }
       // The state each link had when last seen; a link not seen before has no change to report.
-      const before = links.map((link): ThreadPullRequestLink => {
-        const known = ledger.pullRequestState(pullRequestKey(thread.id, link));
-        if (known === undefined || link.snapshot === null) return link;
-        return {
-          ...link,
-          snapshot:
-            known === "none"
-              ? null
-              : { ...link.snapshot, state: known as "open" | "closed" | "merged" },
-        };
-      });
+      const before = yield* Effect.forEach(links, (link) =>
+        Effect.map(
+          ledger.pullRequestState(pullRequestKey(thread.id, link)),
+          (known): ThreadPullRequestLink => {
+            if (known === undefined || link.snapshot === null) return link;
+            return {
+              ...link,
+              snapshot: known === "none" ? null : { ...link.snapshot, state: known },
+            };
+          },
+        ),
+      );
       const changes = pullRequestStateChanges(before, links);
       const context = changes.length === 0 ? null : yield* readers.context(thread);
       if (context === null) return { ...none, afterDispatch: remember };
@@ -632,9 +642,8 @@ export const layer = Layer.effectDiscard(
     const projects = yield* ProjectStore.ProjectStoreV2;
     const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const ids = yield* IdAllocator.IdAllocatorV2;
-    const ledgerResult = yield* Effect.result(
-      Effect.flatMap(fileStorage(), (storage) => makeHookLedger(storage)),
-    );
+    const { sql } = yield* FideDatabase.FideDatabase;
+    const ledgerResult = yield* Effect.result(makeHookLedger(sql));
 
     const readContext = Effect.fn("PluginHooks.readContext")(function* (
       thread: OrchestrationV2AppThread,
@@ -774,7 +783,7 @@ export const layer = Layer.effectDiscard(
 
     yield* forkParked(
       Effect.gen(function* () {
-        let cursor = ledger.cursor();
+        let cursor = ledger.cursor;
         if (cursor === undefined) {
           // First run: hooks react to what happens from now on, never to history. Pull requests
           // that already have a state keep it as their starting point.
@@ -789,7 +798,6 @@ export const layer = Layer.effectDiscard(
             ),
           );
           yield* ledger.setCursor(cursor);
-          yield* ledger.flush;
         }
         yield* Stream.runForEach(
           eventSink.stream({ afterSequence: cursor }),
@@ -821,6 +829,5 @@ export const layer = Layer.effectDiscard(
         ),
       ),
     );
-    yield* Effect.addFinalizer(() => ledger.flush.pipe(Effect.ignore));
   }),
 );

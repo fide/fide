@@ -6,25 +6,24 @@ import {
   type FidePendingSuggestionThreadSummary,
   FideThreadSuggestion,
   IsoDateTime,
-  type ModelSelection,
+  ModelSelection,
   NonNegativeInt,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import type * as SqlError from "effect/sql/SqlError";
+import * as SqlSchema from "effect/sql/SqlSchema";
 
-import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 
 const DEFAULT_AUTHOR_NAME = "Teammate";
 // Same single-line safety filter as guest names: keeps attribution clean and resists bidi spoofing.
@@ -42,12 +41,35 @@ export class ThreadSuggestionStoreError extends Schema.TaggedError<ThreadSuggest
   }
 }
 
-const RecordFile = Schema.Struct({
-  threads: Schema.Record(Schema.String, Schema.Array(FideThreadSuggestion)),
+const SuggestionRow = Schema.Struct({
+  suggestion_id: TrimmedNonEmptyString,
+  thread_id: ThreadId,
+  author_user_id: Schema.NullOr(Schema.String),
+  author_name: TrimmedNonEmptyString,
+  text: Schema.String,
+  model_selection_json: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
+  created_at: IsoDateTime,
 });
-const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
 
-type SuggestionsByThread = Readonly<Record<string, ReadonlyArray<FideThreadSuggestion>>>;
+const fromRow = (row: typeof SuggestionRow.Type): FideThreadSuggestion => ({
+  id: row.suggestion_id,
+  threadId: row.thread_id,
+  authorUserId: row.author_user_id,
+  authorName: row.author_name,
+  text: row.text,
+  ...(row.model_selection_json === null ? {} : { modelSelection: row.model_selection_json }),
+  createdAt: row.created_at,
+});
+
+const toRow = (suggestion: FideThreadSuggestion): typeof SuggestionRow.Type => ({
+  suggestion_id: suggestion.id,
+  thread_id: suggestion.threadId,
+  author_user_id: suggestion.authorUserId,
+  author_name: suggestion.authorName,
+  text: suggestion.text,
+  model_selection_json: suggestion.modelSelection ?? null,
+  created_at: suggestion.createdAt,
+});
 
 export function sanitizeSuggestionAuthorName(
   raw: string | undefined,
@@ -104,92 +126,96 @@ export class ThreadSuggestionStore extends Context.Service<
   static readonly layer = Layer.effect(
     ThreadSuggestionStore,
     Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
+      const { sql } = yield* FideDatabase.FideDatabase;
       const random = yield* SecureRandom.SecureRandom;
-      const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-      const file = path.join(config.stateDir, "fide", "thread-suggestions.json");
       const lock = yield* Semaphore.make(1);
       const changed = yield* PubSub.unbounded<ThreadId>();
       const sendingIds = new Set<string>();
-      let cache: SuggestionsByThread | undefined;
 
-      const corrupt = (detail: string) =>
-        new ThreadSuggestionStoreError({
-          problem: `${file} ${detail}. Fix or delete the file to reset pending suggested messages.`,
-        });
-
-      const load = Effect.gen(function* () {
-        if (cache !== undefined) return cache;
-        const present = yield* fs
-          .exists(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be inspected (${cause.message})`)));
-        if (!present) {
-          cache = {};
-          return cache;
-        }
-        const text = yield* fs
-          .readFileString(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be read (${cause.message})`)));
-        const decoded = yield* decodeRecordFile(text).pipe(
+      const db = <A, R>(
+        effect: Effect.Effect<
+          A,
+          SqlError.SqlError | Schema.SchemaError | ThreadSuggestionStoreError,
+          R
+        >,
+      ): Effect.Effect<A, ThreadSuggestionStoreError, R> =>
+        effect.pipe(
           Effect.mapError((cause) =>
-            corrupt(`is not a valid thread suggestions store (${cause.message})`),
+            cause._tag === "ThreadSuggestionStoreError"
+              ? cause
+              : new ThreadSuggestionStoreError({
+                  problem: Schema.isSchemaError(cause)
+                    ? `A suggested message in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that thread_suggestions row to reset it.`
+                    : `Fide's database (fide/state.sqlite) could not be used for suggested messages (${cause.message}).`,
+                }),
           ),
         );
-        cache = decoded.threads;
-        return cache;
+
+      // Tied timestamps fall back to insertion order, so the last row is always the latest.
+      const listThreadRows = SqlSchema.findAll({
+        Request: ThreadId,
+        Result: SuggestionRow,
+        execute: (threadId) => sql`
+          SELECT * FROM thread_suggestions WHERE thread_id = ${threadId}
+          ORDER BY created_at, rowid
+        `,
+      });
+      const listAllRows = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: SuggestionRow,
+        execute: () => sql`SELECT * FROM thread_suggestions ORDER BY created_at, rowid`,
+      });
+      const insertRow = SqlSchema.void({
+        Request: SuggestionRow,
+        execute: (row) => sql`
+          INSERT INTO thread_suggestions (
+            suggestion_id, thread_id, author_user_id, author_name, text, model_selection_json,
+            created_at
+          ) VALUES (
+            ${row.suggestion_id}, ${row.thread_id}, ${row.author_user_id}, ${row.author_name},
+            ${row.text}, ${row.model_selection_json}, ${row.created_at}
+          )
+        `,
+      });
+      const deleteRow = SqlSchema.void({
+        Request: Schema.Struct({ thread_id: ThreadId, suggestion_id: Schema.String }),
+        execute: ({ thread_id, suggestion_id }) => sql`
+          DELETE FROM thread_suggestions
+          WHERE thread_id = ${thread_id} AND suggestion_id = ${suggestion_id}
+        `,
+      });
+      const deleteThreadRows = SqlSchema.void({
+        Request: ThreadId,
+        execute: (threadId) => sql`DELETE FROM thread_suggestions WHERE thread_id = ${threadId}`,
       });
 
-      const save = (next: SuggestionsByThread) =>
-        writeFileStringAtomically({
-          filePath: file,
-          contents: `${JSON.stringify({ threads: next }, null, 2)}\n`,
-        }).pipe(
-          Effect.provide(io),
-          Effect.mapError(
-            (cause) =>
-              new ThreadSuggestionStoreError({
-                problem: `${file} could not be written (${cause.message}); check that the folder is writable.`,
-              }),
-          ),
-        );
-
-      const withThreadUpdated = (
-        current: SuggestionsByThread,
-        threadId: ThreadId,
-        nextList: ReadonlyArray<FideThreadSuggestion>,
-      ): SuggestionsByThread => {
-        const { [threadId]: _previous, ...others } = current;
-        return nextList.length === 0 ? others : { ...others, [threadId]: nextList };
-      };
-
       const readList = (threadId: ThreadId) =>
-        lock
-          .withPermits(1)(load)
-          .pipe(Effect.map((byThread) => byThread[threadId] ?? []));
+        db(listThreadRows(threadId)).pipe(Effect.map((rows) => rows.map(fromRow)));
 
       const readSummary = () =>
-        lock
-          .withPermits(1)(load)
-          .pipe(
-            Effect.map((byThread): ReadonlyArray<FidePendingSuggestionThreadSummary> => {
-              const entries: FidePendingSuggestionThreadSummary[] = [];
-              for (const [rawThreadId, list] of Object.entries(byThread)) {
-                const latest = list.at(-1);
-                if (!latest) continue;
-                entries.push({
-                  threadId: ThreadId.make(rawThreadId),
-                  count: NonNegativeInt.make(list.length),
-                  latestSuggestionId: latest.id,
-                  latestAuthorName: latest.authorName,
-                  latestText: latest.text,
-                  latestCreatedAt: latest.createdAt,
-                });
-              }
-              return entries;
-            }),
-          );
+        db(listAllRows()).pipe(
+          Effect.map((rows): ReadonlyArray<FidePendingSuggestionThreadSummary> => {
+            const byThread = new Map<ThreadId, Array<FideThreadSuggestion>>();
+            for (const row of rows) {
+              const list = byThread.get(row.thread_id) ?? [];
+              list.push(fromRow(row));
+              byThread.set(row.thread_id, list);
+            }
+            const entries: FidePendingSuggestionThreadSummary[] = [];
+            for (const [threadId, list] of byThread) {
+              const latest = list.at(-1)!;
+              entries.push({
+                threadId,
+                count: NonNegativeInt.make(list.length),
+                latestSuggestionId: latest.id,
+                latestAuthorName: latest.authorName,
+                latestText: latest.text,
+                latestCreatedAt: latest.createdAt,
+              });
+            }
+            return entries;
+          }),
+        );
 
       return ThreadSuggestionStore.of({
         list: Effect.fn("ThreadSuggestionStore.list")(readList),
@@ -238,29 +264,34 @@ export class ThreadSuggestionStore extends Context.Service<
           }
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {
-              const current = yield* load;
-              const existing = current[input.threadId] ?? [];
-              if (existing.length >= FIDE_PENDING_SUGGESTION_LIMIT) {
-                return yield* new ThreadSuggestionStoreError({
-                  problem: "Wait for the environment owner to review earlier suggested messages.",
-                });
-              }
-              const id = TrimmedNonEmptyString.make(yield* random.uuidV4());
-              const now = yield* DateTime.now;
-              const suggestion: FideThreadSuggestion = {
-                id,
-                threadId: input.threadId,
-                authorUserId: input.authorUserId,
-                authorName: sanitizeSuggestionAuthorName(input.authorName),
-                text,
-                ...(input.modelSelection === undefined
-                  ? {}
-                  : { modelSelection: input.modelSelection }),
-                createdAt: IsoDateTime.make(DateTime.formatIso(now)),
-              };
-              const next = withThreadUpdated(current, input.threadId, [...existing, suggestion]);
-              yield* save(next);
-              cache = next;
+              const suggestion = yield* db(
+                sql.withTransaction(
+                  Effect.gen(function* () {
+                    const existing = yield* readList(input.threadId);
+                    if (existing.length >= FIDE_PENDING_SUGGESTION_LIMIT) {
+                      return yield* new ThreadSuggestionStoreError({
+                        problem:
+                          "Wait for the environment owner to review earlier suggested messages.",
+                      });
+                    }
+                    const id = TrimmedNonEmptyString.make(yield* random.uuidV4());
+                    const now = yield* DateTime.now;
+                    const suggestion: FideThreadSuggestion = {
+                      id,
+                      threadId: input.threadId,
+                      authorUserId: input.authorUserId,
+                      authorName: sanitizeSuggestionAuthorName(input.authorName),
+                      text,
+                      ...(input.modelSelection === undefined
+                        ? {}
+                        : { modelSelection: input.modelSelection }),
+                      createdAt: IsoDateTime.make(DateTime.formatIso(now)),
+                    };
+                    yield* db(insertRow(toRow(suggestion)));
+                    return suggestion;
+                  }),
+                ),
+              );
               yield* PubSub.publish(changed, input.threadId);
               return suggestion;
             }),
@@ -275,21 +306,22 @@ export class ThreadSuggestionStore extends Context.Service<
                   problem: "This suggested message is already being sent.",
                 });
               }
-              const current = yield* load;
-              const existing = current[threadId] ?? [];
-              const target = existing.find((item) => item.id === suggestionId);
-              if (target === undefined) {
-                return yield* new ThreadSuggestionStoreError({
-                  problem: "This suggested message is no longer pending.",
-                });
-              }
-              const next = withThreadUpdated(
-                current,
-                threadId,
-                existing.filter((item) => item.id !== suggestionId),
+              const target = yield* db(
+                sql.withTransaction(
+                  Effect.gen(function* () {
+                    const target = (yield* readList(threadId)).find(
+                      (item) => item.id === suggestionId,
+                    );
+                    if (target === undefined) {
+                      return yield* new ThreadSuggestionStoreError({
+                        problem: "This suggested message is no longer pending.",
+                      });
+                    }
+                    yield* db(deleteRow({ thread_id: threadId, suggestion_id: suggestionId }));
+                    return target;
+                  }),
+                ),
               );
-              yield* save(next);
-              cache = next;
               yield* PubSub.publish(changed, threadId);
               return target;
             }),
@@ -307,8 +339,7 @@ export class ThreadSuggestionStore extends Context.Service<
                   problem: "This suggested message is already being sent.",
                 });
               }
-              const current = yield* load;
-              const target = (current[threadId] ?? []).find((item) => item.id === suggestionId);
+              const target = (yield* readList(threadId)).find((item) => item.id === suggestionId);
               if (target === undefined) {
                 return yield* new ThreadSuggestionStoreError({
                   problem: "This suggested message is no longer pending.",
@@ -329,17 +360,17 @@ export class ThreadSuggestionStore extends Context.Service<
             Effect.gen(function* () {
               sendingIds.delete(suggestionId);
               if (!sent) return;
-              const current = yield* load;
-              const existing = current[threadId] ?? [];
-              if (!existing.some((item) => item.id === suggestionId)) return;
-              const next = withThreadUpdated(
-                current,
-                threadId,
-                existing.filter((item) => item.id !== suggestionId),
+              const removed = yield* db(
+                sql.withTransaction(
+                  Effect.gen(function* () {
+                    const existing = yield* readList(threadId);
+                    if (!existing.some((item) => item.id === suggestionId)) return false;
+                    yield* db(deleteRow({ thread_id: threadId, suggestion_id: suggestionId }));
+                    return true;
+                  }),
+                ),
               );
-              yield* save(next);
-              cache = next;
-              yield* PubSub.publish(changed, threadId);
+              if (removed) yield* PubSub.publish(changed, threadId);
             }),
           );
         }),
@@ -347,13 +378,17 @@ export class ThreadSuggestionStore extends Context.Service<
         clearThread: Effect.fn("ThreadSuggestionStore.clearThread")(function* (threadId) {
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {
-              const current = yield* load;
-              const existing = current[threadId];
-              if (existing === undefined || existing.length === 0) return;
-              for (const item of existing) sendingIds.delete(item.id);
-              const next = withThreadUpdated(current, threadId, []);
-              yield* save(next);
-              cache = next;
+              const removed = yield* db(
+                sql.withTransaction(
+                  Effect.gen(function* () {
+                    const existing = yield* readList(threadId);
+                    if (existing.length > 0) yield* db(deleteThreadRows(threadId));
+                    return existing;
+                  }),
+                ),
+              );
+              if (removed.length === 0) return;
+              for (const item of removed) sendingIds.delete(item.id);
               yield* PubSub.publish(changed, threadId);
             }),
           );

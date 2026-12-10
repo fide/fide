@@ -9,8 +9,14 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 
 import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import { PluginManifestError } from "./PluginManifest.ts";
-import { hooksFingerprint, PluginRecord, PluginRecordError } from "./PluginRecord.ts";
+import {
+  hooksFingerprint,
+  PluginRecord,
+  PluginRecordError,
+  pluginSourcesDir,
+} from "./PluginRecord.ts";
 
 const pluginSchema = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const projectA = ProjectId.make("project-a");
@@ -51,6 +57,7 @@ const makeRecord = (base: string) =>
     const path = yield* Path.Path;
     const context = yield* Layer.build(
       PluginRecord.layer.pipe(
+        Layer.provideMerge(FideDatabase.layer),
         Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), base)),
         Layer.provide(NodeServices.layer),
       ),
@@ -58,7 +65,8 @@ const makeRecord = (base: string) =>
     const config = Context.get(context, ServerConfig.ServerConfig);
     return {
       record: Context.get(context, PluginRecord),
-      recordFile: path.join(config.stateDir, "fide", "plugins.json"),
+      sql: Context.get(context, FideDatabase.FideDatabase).sql,
+      sourcesDir: pluginSourcesDir(config.stateDir, path),
       secretsDir: config.secretsDir,
     };
   });
@@ -190,17 +198,17 @@ it.effect("reports a moved folder on the entry and fails enabledForProject", () 
   ),
 );
 
-it.effect("fails loudly naming a corrupt record file", () =>
+it.effect("fails loudly on a malformed plugin row", () =>
   run(
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { record, recordFile } = yield* setup;
-      yield* fs.makeDirectory(path.dirname(recordFile), { recursive: true });
-      yield* fs.writeFileString(recordFile, "{ not json");
+      const { record, sql } = yield* setup;
+      yield* sql`
+        INSERT INTO plugins (name, root, inputs_json, enabled_project_ids_json, installed_at)
+        VALUES ('joke', '/tmp/joke', '{ not json', '[]', '2026-11-26T00:00:00.000Z')
+      `;
       const error = yield* failureOf(record.list());
       assert.instanceOf(error, PluginRecordError);
-      assert.include(error.message, recordFile);
+      assert.include(error.message, "plugins row");
     }),
   ),
 );
@@ -244,26 +252,15 @@ it.effect("loads a folder install that has no source", () =>
   run(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { record, recordFile } = yield* setup;
+      const { record, sql } = yield* setup;
       const root = yield* writePlugin("joke");
-      yield* fs.makeDirectory(path.dirname(recordFile), { recursive: true });
-      yield* fs.writeFileString(
-        recordFile,
-        JSON.stringify({
-          version: 1,
-          plugins: [
-            {
-              name: "joke",
-              root,
-              version: "0.1.0",
-              inputs: {},
-              enabledProjectIds: [projectA],
-              installedAt: "2026-11-26T00:00:00.000Z",
-            },
-          ],
-        }),
-      );
+      yield* sql`
+        INSERT INTO plugins (
+          name, root, version, inputs_json, enabled_project_ids_json, installed_at
+        ) VALUES (
+          'joke', ${root}, '0.1.0', '{}', ${JSON.stringify([projectA])}, '2026-11-26T00:00:00.000Z'
+        )
+      `;
       const [listed] = yield* record.list();
       assert.strictEqual(listed?.name, "joke");
       assert.isUndefined(listed?.source);
@@ -278,8 +275,7 @@ it.effect("deletes a fetched checkout on uninstall, and only one inside Fide's o
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const { base, record, recordFile } = yield* setup;
-      const sourcesDir = path.join(path.dirname(recordFile), "plugin-sources");
+      const { base, record, sourcesDir } = yield* setup;
       const checkout = path.join(sourcesDir, "checkout-1");
       const folder = path.join(checkout, "plugins", "joke");
       yield* fs.makeDirectory(folder, { recursive: true });
@@ -329,7 +325,7 @@ it.effect(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const { base, record, recordFile, secretsDir } = yield* setup;
+        const { base, record, sql, secretsDir } = yield* setup;
         const root = yield* writePlugin("vault", secretSpecs);
 
         // Required sensitive input rejects missing or blank values.
@@ -343,8 +339,8 @@ it.effect(
         assert.deepStrictEqual(installed.inputs, { greeting: "Hi" });
         assert.deepStrictEqual(installed.redactedInputs, ["api_key", "webhook_secret"]);
 
-        // Sensitive values never appear in plugins.json or list().
-        const rawRecord = yield* fs.readFileString(recordFile);
+        // Sensitive values never appear in the plugins table or list().
+        const rawRecord = JSON.stringify(yield* sql`SELECT * FROM plugins`);
         assert.notInclude(rawRecord, "sk-initial-1234");
         assert.notInclude(rawRecord, "whsec-abc123");
         const [listed] = yield* record.list();
@@ -447,7 +443,7 @@ it.effect("redacts an input a manifest newly marks sensitive and moves it on upd
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const { record, recordFile } = yield* setup;
+      const { record, sql } = yield* setup;
       const plainToken = { type: "string", title: "Token", description: "A token." };
       const root = yield* writePlugin("vault", { token: plainToken });
       yield* record.install({ root, inputs: { token: "tok-plain-1234" } });
@@ -469,7 +465,7 @@ it.effect("redacts an input a manifest newly marks sensitive and moves it on upd
 
       const updated = yield* record.updateInputs({ name: "vault", inputs: { token: "" } });
       assert.deepStrictEqual(updated.redactedInputs, ["token"]);
-      assert.notInclude(yield* fs.readFileString(recordFile), "tok-plain-1234");
+      assert.notInclude(JSON.stringify(yield* sql`SELECT * FROM plugins`), "tok-plain-1234");
       assert.strictEqual((yield* record.resolveInputs("vault")).token, "tok-plain-1234");
     }),
   ),

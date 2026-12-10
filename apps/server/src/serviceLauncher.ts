@@ -11,6 +11,11 @@ import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { bootServiceIdentity } from "./fide/cli.ts";
+import {
+  backupFideDatabase,
+  fideDatabaseBytes,
+  restoreFideDatabase,
+} from "./fide/persistence/fideLauncherBackup.ts";
 import { isNoCopyOnWrite, markNoCopyOnWrite, setNoCopyOnWrite } from "./noCopyOnWrite.ts";
 
 import type {
@@ -515,14 +520,17 @@ export async function databaseBackupBlocker(
   await NodeFSP.mkdir(backupRoot, { recursive: true, mode: 0o700 });
   if (await isNoCopyOnWrite(dbPath)) await markNoCopyOnWrite(backupRoot);
   await removeAbandonedBackupCopies(backupRoot);
-  const [files, free] = await Promise.all([statDatabaseFiles(dbPath), readFreeBytes(backupRoot)]);
+  const [files, fideBytes, free] = await Promise.all([
+    statDatabaseFiles(dbPath),
+    fideDatabaseBytes(dbPath),
+    readFreeBytes(backupRoot),
+  ]);
   const size = files.reduce((total, file) => total + file.size, 0);
-  const fullCopyBytes = size * 1.05 + ONLINE_BACKUP_WAL_HEADROOM_BYTES;
+  const fullCopyBytes = (size + fideBytes) * 1.05 + ONLINE_BACKUP_WAL_HEADROOM_BYTES;
   if (free >= fullCopyBytes) return undefined;
-  const clonedBytes = Math.max(
-    CLONED_BACKUP_MIN_HEADROOM_BYTES,
-    size * CLONED_BACKUP_HEADROOM_FRACTION,
-  );
+  // Fide's snapshot is a full copy even if the main database can be cloned.
+  const clonedBytes =
+    fideBytes + Math.max(CLONED_BACKUP_MIN_HEADROOM_BYTES, size * CLONED_BACKUP_HEADROOM_FRACTION);
   const needed = (await canClone(dbPath, backupRoot)) ? clonedBytes : fullCopyBytes;
   if (free >= needed) return undefined;
   const gb = (bytes: number) => (bytes / GIB).toFixed(1);
@@ -597,6 +605,7 @@ async function startOnlineDatabaseBackup(
       await copyWithoutOpening(wal, walCopy);
       await syncFile(walCopy);
       release();
+      await backupFideDatabase(pending.dbPath, stagingDir);
       await NodeFSP.rename(stagingDir, backupDir);
       await syncDirectory(NodePath.dirname(backupDir));
     } catch (cause) {
@@ -629,6 +638,7 @@ async function backupDatabaseOnce(
       await copyDatabaseFile(source, destination, signal);
       await syncFile(destination);
     }
+    await backupFideDatabase(pending.dbPath, stagingDir);
     await NodeFSP.rename(stagingDir, backupDir);
     await syncDirectory(NodePath.dirname(backupDir));
   } catch (cause) {
@@ -707,6 +717,7 @@ async function restoreDatabaseBackup(
       await NodeFSP.rm(livePath, { force: true });
     }
   }
+  await restoreFideDatabase(pending.dbPath, backupDir, restoreTarget);
   for (const directory of directories) await syncDirectory(directory);
 }
 

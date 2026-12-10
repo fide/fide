@@ -1,21 +1,26 @@
 import {
-  FideBuiltinToolsConfig,
-  type FideBuiltinToolsPolicyLayer,
+  FideBuiltinToolsPolicyLayer,
+  type FideBuiltinToolsConfig,
   type FideBuiltinToolsSetPolicyInput,
+  ProjectId,
 } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { toFideToolName } from "@t3tools/shared/fide/agentNames";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import type * as SqlError from "effect/sql/SqlError";
+import * as SqlSchema from "effect/sql/SqlSchema";
 
-import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 
-const recordVersion = 1;
+const environmentScopeKey = "environment";
+const projectScopePrefix = "project:";
+const projectScopeKey = (projectId: ProjectId) => `${projectScopePrefix}${projectId}` as const;
+const ScopeKey = Schema.Union([
+  Schema.Literal(environmentScopeKey),
+  Schema.TemplateLiteral([projectScopePrefix, Schema.toType(ProjectId)]),
+]);
 
 export class BuiltinToolPolicyStoreError extends Schema.TaggedError<BuiltinToolPolicyStoreError>()(
   "BuiltinToolPolicyStoreError",
@@ -29,13 +34,10 @@ export class BuiltinToolPolicyStoreError extends Schema.TaggedError<BuiltinToolP
   }
 }
 
-const RecordFile = Schema.Struct({
-  version: Schema.Literal(recordVersion),
-  ...FideBuiltinToolsConfig.fields,
+const PolicyRow = Schema.Struct({
+  scope_key: ScopeKey,
+  policy_json: Schema.fromJsonString(FideBuiltinToolsPolicyLayer),
 });
-const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
-
-const emptyConfig: FideBuiltinToolsConfig = { environment: {}, projects: {} };
 
 /** Applies a patch to one layer: an omitted field stays, `null` removes it. */
 export const patchPolicyLayer = (
@@ -77,79 +79,84 @@ export class BuiltinToolPolicyStore extends Context.Service<
   static readonly layer = Layer.effect(
     BuiltinToolPolicyStore,
     Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-      const file = path.join(config.stateDir, "fide", "core-mcp-tools.json");
-      const lock = yield* Semaphore.make(1);
-      // Read on every MCP request, so the decoded file is kept; this service is its only writer.
-      let cache: FideBuiltinToolsConfig | undefined;
+      const { sql } = yield* FideDatabase.FideDatabase;
 
-      const corrupt = (detail: string) =>
-        new BuiltinToolPolicyStoreError({
-          problem: `${file} ${detail}. Fix or delete the file; deleting it turns every built-in tool group back on and lifts every project restriction.`,
-        });
-
-      const load = Effect.gen(function* () {
-        if (cache !== undefined) return cache;
-        const present = yield* fs
-          .exists(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be inspected (${cause.message})`)));
-        if (!present) {
-          cache = emptyConfig;
-          return cache;
-        }
-        const text = yield* fs
-          .readFileString(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be read (${cause.message})`)));
-        const { version: _version, ...decoded } = yield* decodeRecordFile(text).pipe(
-          Effect.mapError((cause) =>
-            corrupt(`is not a valid built-in tool policy (${cause.message})`),
-          ),
-        );
-        cache = decoded;
-        return cache;
-      });
-
-      const save = (next: FideBuiltinToolsConfig) =>
-        writeFileStringAtomically({
-          filePath: file,
-          contents: `${JSON.stringify({ version: recordVersion, ...next }, null, 2)}\n`,
-        }).pipe(
-          Effect.provide(io),
+      const db = <A, R>(
+        effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, R>,
+      ): Effect.Effect<A, BuiltinToolPolicyStoreError, R> =>
+        effect.pipe(
           Effect.mapError(
             (cause) =>
               new BuiltinToolPolicyStoreError({
-                problem: `${file} could not be written (${cause.message}); check that the folder is writable.`,
+                problem: Schema.isSchemaError(cause)
+                  ? `A built-in tool policy in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that builtin_tool_policies row; deleting it turns every built-in tool group back on and lifts that restriction.`
+                  : `Fide's database (fide/state.sqlite) could not be used for built-in tool policies (${cause.message}).`,
               }),
           ),
         );
 
+      const listPolicies = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: PolicyRow,
+        execute: () => sql`SELECT scope_key, policy_json FROM builtin_tool_policies`,
+      });
+      const findPolicy = SqlSchema.findOneOption({
+        Request: ScopeKey,
+        Result: PolicyRow,
+        execute: (scopeKey) =>
+          sql`SELECT scope_key, policy_json FROM builtin_tool_policies WHERE scope_key = ${scopeKey}`,
+      });
+      const upsertPolicy = SqlSchema.void({
+        Request: PolicyRow,
+        execute: ({ scope_key, policy_json }) => sql`
+          INSERT INTO builtin_tool_policies (scope_key, policy_json)
+          VALUES (${scope_key}, ${policy_json})
+          ON CONFLICT(scope_key) DO UPDATE SET policy_json = excluded.policy_json
+        `,
+      });
+      const deletePolicy = SqlSchema.void({
+        Request: ScopeKey,
+        execute: (scopeKey) => sql`DELETE FROM builtin_tool_policies WHERE scope_key = ${scopeKey}`,
+      });
+
+      const load = Effect.map(listPolicies(), (rows): FideBuiltinToolsConfig => {
+        let environment: FideBuiltinToolsPolicyLayer = {};
+        const projectEntries: Array<readonly [ProjectId, FideBuiltinToolsPolicyLayer]> = [];
+        for (const row of rows) {
+          if (row.scope_key === environmentScopeKey) environment = row.policy_json;
+          else
+            projectEntries.push([
+              ProjectId.make(row.scope_key.slice(projectScopePrefix.length)),
+              row.policy_json,
+            ]);
+        }
+        const projects = Object.fromEntries(projectEntries);
+        return { environment, projects };
+      });
+
       return BuiltinToolPolicyStore.of({
         get: Effect.fn("BuiltinToolPolicyStore.get")(function* () {
-          return yield* lock.withPermits(1)(load);
+          return yield* db(load);
         }),
         set: Effect.fn("BuiltinToolPolicyStore.set")(function* ({ projectId, patch }) {
-          return yield* lock.withPermits(1)(
-            Effect.gen(function* () {
-              const current = yield* load;
-              let next: FideBuiltinToolsConfig;
-              if (projectId === undefined) {
-                next = { ...current, environment: patchPolicyLayer(current.environment, patch) };
-              } else {
-                const layer = patchPolicyLayer(current.projects[projectId] ?? {}, patch);
-                const { [projectId]: _previous, ...others } = current.projects;
-                next = {
-                  ...current,
-                  projects:
-                    Object.keys(layer).length === 0 ? others : { ...others, [projectId]: layer },
-                };
-              }
-              yield* save(next);
-              cache = next;
-              return next;
-            }),
+          return yield* db(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                const scopeKey =
+                  projectId === undefined ? environmentScopeKey : projectScopeKey(projectId);
+                const current = yield* findPolicy(scopeKey);
+                const layer = patchPolicyLayer(
+                  current._tag === "Some" ? current.value.policy_json : {},
+                  patch,
+                );
+                if (Object.keys(layer).length === 0) {
+                  yield* deletePolicy(scopeKey);
+                } else {
+                  yield* upsertPolicy({ scope_key: scopeKey, policy_json: layer });
+                }
+                return yield* load;
+              }),
+            ),
           );
         }),
       });

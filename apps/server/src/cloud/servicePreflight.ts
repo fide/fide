@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { fidePreflightBlockReason } from "../fide/persistence/fidePreflight.ts";
 import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../persistence/databaseMigrationHead.ts";
 import { skippedV2Migrations } from "../persistence/Migrations.ts";
 import { reconciledV2PreviewHistory } from "../persistence/reconcileV2PreviewMigration.ts";
@@ -88,6 +89,9 @@ export function runServicePreflight(input: {
       reason: `This database has incompatible migration history: ${incompatible.join(", ")}. Start the build that wrote it, or report this migration history so an upgrade path can be added.`,
     };
   }
+
+  const fideBlock = fidePreflightBlockReason(input.databasePath, version);
+  if (fideBlock !== undefined) return { status: "blocked", version, reason: fideBlock };
 
   return { status: "ready", version, launcherProtocol };
 }

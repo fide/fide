@@ -10,6 +10,7 @@ import { HttpRouter } from "effect/http";
 import * as ServerConfig from "../../config.ts";
 import * as ServerHttp from "../../http.ts";
 // `../client/*` is reserved for forge UI entries by lint, so name the folder from `src/`.
+import * as FideDatabase from "../../fide/persistence/FideDatabase.ts";
 import { ClientAccessStore } from "../../fide/client/ClientAccessStore.ts";
 import { makeKeyInput } from "../../fide/client/ClientAccessStore.testkit.ts";
 import { HeadlessTurnRunner } from "../../fide/client/HeadlessTurnRunner.ts";
@@ -41,6 +42,7 @@ const makeHarness = Effect.gen(function* () {
   const base = yield* fs.makeTempDirectoryScoped();
   const ctx = yield* Layer.build(
     ClientAccessStore.layer.pipe(
+      Layer.provide(FideDatabase.layerMemory),
       // These cases are answered before any method runs a turn.
       Layer.merge(Layer.mock(HeadlessTurnRunner)({})),
       Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), base)),

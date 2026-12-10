@@ -1207,8 +1207,9 @@ if (context.update?.status === "pending") {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-launcher-online-" });
         const statePath = path.join(root, "runtime", "service-state.json");
         const databasePath = path.join(root, "userdata", "state.sqlite");
+        const fidePath = path.join(root, "userdata", "fide", "state.sqlite");
         const observationsPath = path.join(root, "observations.json");
-        yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(fidePath), { recursive: true });
         // SQLite keeps -wal beside the symlink's target, so the backup must restore it there.
         yield* fs.symlink("actual.sqlite", databasePath);
         const seed = new NodeSqlite.DatabaseSync(databasePath);
@@ -1219,16 +1220,24 @@ if (context.update?.status === "pending") {
         INSERT INTO events (payload) SELECT 'before the update ' || i FROM n;
       `);
         seed.close();
+        const fideTarget = path.join(root, "fide-actual.sqlite");
+        yield* fs.symlink(fideTarget, fidePath);
+        // Start SQLite at the target so the link is not dangling when the launcher begins.
+        const fide = new NodeSqlite.DatabaseSync(fideTarget);
+        fide.exec("CREATE TABLE records (name TEXT); INSERT INTO records VALUES ('before');");
+        fide.close();
 
         const encoded = JSON.stringify({
           root,
           databasePath,
+          fidePath,
+          fideTarget,
           observationsPath,
           journalMode,
           crash,
         });
         const childSource = `
-import { readdirSync, writeFileSync } from "node:fs";
+import { readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 const paths = ${encoded};
 const context = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
@@ -1239,6 +1248,13 @@ if (context.update?.status === "pending") {
   const trial = new DatabaseSync(context.update.dbPath);
   trial.exec("PRAGMA journal_mode = " + paths.journalMode + "; INSERT INTO events (payload) VALUES ('trial');");
   trial.close();
+  const fide = new DatabaseSync(paths.fidePath);
+  fide.exec("INSERT INTO records VALUES ('trial');");
+  fide.close();
+  if (paths.journalMode === "delete") {
+    unlinkSync(paths.fideTarget);
+    writeFileSync(paths.fideTarget + "-wal", "left by the trial");
+  }
   process.exit(1);
 } else if (context.update === undefined) {
   const db = new DatabaseSync(paths.databasePath);
@@ -1249,6 +1265,9 @@ if (context.update?.status === "pending") {
   const stop = () => {
     clearInterval(writer);
     insert.run("last write before stopping");
+    const fide = new DatabaseSync(paths.fidePath);
+    fide.exec("INSERT INTO records VALUES ('at stop');");
+    fide.close();
     const backupRoot = paths.root + "/runtime/db-backup";
     writeFileSync(paths.observationsPath, JSON.stringify({
       backupsAtStop: readdirSync(backupRoot).map((entry) => readdirSync(backupRoot + "/" + entry)),
@@ -1310,7 +1329,7 @@ if (context.update?.status === "pending") {
         if (!crash) {
           assert.deepEqual(
             JSON.parse(yield* fs.readFileString(`${observationsPath}.trial`)),
-            journalMode === "wal" ? ["database", "database-wal"] : ["database"],
+            journalMode === "wal" ? ["database", "database-wal", "fide"] : ["database", "fide"],
           );
         }
         const restored = new NodeSqlite.DatabaseSync(databasePath);
@@ -1331,7 +1350,68 @@ if (context.update?.status === "pending") {
         } finally {
           restored.close();
         }
+        assert.equal(yield* fs.readLink(fidePath), fideTarget);
+        assert.isFalse(yield* fs.exists(`${fideTarget}-wal`));
+        const restoredFide = new NodeSqlite.DatabaseSync(fidePath, { readOnly: true });
+        try {
+          assert.deepEqual(restoredFide.prepare("SELECT name FROM records ORDER BY name").all(), [
+            { name: "at stop" },
+            { name: "before" },
+          ]);
+        } finally {
+          restoredFide.close();
+        }
       }),
+  );
+
+  it.effect("does not publish a backup or start a trial when the Fide copy fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "fide-backup-failure-" });
+      const statePath = path.join(root, "runtime", "service-state.json");
+      const dbPath = path.join(root, "userdata", "state.sqlite");
+      // The main file can be copied, but Fide's path is a directory instead of a file.
+      yield* fs.makeDirectory(path.join(root, "userdata", "fide", "state.sqlite"), {
+        recursive: true,
+      });
+      yield* fs.writeFileString(dbPath, "main database");
+      for (const version of ["1.0.0", "1.1.0"]) {
+        yield* writeFakeRuntime(
+          fs,
+          path,
+          path.join(root, "runtime", "versions", version),
+          "process.exit(0);\n",
+        );
+      }
+      const pending = {
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: "1.0.0",
+        update: {
+          id: "update-1",
+          fromVersion: "1.0.0",
+          targetVersion: "1.1.0",
+          dbPath,
+          status: "pending",
+        },
+      } as const;
+      yield* Effect.promise(() => writeServiceState(statePath, pending));
+      const childCount = spawnedChildren.length;
+      const launcher = new Launcher(root, pending);
+      yield* Effect.promise(() =>
+        launcher.run().then(
+          () => Promise.reject(new Error("launcher unexpectedly completed")),
+          () => Promise.resolve(),
+        ),
+      );
+
+      const state = yield* Effect.promise(() => readServiceState(statePath));
+      assert.equal(state.activeVersion, "1.0.0");
+      assert.include(state.update, { status: "failed", reason: "db-backup-failed" });
+      assert.equal(spawnedChildren.length, childCount + 1);
+      assert.equal(yield* fs.readFileString(dbPath), "main database");
+      assert.deepEqual(yield* fs.readDirectory(path.join(root, "runtime", "db-backup")), []);
+    }),
   );
 
   const requestRejectedUpdate = (backupSpaceProbe: Partial<BackupSpaceProbe>) =>
@@ -1556,6 +1636,12 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
       assert.include(blocker ?? "", "Not enough free disk space");
       assert.include(blocker ?? "", "10.8 GB needed, 8.0 GB free");
       assert.include(blocker ?? "", "The server was not stopped");
+
+      yield* fs.makeDirectory(path.join(root, "fide"));
+      yield* writeSparseFile(path.join(root, "fide", "state.sqlite"), 2 * 1024 ** 3);
+      assert.include((yield* check(2 * 1024 ** 3, true)) ?? "", "3.0 GB needed, 2.0 GB free");
+      assert.isUndefined(yield* check(3 * 1024 ** 3, true));
+      assert.include((yield* check(11 * 1024 ** 3, false)) ?? "", "12.9 GB needed, 11.0 GB free");
     }),
   );
 });

@@ -20,6 +20,7 @@ import { HttpRouter } from "effect/http";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerHttp from "../../http.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
 import { makeKeyInput } from "./ClientAccessStore.testkit.ts";
 import * as ClientApiServer from "./ClientApiServer.ts";
@@ -48,7 +49,10 @@ const makeTestHarness = (runnerOverrides?: Partial<HeadlessTurnRunner["Service"]
     const baseLayer = ServerConfig.ServerConfig.layerTest(process.cwd(), base).pipe(
       Layer.provideMerge(NodeServices.layer),
     );
-    const storeLayer = ClientAccessStore.layer.pipe(Layer.provideMerge(baseLayer));
+    const storeLayer = ClientAccessStore.layer.pipe(
+      Layer.provideMerge(FideDatabase.layerMemory),
+      Layer.provideMerge(baseLayer),
+    );
     const tokenLayer = ClientTokenService.layer.pipe(
       Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(NodeCrypto.layer))),
       Layer.provideMerge(storeLayer),

@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import * as SourceControlBuiltInDrivers from "../../sourceControl/builtInDrivers.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { type PluginError, PluginRecord } from "./PluginRecord.ts";
@@ -199,6 +200,7 @@ const makeSource = (input: {
     const context = yield* Layer.build(
       PluginSource.layer.pipe(
         Layer.provideMerge(PluginRecord.layer),
+        Layer.provideMerge(FideDatabase.layer),
         Layer.provideMerge(recordedGit),
         Layer.provideMerge(
           Layer.succeed(SourceControlBuiltInDrivers.SourceControlDrivers, {
@@ -222,6 +224,7 @@ const makeSource = (input: {
     return {
       source: Context.get(context, PluginSource),
       record: Context.get(context, PluginRecord),
+      sql: Context.get(context, FideDatabase.FideDatabase).sql,
       sourcesDir: path.join(config.stateDir, "fide", "plugin-sources"),
     };
   });
@@ -816,26 +819,15 @@ it.effect("keeps every checkout a record points into, with or without a source",
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const { base, remotes, sourcesDir, entries } = yield* setup();
+      const { base, remotes, sql, sourcesDir, entries } = yield* setup();
       const folder = path.join(sourcesDir, "recorded", "plugin");
       yield* fs.makeDirectory(folder, { recursive: true });
       yield* fs.writeFileString(path.join(folder, "plugin.json"), manifest("recorded"));
       yield* fs.makeDirectory(path.join(sourcesDir, "stray"), { recursive: true });
-      yield* fs.writeFileString(
-        path.join(sourcesDir, "..", "plugins.json"),
-        JSON.stringify({
-          version: 1,
-          plugins: [
-            {
-              name: "recorded",
-              root: folder,
-              inputs: {},
-              enabledProjectIds: [],
-              installedAt: "2026-11-27T00:00:00.000Z",
-            },
-          ],
-        }),
-      );
+      yield* sql`
+        INSERT INTO plugins (name, root, inputs_json, enabled_project_ids_json, installed_at)
+        VALUES ('recorded', ${folder}, '{}', '[]', '2026-11-27T00:00:00.000Z')
+      `;
 
       const restarted = yield* makeSource({ base, remotes, credential: signedIn, calls: [] });
       assert.deepStrictEqual(yield* entries(sourcesDir), ["recorded"]);

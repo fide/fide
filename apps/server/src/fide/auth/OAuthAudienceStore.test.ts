@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 // oxlint-disable-next-line no-restricted-imports -- Server-side Fide McpKeyAuth, not a forge UI client entry.
 import { runtimeModeWithinCap, toMcpKeyInvocationScope } from "../client/McpKeyAuth.ts";
 import { OAuthAudienceStore, parseOAuthResourceTarget } from "./OAuthAudienceStore.ts";
@@ -19,11 +20,15 @@ const makeStore = (base: string) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(
       OAuthAudienceStore.layer.pipe(
+        Layer.provideMerge(FideDatabase.layer),
         Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), base)),
         Layer.provide(NodeServices.layer),
       ),
     );
-    return Context.get(context, OAuthAudienceStore);
+    return {
+      store: Context.get(context, OAuthAudienceStore),
+      sql: Context.get(context, FideDatabase.FideDatabase).sql,
+    };
   });
 
 const run = <A, E>(
@@ -80,7 +85,7 @@ it.effect(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const base = yield* fs.makeTempDirectoryScoped();
-        const store = yield* makeStore(base);
+        const { store } = yield* makeStore(base);
 
         yield* store.record({
           sessionId: "sess-env",
@@ -98,7 +103,7 @@ it.effect(
           projectIds: [projectB],
         });
 
-        const reopened = yield* makeStore(base);
+        const { store: reopened } = yield* makeStore(base);
         assert.deepStrictEqual(
           yield* reopened.get("sess-multi"),
           Option.some({
@@ -136,6 +141,22 @@ it.effect(
         );
       }),
     ),
+);
+
+it.effect("fails loudly on a malformed grant row", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.makeTempDirectoryScoped();
+      const { store, sql } = yield* makeStore(base);
+      yield* sql`
+        INSERT INTO oauth_grants (session_id, audience_json, project_ids_json)
+        VALUES ('sess-broken', '{ nope', NULL)
+      `;
+      const error = yield* Effect.flip(store.get("sess-broken"));
+      assert.include(error.problem, "malformed");
+    }),
+  ),
 );
 
 it("compares runtime modes and maps Environment API keys to McpInvocationScope", () => {

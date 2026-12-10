@@ -9,24 +9,24 @@ import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 
 import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import { BuiltinToolPolicyStore } from "./BuiltinToolPolicyStore.ts";
 
 const projectA = ProjectId.make("project-a");
 
-// A fresh service instance over the same state directory.
+// A fresh service instance over the same state directory, and so the same database file.
 const makeStore = (base: string) =>
   Effect.gen(function* () {
-    const path = yield* Path.Path;
     const context = yield* Layer.build(
       BuiltinToolPolicyStore.layer.pipe(
+        Layer.provideMerge(FideDatabase.layer),
         Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), base)),
         Layer.provide(NodeServices.layer),
       ),
     );
-    const config = Context.get(context, ServerConfig.ServerConfig);
     return {
       store: Context.get(context, BuiltinToolPolicyStore),
-      recordFile: path.join(config.stateDir, "fide", "core-mcp-tools.json"),
+      sql: Context.get(context, FideDatabase.FideDatabase).sql,
     };
   });
 
@@ -64,21 +64,55 @@ it.effect("starts empty, keeps patches across instances, and clears a project wi
   ),
 );
 
-it.effect("fails loudly on a record it cannot decode", () =>
+it.effect("keeps the environment policy independent of a project named environment", () =>
   run(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
       const base = yield* fs.makeTempDirectoryScoped();
-      const { store, recordFile } = yield* makeStore(base);
-      yield* fs.makeDirectory(path.dirname(recordFile), { recursive: true });
-      yield* fs.writeFileString(
-        recordFile,
-        JSON.stringify({ version: 1, environment: { disabledGroups: ["nope"] }, projects: {} }),
-      );
+      const { store } = yield* makeStore(base);
+      const named = ProjectId.make("environment");
+
+      yield* store.set({ patch: { disabledGroups: ["html"] } });
+      yield* store.set({ projectId: named, patch: { restrictToProject: true } });
+      assert.deepStrictEqual(yield* store.get(), {
+        environment: { disabledGroups: ["html"] },
+        projects: { [named]: { restrictToProject: true } },
+      });
+
+      yield* store.set({ projectId: named, patch: { restrictToProject: null } });
+      assert.deepStrictEqual(yield* store.get(), {
+        environment: { disabledGroups: ["html"] },
+        projects: {},
+      });
+
+      yield* store.set({ patch: { disabledGroups: null } });
+      yield* store.set({ projectId: named, patch: { disabledGroups: ["html"] } });
+      assert.deepStrictEqual(yield* store.get(), {
+        environment: {},
+        projects: { [named]: { disabledGroups: ["html"] } },
+      });
+    }),
+  ),
+);
+
+it.effect("fails loudly on a malformed policy row", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.makeTempDirectoryScoped();
+      const { store, sql } = yield* makeStore(base);
+      yield* sql`
+        INSERT INTO builtin_tool_policies (scope_key, policy_json)
+        VALUES ('environment', ${JSON.stringify({ disabledGroups: ["nope"] })})
+      `;
 
       const error = yield* Effect.flip(store.get());
-      assert.include(error.problem, "is not a valid built-in tool policy");
+      assert.include(error.problem, "builtin_tool_policies row");
+      yield* sql`DELETE FROM builtin_tool_policies`;
+      yield* sql`INSERT INTO builtin_tool_policies (scope_key, policy_json)
+                 VALUES ('project:', '{}')`;
+      const scopeError = yield* Effect.flip(store.get());
+      assert.include(scopeError.problem, "builtin_tool_policies row");
     }),
   ),
 );

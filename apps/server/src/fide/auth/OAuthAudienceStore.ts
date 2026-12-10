@@ -1,19 +1,15 @@
 import { ProjectId } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import type * as SqlError from "effect/sql/SqlError";
+import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../auth/SessionStore.ts";
-import * as ServerConfig from "../../config.ts";
-
-const recordVersion = 1;
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 
 export class OAuthAudienceStoreError extends Schema.TaggedError<OAuthAudienceStoreError>()(
   "OAuthAudienceStoreError",
@@ -40,11 +36,19 @@ export const OAuthGrantRecord = Schema.Struct({
 });
 export type OAuthGrantRecord = typeof OAuthGrantRecord.Type;
 
-const RecordFile = Schema.Struct({
-  version: Schema.Literal(recordVersion),
-  grants: Schema.Array(OAuthGrantRecord),
+const ProjectIdsJson = Schema.fromJsonString(Schema.Array(ProjectId));
+
+const OAuthGrantRow = Schema.Struct({
+  session_id: Schema.String,
+  audience_json: Schema.fromJsonString(OAuthGrantAudience),
+  project_ids_json: Schema.NullOr(ProjectIdsJson),
 });
-const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
+
+const fromRow = (row: typeof OAuthGrantRow.Type): OAuthGrantRecord => ({
+  sessionId: row.session_id,
+  audience: row.audience_json,
+  projectIds: row.project_ids_json,
+});
 
 export interface ParsedOAuthResource {
   readonly audience: OAuthGrantAudience;
@@ -102,7 +106,7 @@ export const parseOAuthResourceTarget = (input: {
 };
 
 /**
- * Fide sidecar store under `<stateDir>/fide/client-oauth-grants.json` keyed by upstream OAuth session ID.
+ * Fide sidecar store in the `oauth_grants` table of the Fide database, keyed by upstream OAuth session ID.
  * Keeps audience and project-set bindings out of upstream `SessionStore.ts` and `SessionClaims`.
  */
 export class OAuthAudienceStore extends Context.Service<
@@ -122,72 +126,55 @@ export class OAuthAudienceStore extends Context.Service<
   static readonly layer = Layer.effect(
     OAuthAudienceStore,
     Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-      const file = path.join(config.stateDir, "fide", "client-oauth-grants.json");
-      const lock = yield* Semaphore.make(1);
-      let cache: ReadonlyArray<OAuthGrantRecord> | undefined;
+      const { sql } = yield* FideDatabase.FideDatabase;
 
-      const corrupt = (detail: string) =>
-        new OAuthAudienceStoreError({
-          problem: `${file} ${detail}. Fix the file; deleting it signs out every OAuth client that signed in since Fide began recording them.`,
-        });
-
-      const load = Effect.gen(function* () {
-        if (cache !== undefined) return cache;
-        const present = yield* fs
-          .exists(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be inspected (${cause.message})`)));
-        if (!present) {
-          cache = [];
-          return cache;
-        }
-        const text = yield* fs
-          .readFileString(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be read (${cause.message})`)));
-        const decoded = yield* decodeRecordFile(text).pipe(
-          Effect.mapError((cause) =>
-            corrupt(`is not a valid OAuth audience record (${cause.message})`),
-          ),
-        );
-        cache = decoded.grants;
-        return cache;
-      });
-
-      const save = (grants: ReadonlyArray<OAuthGrantRecord>) =>
-        writeFileStringAtomically({
-          filePath: file,
-          contents: `${JSON.stringify({ version: recordVersion, grants }, null, 2)}\n`,
-        }).pipe(
-          Effect.provide(io),
-          Effect.tap(() =>
-            Effect.sync(() => {
-              cache = grants;
-            }),
-          ),
+      const db = <A, R>(
+        effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, R>,
+      ): Effect.Effect<A, OAuthAudienceStoreError, R> =>
+        effect.pipe(
           Effect.mapError(
             (cause) =>
               new OAuthAudienceStoreError({
-                problem: `${file} could not be written (${cause.message}); check that the folder is writable.`,
+                problem: Schema.isSchemaError(cause)
+                  ? `An OAuth grant in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that oauth_grants row; deleting it signs that OAuth client out.`
+                  : `Fide's database (fide/state.sqlite) could not be used for OAuth grants (${cause.message}).`,
               }),
           ),
         );
 
-      const locked = <A>(effect: Effect.Effect<A, OAuthAudienceStoreError>) =>
-        lock.withPermits(1)(effect);
+      const upsertGrant = SqlSchema.void({
+        Request: OAuthGrantRow,
+        execute: (row) => sql`
+          INSERT INTO oauth_grants (session_id, audience_json, project_ids_json)
+          VALUES (${row.session_id}, ${row.audience_json}, ${row.project_ids_json})
+          ON CONFLICT(session_id) DO UPDATE SET
+            audience_json = excluded.audience_json,
+            project_ids_json = excluded.project_ids_json
+        `,
+      });
+      const findGrant = SqlSchema.findOneOption({
+        Request: Schema.Struct({ session_id: Schema.String }),
+        Result: OAuthGrantRow,
+        execute: ({ session_id }) =>
+          sql`SELECT * FROM oauth_grants WHERE session_id = ${session_id}`,
+      });
+      const listGrants = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: OAuthGrantRow,
+        execute: () => sql`SELECT * FROM oauth_grants ORDER BY rowid`,
+      });
+      const deleteGrant = SqlSchema.void({
+        Request: Schema.Struct({ session_id: Schema.String }),
+        execute: ({ session_id }) => sql`DELETE FROM oauth_grants WHERE session_id = ${session_id}`,
+      });
+      const updateProjectIds = SqlSchema.void({
+        Request: Schema.Struct({ session_id: Schema.String, project_ids_json: ProjectIdsJson }),
+        execute: ({ session_id, project_ids_json }) =>
+          sql`UPDATE oauth_grants SET project_ids_json = ${project_ids_json} WHERE session_id = ${session_id}`,
+      });
 
       const removeSession = Effect.fn("OAuthAudienceStore.remove")(function* (sessionId: string) {
-        yield* locked(
-          Effect.gen(function* () {
-            const current = yield* load;
-            const next = current.filter((item) => item.sessionId !== sessionId);
-            if (next.length !== current.length) {
-              yield* save(next);
-            }
-          }),
-        );
+        yield* db(deleteGrant({ session_id: sessionId }));
       });
 
       // Clean up sidecar records automatically when an upstream OAuth session is revoked or expires.
@@ -205,43 +192,41 @@ export class OAuthAudienceStore extends Context.Service<
 
       return OAuthAudienceStore.of({
         record: Effect.fn("OAuthAudienceStore.record")(function* (entry) {
-          yield* locked(
-            Effect.gen(function* () {
-              const current = yield* load;
-              const next = [...current.filter((item) => item.sessionId !== entry.sessionId), entry];
-              yield* save(next);
+          yield* db(
+            upsertGrant({
+              session_id: entry.sessionId,
+              audience_json: entry.audience,
+              project_ids_json: entry.projectIds,
             }),
           );
         }),
 
         get: Effect.fn("OAuthAudienceStore.get")(function* (sessionId) {
-          const grants = yield* locked(load);
-          return Option.fromNullishOr(grants.find((item) => item.sessionId === sessionId));
+          return Option.map(yield* db(findGrant({ session_id: sessionId })), fromRow);
         }),
 
         list: Effect.fn("OAuthAudienceStore.list")(function* () {
-          return yield* locked(load);
+          return (yield* db(listGrants(undefined))).map(fromRow);
         }),
 
         remove: removeSession,
 
         retainProjects: Effect.fn("OAuthAudienceStore.retainProjects")(function* (projectIds) {
           const keep = new Set(projectIds);
-          yield* locked(
-            Effect.gen(function* () {
-              const current = yield* load;
-              let changed = false;
-              const next = current.map((grant) => {
-                if (grant.projectIds === null) return grant;
-                const remaining = grant.projectIds.filter((id) => keep.has(id));
-                if (remaining.length === grant.projectIds.length) return grant;
-                changed = true;
-                return { ...grant, projectIds: remaining };
-              });
-              if (changed) {
-                yield* save(next);
-              }
-            }),
+          yield* db(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                for (const grant of (yield* listGrants(undefined)).map(fromRow)) {
+                  if (grant.projectIds === null) continue;
+                  const remaining = grant.projectIds.filter((id) => keep.has(id));
+                  if (remaining.length === grant.projectIds.length) continue;
+                  yield* updateProjectIds({
+                    session_id: grant.sessionId,
+                    project_ids_json: remaining,
+                  });
+                }
+              }),
+            ),
           );
         }),
       });

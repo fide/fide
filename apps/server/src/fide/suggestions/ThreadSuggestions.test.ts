@@ -7,11 +7,11 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "@effect/vitest";
 
 import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import {
   FideProviderCredentials,
   makeProviderTurnGuard,
@@ -30,6 +30,7 @@ const INSTANCE_ID = ProviderInstanceId.make("antigravity");
 
 const makeStoreLayer = (baseDir: string) =>
   ThreadSuggestionStore.layer.pipe(
+    Layer.provideMerge(FideDatabase.layer),
     Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), baseDir)),
     Layer.provide(NodeServices.layer),
   );
@@ -118,9 +119,8 @@ describe("ThreadSuggestionStore", () => {
         }).pipe(Effect.provide(layer));
 
         // Reload from disk with a fresh store instance, then verify clearThread removes them.
-        const stateDir = yield* Effect.gen(function* () {
+        yield* Effect.gen(function* () {
           const store = yield* ThreadSuggestionStore;
-          const config = yield* ServerConfig.ServerConfig;
           const reloaded = yield* store.list(THREAD_ID);
           expect(reloaded.map((item) => item.text)).toEqual([
             "Check the retry logic",
@@ -128,12 +128,59 @@ describe("ThreadSuggestionStore", () => {
           ]);
           yield* store.clearThread(THREAD_ID);
           expect(yield* store.list(THREAD_ID)).toEqual([]);
-          return config.stateDir;
         }).pipe(Effect.provide(makeStoreLayer(baseDir)));
-
-        const path = yield* Path.Path;
-        expect(yield* fs.exists(path.join(stateDir, "fide", "thread-suggestions.json"))).toBe(true);
       }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("keeps insertion order for tied timestamps across a restart", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "fide-suggestions-" });
+      // The test clock stands still, so every suggestion shares one created_at.
+      yield* Effect.gen(function* () {
+        const store = yield* ThreadSuggestionStore;
+        for (const text of ["first", "second", "third"]) {
+          yield* store.add({ threadId: THREAD_ID, authorUserId: null, text });
+        }
+      }).pipe(Effect.provide(makeStoreLayer(baseDir)));
+
+      yield* Effect.gen(function* () {
+        const store = yield* ThreadSuggestionStore;
+        const listed = yield* store.list(THREAD_ID);
+        expect(listed.map((item) => item.text)).toEqual(["first", "second", "third"]);
+        expect(new Set(listed.map((item) => item.createdAt)).size).toBe(1);
+        const [summary] = yield* store.summaryChanges().pipe(Stream.take(1), Stream.runCollect);
+        expect(summary).toMatchObject([
+          { threadId: THREAD_ID, count: 3, latestText: "third", latestSuggestionId: listed[2]?.id },
+        ]);
+
+        yield* store.remove({ threadId: THREAD_ID, suggestionId: listed[2]!.id });
+        yield* store.add({ threadId: THREAD_ID, authorUserId: null, text: "fourth" });
+        expect((yield* store.list(THREAD_ID)).map((item) => item.text)).toEqual([
+          "first",
+          "second",
+          "fourth",
+        ]);
+      }).pipe(Effect.provide(makeStoreLayer(baseDir)));
+    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("fails loudly on a malformed suggestion row", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "fide-suggestions-" });
+      yield* Effect.gen(function* () {
+        const store = yield* ThreadSuggestionStore;
+        const { sql } = yield* FideDatabase.FideDatabase;
+        yield* sql`
+          INSERT INTO thread_suggestions (
+            suggestion_id, thread_id, author_name, text, model_selection_json, created_at
+          ) VALUES ('s1', ${THREAD_ID}, 'Alice', 'hi', '{ nope', '2026-01-01T00:00:00.000Z')
+        `;
+        const error = yield* Effect.flip(store.list(THREAD_ID));
+        expect(error.problem).toContain("thread_suggestions row");
+      }).pipe(Effect.provide(makeStoreLayer(baseDir)));
+    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
   );
 });
 

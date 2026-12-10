@@ -13,12 +13,20 @@ import {
   type OrchestrationV2StoredEvent,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import type * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import {
   hookEventsFor,
   makeHookDispatcher,
@@ -26,7 +34,6 @@ import {
   type HookDispatcherDeps,
   type HookEvent,
   type HookEventReaders,
-  type HookLedgerState,
   type PluginHookNotice,
 } from "./PluginHooks.ts";
 import { threadSettledPayload, turnCompletedPayload } from "./PluginHookEvents.ts";
@@ -145,22 +152,11 @@ const entry = (
   ...overrides,
 });
 
-const memoryStorage = (initial?: HookLedgerState) => {
-  let saved = initial;
-  let writes = 0;
-  return {
-    storage: {
-      load: Effect.sync(() => saved),
-      save: (state: HookLedgerState) =>
-        Effect.sync(() => {
-          saved = state;
-          writes += 1;
-        }),
-    },
-    saved: () => saved,
-    writes: () => writes,
-  };
-};
+// A fresh in-memory database; each call is its own, and it closes with the test's scope.
+const memoryDb = Effect.map(
+  Layer.build(FideDatabase.layerMemory),
+  (context) => Context.get(context, FideDatabase.FideDatabase).sql,
+);
 
 const connected: FidePluginMcpServerStatus = {
   name: "linear",
@@ -176,9 +172,9 @@ interface Harness {
   readonly status: { current: FidePluginMcpServerStatus | undefined };
 }
 
-/** A dispatcher's dependencies over `storage`; `callTool` decides what each call does. */
+/** A dispatcher's dependencies over `sql`; `callTool` decides what each call does. */
 const harness = (
-  storage: ReturnType<typeof memoryStorage>["storage"],
+  sql: SqlClient.SqlClient,
   options: {
     readonly callTool?: (
       harness: Harness,
@@ -190,7 +186,7 @@ const harness = (
   } = {},
 ) =>
   Effect.gen(function* () {
-    const ledger = yield* makeHookLedger(storage);
+    const ledger = yield* makeHookLedger(sql);
     const plugins = yield* Ref.make<ReadonlyArray<ProjectPluginHooks>>([entry()]);
     const status: Harness["status"] = { current: connected };
     const calls: Harness["calls"] = [];
@@ -220,10 +216,28 @@ const harness = (
     return { ...current, ledger, dispatcher: yield* makeHookDispatcher(deps) };
   });
 
+// Each call opens the database file anew, as a restarted server does, and closes it with `use`.
+const reopen = <A, E, R>(
+  dbPath: string,
+  use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E, R>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const context = yield* Layer.build(FideDatabase.layerFromPath(dbPath));
+      return yield* use(Context.get(context, FideDatabase.FideDatabase).sql);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer));
+
+const tempDbPath = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return path.join(yield* fs.makeTempDirectoryScoped(), "fide", "state.sqlite");
+}).pipe(Effect.provide(NodeServices.layer));
+
 describe("PluginHooks dispatcher", () => {
   it.effect("calls a matching hook once with the rendered input", () =>
     Effect.gen(function* () {
-      const { dispatcher, calls, notices } = yield* harness(memoryStorage().storage);
+      const { dispatcher, calls, notices } = yield* harness(yield* memoryDb);
       yield* dispatcher.dispatch(turnEvent("event:1", 10));
       yield* dispatcher.drain;
       assert.deepStrictEqual(calls, [{ tool: "save_comment", input: { body: "All done." } }]);
@@ -231,38 +245,50 @@ describe("PluginHooks dispatcher", () => {
     }),
   );
 
-  it.effect("fires at most once per event across a restart and a replay", () =>
+  it.effect("restores the cursor and skips claimed calls when replaying after a restart", () =>
     Effect.gen(function* () {
-      const store = memoryStorage();
-      const first = yield* harness(store.storage);
-      yield* first.dispatcher.dispatch(turnEvent("event:1", 10));
-      yield* first.dispatcher.drain;
-      assert.lengthOf(first.calls, 1);
+      const dbPath = yield* tempDbPath;
+      yield* reopen(dbPath, (sql) =>
+        Effect.gen(function* () {
+          const first = yield* harness(sql);
+          assert.isUndefined(first.ledger.cursor);
+          yield* first.dispatcher.dispatch(turnEvent("event:1", 10));
+          yield* first.ledger.setCursor(10);
+          // A restart between dispatch and the next cursor write replays that event.
+          yield* first.dispatcher.dispatch(turnEvent("event:2", 11, "run:2"));
+          yield* first.dispatcher.drain;
+          assert.lengthOf(first.calls, 2);
+        }),
+      );
+      yield* reopen(dbPath, (sql) =>
+        Effect.gen(function* () {
+          const second = yield* harness(sql);
+          assert.strictEqual(second.ledger.cursor, 10);
+          yield* second.dispatcher.dispatch(turnEvent("event:2", 11, "run:2"));
+          yield* second.dispatcher.dispatch(turnEvent("event:2-again", 12, "run:2"));
+          yield* second.dispatcher.drain;
+          assert.lengthOf(second.calls, 0);
 
-      // A new process reads the saved ledger; the stream replays the same event, and a rebuilt
-      // projection yields the same key, so the hook stays quiet.
-      const second = yield* harness(store.storage);
-      yield* second.dispatcher.dispatch(turnEvent("event:1", 10));
-      yield* second.dispatcher.dispatch(turnEvent("event:1-again", 11));
-      yield* second.dispatcher.drain;
-      assert.lengthOf(second.calls, 0);
-
-      // The next turn is a different event.
-      yield* second.dispatcher.dispatch(turnEvent("event:2", 20, "run:2"));
-      yield* second.dispatcher.drain;
-      assert.lengthOf(second.calls, 1);
+          yield* second.dispatcher.dispatch(turnEvent("event:3", 13, "run:3"));
+          yield* second.dispatcher.drain;
+          assert.lengthOf(second.calls, 1);
+        }),
+      );
     }),
   );
 
   it.effect("claims before calling, so a call that never finishes is not repeated", () =>
     Effect.gen(function* () {
-      const store = memoryStorage();
-      const first = yield* harness(store.storage, { callTool: () => Effect.never });
+      const sql = yield* memoryDb;
+      const called = yield* Deferred.make<void>();
+      const first = yield* harness(sql, {
+        callTool: () => Deferred.succeed(called, undefined).pipe(Effect.andThen(Effect.never)),
+      });
       yield* first.dispatcher.dispatch(turnEvent("event:1", 10));
-      yield* Effect.yieldNow;
+      yield* Deferred.await(called);
       assert.lengthOf(first.calls, 1);
       // The process dies mid-call; the restarted one does not call again.
-      const second = yield* harness(store.storage);
+      const second = yield* harness(sql);
       yield* second.dispatcher.dispatch(turnEvent("event:1", 10));
       yield* second.dispatcher.drain;
       assert.lengthOf(second.calls, 0);
@@ -272,7 +298,7 @@ describe("PluginHooks dispatcher", () => {
   it.effect("does not call a plugin turned off between the event and the call", () =>
     Effect.gen(function* () {
       // The user turns the plugin off after the event, before its call.
-      const { dispatcher, calls, notices } = yield* harness(memoryStorage().storage, {
+      const { dispatcher, calls, notices } = yield* harness(yield* memoryDb, {
         afterEvent: [],
       });
       yield* dispatcher.dispatch(turnEvent("event:1", 10));
@@ -284,7 +310,7 @@ describe("PluginHooks dispatcher", () => {
 
   it.effect("does not call a hook whose manifest changed between the event and the call", () =>
     Effect.gen(function* () {
-      const { dispatcher, calls, notices } = yield* harness(memoryStorage().storage, {
+      const { dispatcher, calls, notices } = yield* harness(yield* memoryDb, {
         afterEvent: [entry({ pendingReview: true, fingerprint: "sha256:b" })],
       });
       yield* dispatcher.dispatch(turnEvent("event:1", 10));
@@ -297,7 +323,7 @@ describe("PluginHooks dispatcher", () => {
 
   it.effect("shows a notice instead of calling when the server needs sign-in", () =>
     Effect.gen(function* () {
-      const { dispatcher, calls, notices, status } = yield* harness(memoryStorage().storage);
+      const { dispatcher, calls, notices, status } = yield* harness(yield* memoryDb);
       status.current = { name: "linear", status: "needs-auth", problem: "token expired" };
       yield* dispatcher.dispatch(turnEvent("event:1", 10));
       yield* dispatcher.drain;
@@ -312,7 +338,7 @@ describe("PluginHooks dispatcher", () => {
 
   it.effect("shows a notice when the call fails or the tool reports an error", () =>
     Effect.gen(function* () {
-      const failing = yield* harness(memoryStorage().storage, {
+      const failing = yield* harness(yield* memoryDb, {
         callTool: () => Effect.fail({ message: "connection reset" }),
       });
       yield* failing.dispatcher.dispatch(turnEvent("event:1", 10));
@@ -320,7 +346,7 @@ describe("PluginHooks dispatcher", () => {
       assert.lengthOf(failing.notices, 1);
       assert.include(failing.notices[0]!.message, "connection reset");
 
-      const erroring = yield* harness(memoryStorage().storage, {
+      const erroring = yield* harness(yield* memoryDb, {
         callTool: () => Effect.succeed({ isError: true, text: "issue not found" }),
       });
       yield* erroring.dispatcher.dispatch(turnEvent("event:1", 10));
@@ -332,7 +358,7 @@ describe("PluginHooks dispatcher", () => {
 
   it.effect("does not wait for a slow hook, and never retries one that times out", () =>
     Effect.gen(function* () {
-      const { dispatcher, calls, notices } = yield* harness(memoryStorage().storage, {
+      const { dispatcher, calls, notices } = yield* harness(yield* memoryDb, {
         callTool: () => Effect.never,
       });
       // dispatch returns while the call is still pending: the turn is not held up.
@@ -357,7 +383,7 @@ describe("PluginHooks dispatcher", () => {
         tool: "save_comment",
         input: { issue: "${issues.linear.0.key}" },
       };
-      const { dispatcher, calls, notices, plugins } = yield* harness(memoryStorage().storage);
+      const { dispatcher, calls, notices, plugins } = yield* harness(yield* memoryDb);
       yield* Ref.set(plugins, [entry({}, [linearHook])]);
       yield* dispatcher.dispatch(settledEvent(10));
       yield* dispatcher.drain;
@@ -368,7 +394,7 @@ describe("PluginHooks dispatcher", () => {
 
   it.effect("holds hooks pending review with one notice per thread, and filters by event", () =>
     Effect.gen(function* () {
-      const { dispatcher, calls, notices, plugins } = yield* harness(memoryStorage().storage);
+      const { dispatcher, calls, notices, plugins } = yield* harness(yield* memoryDb);
       yield* Ref.set(plugins, [entry({ pendingReview: true })]);
       yield* dispatcher.dispatch(turnEvent("event:1", 10));
       yield* dispatcher.dispatch(turnEvent("event:2", 20, "run:2"));
@@ -386,7 +412,7 @@ describe("PluginHooks loop guard", () => {
   it.effect("ignores the turn a hook's tool started, not an unrelated one", () =>
     Effect.gen(function* () {
       let observe: ((sequence: number, runId: string) => void) | undefined;
-      const result = yield* harness(memoryStorage().storage, {
+      const result = yield* harness(yield* memoryDb, {
         latestSequence: 14,
         callTool: () =>
           Effect.sync(() => {
@@ -424,7 +450,7 @@ describe("PluginHooks loop guard", () => {
   it.effect("ignores a child thread opened during a hook call", () =>
     Effect.gen(function* () {
       let open: (() => void) | undefined;
-      const { dispatcher, calls } = yield* harness(memoryStorage().storage, {
+      const { dispatcher, calls } = yield* harness(yield* memoryDb, {
         latestSequence: 14,
         callTool: () =>
           Effect.sync(() => {
@@ -452,36 +478,110 @@ describe("PluginHooks loop guard", () => {
 });
 
 describe("PluginHooks ledger", () => {
-  it.effect("saves a claim at once and the cursor every so often", () =>
+  const rows = (sql: SqlClient.SqlClient, table: string, column: string) =>
+    sql
+      .unsafe<Record<string, string>>(`SELECT ${column} FROM ${table} ORDER BY rowid`)
+      .pipe(Effect.map((found) => found.map((row) => row[column]!)));
+
+  it.effect("saves claims and cursors immediately", () =>
     Effect.gen(function* () {
-      const store = memoryStorage();
-      const ledger = yield* makeHookLedger(store.storage);
-      assert.isUndefined(ledger.cursor());
+      const sql = yield* memoryDb;
+      const ledger = yield* makeHookLedger(sql);
+      const savedCursor = () =>
+        sql<{ last_sequence: number }>`SELECT last_sequence FROM event_cursors`.pipe(
+          Effect.map((found) => found.map((row) => row.last_sequence)),
+        );
+      assert.isUndefined(ledger.cursor);
       assert.isTrue(yield* ledger.claim("a"));
       assert.isFalse(yield* ledger.claim("a"));
-      assert.deepStrictEqual(store.saved()?.fired, ["a"]);
+      assert.deepStrictEqual(yield* rows(sql, "plugin_hook_claims", "claim_key"), ["a"]);
 
       yield* ledger.setCursor(5);
-      const writes = store.writes();
+      assert.deepStrictEqual(yield* savedCursor(), [5]);
       yield* ledger.setCursor(6);
-      assert.strictEqual(store.writes(), writes);
-      yield* ledger.setCursor(500);
-      assert.strictEqual(store.saved()?.cursor, 500);
-
-      const restored = yield* makeHookLedger(store.storage);
-      assert.strictEqual(restored.cursor(), 500);
-      assert.isFalse(yield* restored.claim("a"));
+      assert.deepStrictEqual(yield* savedCursor(), [6]);
     }),
   );
 
-  it.effect("forgets the oldest claims past its limit", () =>
+  it.effect("keeps the claim limit across a restart, evicting by timestamp then insertion", () =>
     Effect.gen(function* () {
-      const store = memoryStorage();
-      const ledger = yield* makeHookLedger(store.storage);
-      for (let index = 0; index < 2_001; index += 1) yield* ledger.claim(`key:${index}`);
-      assert.lengthOf(store.saved()!.fired, 2_000);
-      assert.isTrue(yield* ledger.claim("key:0"));
-      assert.isFalse(yield* ledger.claim("key:2000"));
+      const dbPath = yield* tempDbPath;
+      yield* reopen(dbPath, (sql) =>
+        Effect.gen(function* () {
+          yield* sql.withTransaction(
+            Effect.forEach(
+              Array.from({ length: 2_000 }, (_, index) => index),
+              (index) =>
+                sql`INSERT INTO plugin_hook_claims (claim_key, claimed_at)
+                    VALUES (${`key:${index}`}, '2026-03-01T10:00:00.000Z')`,
+              { discard: true },
+            ),
+          );
+          // A row older than the tied ones goes first even though it was inserted last.
+          yield* sql`INSERT INTO plugin_hook_claims (claim_key, claimed_at)
+                     VALUES ('older', '2026-02-01T00:00:00.000Z')`;
+        }),
+      );
+      yield* reopen(dbPath, (sql) =>
+        Effect.gen(function* () {
+          const ledger = yield* makeHookLedger(sql);
+          yield* TestClock.setTime(Date.parse("2026-03-01T10:00:00.000Z"));
+          assert.isTrue(yield* ledger.claim("new"));
+          const kept = yield* rows(sql, "plugin_hook_claims", "claim_key");
+          assert.lengthOf(kept, 2_000);
+          assert.notInclude(kept, "older");
+          assert.notInclude(kept, "key:0");
+          assert.include(kept, "key:1");
+          assert.include(kept, "new");
+        }),
+      );
+      yield* reopen(dbPath, (sql) =>
+        Effect.gen(function* () {
+          const kept = yield* rows(sql, "plugin_hook_claims", "claim_key");
+          assert.lengthOf(kept, 2_000);
+          assert.strictEqual(kept.at(-1), "new");
+        }),
+      );
+    }),
+  );
+
+  it.effect("moves a changed pull request state to the newest slot and evicts past its limit", () =>
+    Effect.gen(function* () {
+      const dbPath = yield* tempDbPath;
+      yield* reopen(dbPath, (sql) =>
+        Effect.gen(function* () {
+          const ledger = yield* makeHookLedger(sql);
+          yield* sql.withTransaction(
+            Effect.forEach(
+              Array.from({ length: 5_000 }, (_, index) => index),
+              (index) =>
+                sql`INSERT INTO plugin_hook_pull_request_states
+                      (pull_request_key, state, updated_at)
+                    VALUES (${`pr:${index}`}, 'open', '2026-03-01T10:00:00.000Z')`,
+              { discard: true },
+            ),
+          );
+          yield* TestClock.setTime(Date.parse("2026-03-01T10:00:00.000Z"));
+          // pr:0 changes, so it becomes the newest row; an unchanged state writes nothing.
+          yield* ledger.setPullRequestStates([
+            ["pr:0", "merged"],
+            ["pr:2", "open"],
+          ]);
+          yield* ledger.setPullRequestStates([["pr:new", "open"]]);
+        }),
+      );
+      yield* reopen(dbPath, (sql) =>
+        Effect.gen(function* () {
+          const ledger = yield* makeHookLedger(sql);
+          const kept = yield* rows(sql, "plugin_hook_pull_request_states", "pull_request_key");
+          assert.lengthOf(kept, 5_000);
+          assert.notInclude(kept, "pr:1");
+          assert.include(kept, "pr:2");
+          assert.deepStrictEqual(kept.slice(-2), ["pr:0", "pr:new"]);
+          assert.strictEqual(yield* ledger.pullRequestState("pr:0"), "merged");
+          assert.isUndefined(yield* ledger.pullRequestState("pr:1"));
+        }),
+      );
     }),
   );
 });
@@ -507,7 +607,7 @@ describe("PluginHooks event mapping", () => {
 
   it.effect("maps a terminal run once, keyed by run and status, with the turn's reply", () =>
     Effect.gen(function* () {
-      const ledger = yield* makeHookLedger(memoryStorage().storage);
+      const ledger = yield* makeHookLedger(yield* memoryDb);
       const first = yield* hookEventsFor(
         stored(7, { type: "run.updated", payload: run("run:1") }),
         readers({ thread: thread() }),
@@ -533,7 +633,7 @@ describe("PluginHooks event mapping", () => {
 
   it.effect("reads nothing for an event no hook listens for", () =>
     Effect.gen(function* () {
-      const ledger = yield* makeHookLedger(memoryStorage().storage);
+      const ledger = yield* makeHookLedger(yield* memoryDb);
       for (const event of [
         { type: "run.updated", payload: run("run:1") },
         { type: "thread.created", payload: thread() },
@@ -551,7 +651,7 @@ describe("PluginHooks event mapping", () => {
 
   it.effect("fires a settled thread once per settlement, whichever event repeats it", () =>
     Effect.gen(function* () {
-      const ledger = yield* makeHookLedger(memoryStorage().storage);
+      const ledger = yield* makeHookLedger(yield* memoryDb);
       const keyOf = (sequence: number) =>
         hookEventsFor(
           stored(sequence, { type: "thread.settled", payload: thread() }),
@@ -564,8 +664,8 @@ describe("PluginHooks event mapping", () => {
 
   it.effect("reports a pull request state change once, and never on a replay", () =>
     Effect.gen(function* () {
-      const store = memoryStorage();
-      const ledger = yield* makeHookLedger(store.storage);
+      const sql = yield* memoryDb;
+      const ledger = yield* makeHookLedger(sql);
       const sync = (sequence: number, state: "open" | "merged" | null, state_: typeof ledger) =>
         hookEventsFor(
           stored(sequence, { type: "thread.pull-request-synced", payload: thread() }),
@@ -591,14 +691,14 @@ describe("PluginHooks event mapping", () => {
       );
       // The same state again, as a poll or a replay sees it, is not a change.
       assert.deepStrictEqual(yield* sync(3, "merged", ledger), []);
-      const restarted = yield* makeHookLedger(store.storage);
+      const restarted = yield* makeHookLedger(sql);
       assert.deepStrictEqual(yield* sync(2, "merged", restarted), []);
     }),
   );
 
   it.effect("reports a pull request's first state after it was linked without one", () =>
     Effect.gen(function* () {
-      const ledger = yield* makeHookLedger(memoryStorage().storage);
+      const ledger = yield* makeHookLedger(yield* memoryDb);
       const sync = (sequence: number, state: "open" | null) =>
         hookEventsFor(
           stored(sequence, {

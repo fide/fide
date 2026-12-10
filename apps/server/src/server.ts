@@ -50,6 +50,7 @@ import { ExternalTurnRegistry } from "./fide/client/ExternalTurnRegistry.ts";
 import { HeadlessTurnRunner } from "./fide/client/HeadlessTurnRunner.ts";
 import * as PluginHooks from "./fide/plugins/PluginHooks.ts";
 import * as PluginOAuth from "./fide/plugins/PluginOAuth.ts";
+import * as FideDatabase from "./fide/persistence/FideDatabase.ts";
 import * as PluginRecord from "./fide/plugins/PluginRecord.ts";
 import * as PluginSkills from "./fide/plugins/PluginSkills.ts";
 import * as PluginSource from "./fide/plugins/PluginSource.ts";
@@ -1510,6 +1511,8 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
+      // After the ownership lock above; the same object PluginRecord.layer provides, so one client.
+      Layer.provide(FideDatabase.layer),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),

@@ -38,6 +38,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 // `../client/*` is reserved for forge UI entries by lint, so name the folder from `src/`.
+import * as FideDatabase from "../../fide/persistence/FideDatabase.ts";
 import { ClientAccessStore } from "../../fide/client/ClientAccessStore.ts";
 import { makeKeyInput } from "../../fide/client/ClientAccessStore.testkit.ts";
 import { HeadlessTurnRunner } from "../../fide/client/HeadlessTurnRunner.ts";
@@ -425,6 +426,7 @@ export const makeA2ARuntime = Effect.gen(function* () {
         ),
       ),
       Layer.provideMerge(ClientAccessStore.layer),
+      Layer.provide(FideDatabase.layerMemory),
       Layer.provideMerge(deps),
     ),
   );

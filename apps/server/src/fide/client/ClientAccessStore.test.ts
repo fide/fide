@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import { normalizeAllowedOrigins } from "./ClientAccessRpc.ts";
 import { ClientAccessStore, type ClientAccessRevocationEvent } from "./ClientAccessStore.ts";
 import { makeKeyInput } from "./ClientAccessStore.testkit.ts";
@@ -41,20 +42,19 @@ const projectKeyInput = (
     ...overrides,
   });
 
-// A fresh service instance over the same state directory.
+// A fresh service instance over the same state directory, and so the same database file.
 const makeStore = (base: string) =>
   Effect.gen(function* () {
-    const path = yield* Path.Path;
     const context = yield* Layer.build(
       ClientAccessStore.layer.pipe(
+        Layer.provideMerge(FideDatabase.layer),
         Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), base)),
         Layer.provide(NodeServices.layer),
       ),
     );
-    const config = Context.get(context, ServerConfig.ServerConfig);
     return {
       store: Context.get(context, ClientAccessStore),
-      recordFile: path.join(config.stateDir, "fide", "client-access.json"),
+      sql: Context.get(context, FideDatabase.FideDatabase).sql,
     };
   });
 
@@ -182,49 +182,50 @@ it.effect("allows an origin only while an enabled sdk key covering the project l
   ),
 );
 
-it.effect(
-  "never writes the secret and keeps keys and Agent Cards across a fresh service instance",
-  () =>
-    run(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const { base, store, recordFile } = yield* setup;
-        const { key, secret } = yield* store.createKey(
-          projectKeyInput([projectA], "Catalina", {
-            turnLimitSeconds: 120,
-            allowedOrigins: ["https://app.example.com"],
-            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
-          }),
-        );
-        yield* store.configureA2ACard(card(projectA));
+it.effect("never stores the secret and keeps keys and Agent Cards across a restart", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.makeTempDirectoryScoped();
+      const { key, secret } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { store, sql } = yield* makeStore(base);
+          const created = yield* store.createKey(
+            projectKeyInput([projectA], "Catalina", {
+              turnLimitSeconds: 120,
+              allowedOrigins: ["https://app.example.com"],
+              modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+            }),
+          );
+          yield* store.configureA2ACard(card(projectA));
+          const rows = yield* sql`SELECT * FROM api_keys`;
+          assert.notInclude(JSON.stringify(rows), created.secret.slice(created.key.prefix.length));
+          return created;
+        }),
+      );
 
-        const text = yield* fs.readFileString(recordFile);
-        assert.notInclude(text, secret.slice(key.prefix.length));
-        assert.strictEqual((yield* fs.stat(recordFile)).mode & 0o777, 0o600);
-        assert.strictEqual(JSON.parse(text).version, 3);
-
-        const reopened = yield* makeStore(base);
-        const verified = yield* reopened.store.verifyKey({
-          presented: secret,
-          protocol: "sdk",
-          projectId: projectA,
-        });
-        assert.deepStrictEqual(verified, {
-          ok: true,
-          key: { ...key, lastUsedAt: key.createdAt },
-        });
-        const listed = yield* reopened.store.list();
-        assert.strictEqual(listed.keys[0]?.turnLimitSeconds, 120);
-        assert.deepStrictEqual(listed.keys[0]?.allowedOrigins, ["https://app.example.com"]);
-        assert.deepStrictEqual(listed.keys[0]?.modelSelection, key.modelSelection);
-        assert.deepStrictEqual(listed.a2aCards, [card(projectA)]);
-        assert.deepStrictEqual(
-          yield* reopened.store.getA2ACard(projectA),
-          Option.some(card(projectA)),
-        );
-        assert.isTrue(Option.isNone(yield* reopened.store.getA2ACard(projectB)));
-      }),
-    ),
+      const reopened = yield* makeStore(base);
+      const verified = yield* reopened.store.verifyKey({
+        presented: secret,
+        protocol: "sdk",
+        projectId: projectA,
+      });
+      assert.deepStrictEqual(verified, {
+        ok: true,
+        key: { ...key, lastUsedAt: key.createdAt },
+      });
+      const listed = yield* reopened.store.list();
+      assert.strictEqual(listed.keys[0]?.turnLimitSeconds, 120);
+      assert.deepStrictEqual(listed.keys[0]?.allowedOrigins, ["https://app.example.com"]);
+      assert.deepStrictEqual(listed.keys[0]?.modelSelection, key.modelSelection);
+      assert.deepStrictEqual(listed.a2aCards, [card(projectA)]);
+      assert.deepStrictEqual(
+        yield* reopened.store.getA2ACard(projectA),
+        Option.some(card(projectA)),
+      );
+      assert.isTrue(Option.isNone(yield* reopened.store.getA2ACard(projectB)));
+    }),
+  ),
 );
 
 it.effect(
@@ -385,6 +386,7 @@ it.effect("revokes a key, and fails loudly for unknown keys and duplicate names"
         store.createKey(projectKeyInput([projectA], "Catalina")),
       );
       assert.include(duplicate.message, "already exists");
+      assert.strictEqual((yield* store.list()).keys.length, 1);
 
       yield* store.revokeKey({ keyId: key.id });
       assert.deepStrictEqual(
@@ -450,17 +452,22 @@ it.effect(
     ),
 );
 
-it.effect("fails loudly naming a corrupt record file", () =>
+it.effect("fails loudly on a malformed key row", () =>
   run(
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { store, recordFile } = yield* setup;
-      yield* fs.makeDirectory(path.dirname(recordFile), { recursive: true });
-      yield* fs.writeFileString(recordFile, "{ nope");
+      const { store, sql } = yield* setup;
+      yield* sql`
+        INSERT INTO api_keys (
+          key_id, name, salt, hash, enabled, scope_json, thread_visibility, access_level,
+          protocols_json, turn_limit_seconds, allowed_origins_json, created_at
+        ) VALUES (
+          '0123456789abcdef', 'Broken', 'salt', 'hash', 1, '{ nope', 'own-threads', 'auto',
+          '["sdk"]', 600, '[]', '2026-12-10T00:00:00.000Z'
+        )
+      `;
       const error = yield* Effect.flip(store.list());
-      assert.include(error.message, recordFile);
-      assert.include(error.message, "Fix or delete the file");
+      assert.include(error.message, "malformed");
+      assert.include(error.message, "fide/state.sqlite");
     }),
   ),
 );
@@ -485,20 +492,28 @@ it("validates and deduplicates allowedOrigins", () => {
 it.effect("records and throttles lastUsedAt on key verification", () =>
   run(
     Effect.gen(function* () {
-      const { store } = yield* setup;
+      const { store, sql } = yield* setup;
       const { key, secret } = yield* store.createKey(projectKeyInput([projectA], "Catalina"));
       assert.isUndefined(key.lastUsedAt);
 
-      const first = yield* store.verifyKey({ presented: secret, protocol: "mcp" });
+      yield* sql`CREATE TABLE touches (last_used_at TEXT)`;
+      yield* sql`CREATE TRIGGER count_touches AFTER UPDATE OF last_used_at ON api_keys
+        BEGIN INSERT INTO touches VALUES (NEW.last_used_at); END`;
+      const verify = store.verifyKey({ presented: secret, protocol: "mcp" });
+      const [first, ...concurrent] = yield* Effect.all([verify, verify, verify, verify] as const, {
+        concurrency: "unbounded",
+      });
       assert.isTrue(first.ok);
       if (!first.ok) return;
       assert.isString(first.key.lastUsedAt);
+      assert.deepStrictEqual(concurrent, [first, first, first]);
       assert.strictEqual((yield* store.list()).keys[0]?.lastUsedAt, first.key.lastUsedAt);
 
       // An immediate repeat is throttled and keeps the same timestamp.
-      const second = yield* store.verifyKey({ presented: secret, protocol: "mcp" });
-      assert.isTrue(second.ok);
-      if (second.ok) assert.strictEqual(second.key.lastUsedAt, first.key.lastUsedAt);
+      assert.deepStrictEqual(yield* verify, first);
+      assert.deepStrictEqual(yield* sql`SELECT * FROM touches`, [
+        { last_used_at: first.key.lastUsedAt },
+      ]);
     }),
   ),
 );

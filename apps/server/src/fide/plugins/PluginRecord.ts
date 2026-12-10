@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Streaming SHA-256 folder digest for install verification.
-import { createHash } from "node:crypto";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeCrypto from "node:crypto";
+import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   type FidePluginHook,
   FidePluginSource,
@@ -9,7 +9,6 @@ import {
   ProjectId,
   isFidePluginInputActive,
 } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -21,10 +20,13 @@ import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import type * as SqlError from "effect/sql/SqlError";
+import * as SqlSchema from "effect/sql/SqlSchema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import {
   PluginManifestError,
   readPluginFolder,
@@ -32,8 +34,6 @@ import {
   type PluginDefinition,
 } from "./PluginManifest.ts";
 import { summarizeHook } from "./PluginHookEvents.ts";
-
-const recordVersion = 1;
 
 export class PluginRecordError extends Schema.TaggedError<PluginRecordError>()(
   "PluginRecordError",
@@ -56,30 +56,64 @@ export type InputValues = Readonly<Record<string, typeof InputValue.Type>>;
 export const pluginSourcesDir = (stateDir: string, path: Path.Path) =>
   path.join(stateDir, "fide", "plugin-sources");
 
-const StoredPlugin = Schema.Struct({
-  disabledTools: Schema.optionalKey(Schema.Array(Schema.String)),
-  toolOverrides: Schema.optionalKey(FidePluginToolOverrides),
+const PluginRow = Schema.Struct({
   name: Schema.String,
   root: Schema.String,
-  /** Set only when Fide fetched the plugin's folder itself, which makes Fide's to delete. */
-  source: Schema.optionalKey(FidePluginSource),
-  /** Canonical `sha256:<hex>` digest of the plugin folder recorded at install time. */
-  digest: Schema.optionalKey(Schema.String),
-  version: Schema.optionalKey(Schema.String),
-  /** The hooks fingerprint the user approved; hooks run only while the manifest still matches it. */
-  approvedHooksFingerprint: Schema.optionalKey(Schema.String),
-  inputs: Schema.Record(Schema.String, InputValue),
-  enabledProjectIds: Schema.Array(ProjectId),
-  installedAt: Schema.String,
-});
-export type StoredPlugin = typeof StoredPlugin.Type;
-
-const RecordFile = Schema.Struct({
-  version: Schema.Literal(recordVersion),
-  plugins: Schema.Array(StoredPlugin),
+  source_json: Schema.NullOr(Schema.fromJsonString(FidePluginSource)),
+  digest: Schema.NullOr(Schema.String),
+  version: Schema.NullOr(Schema.String),
+  approved_hooks_fingerprint: Schema.NullOr(Schema.String),
+  inputs_json: Schema.fromJsonString(Schema.Record(Schema.String, InputValue)),
+  enabled_project_ids_json: Schema.fromJsonString(Schema.Array(ProjectId)),
+  disabled_tools_json: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.String))),
+  tool_overrides_json: Schema.NullOr(Schema.fromJsonString(FidePluginToolOverrides)),
+  installed_at: Schema.String,
 });
 
-const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
+interface StoredPlugin {
+  readonly name: string;
+  readonly root: string;
+  readonly source?: FidePluginSource;
+  readonly digest?: string;
+  readonly version?: string;
+  readonly approvedHooksFingerprint?: string;
+  readonly inputs: InputValues;
+  readonly enabledProjectIds: ReadonlyArray<ProjectId>;
+  readonly disabledTools?: ReadonlyArray<string>;
+  readonly toolOverrides?: typeof FidePluginToolOverrides.Type;
+  readonly installedAt: string;
+}
+
+const fromPluginRow = (row: typeof PluginRow.Type): StoredPlugin => ({
+  name: row.name,
+  root: row.root,
+  ...(row.source_json === null ? {} : { source: row.source_json }),
+  ...(row.digest === null ? {} : { digest: row.digest }),
+  ...(row.version === null ? {} : { version: row.version }),
+  ...(row.approved_hooks_fingerprint === null
+    ? {}
+    : { approvedHooksFingerprint: row.approved_hooks_fingerprint }),
+  inputs: row.inputs_json,
+  enabledProjectIds: row.enabled_project_ids_json,
+  ...(row.disabled_tools_json === null ? {} : { disabledTools: row.disabled_tools_json }),
+  ...(row.tool_overrides_json === null ? {} : { toolOverrides: row.tool_overrides_json }),
+  installedAt: row.installed_at,
+});
+
+const toPluginRow = (plugin: StoredPlugin): typeof PluginRow.Type => ({
+  name: plugin.name,
+  root: plugin.root,
+  source_json: plugin.source ?? null,
+  digest: plugin.digest ?? null,
+  version: plugin.version ?? null,
+  approved_hooks_fingerprint: plugin.approvedHooksFingerprint ?? null,
+  inputs_json: plugin.inputs,
+  enabled_project_ids_json: plugin.enabledProjectIds,
+  disabled_tools_json: plugin.disabledTools ?? null,
+  tool_overrides_json: plugin.toolOverrides ?? null,
+  installed_at: plugin.installedAt,
+});
+
 const decodeSecretInputs = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, InputValue)),
 );
@@ -98,7 +132,7 @@ export const pluginOAuthSecretKey = (pluginName: string) => `fide-plugin-oauth-$
 export const hooksFingerprint = (hooks: ReadonlyArray<FidePluginHook>): string | undefined =>
   hooks.length === 0
     ? undefined
-    : `sha256:${createHash("sha256")
+    : `sha256:${NodeCrypto.createHash("sha256")
         .update(
           hooks
             .map((hook) => JSON.stringify(summarizeHook(hook)))
@@ -319,7 +353,7 @@ export const hashPluginFolder = Effect.fn("PluginRecord.hashPluginFolder")(funct
   });
   yield* walk(root, "");
   entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
-  const hash = createHash("sha256");
+  const hash = NodeCrypto.createHash("sha256");
   for (const entry of entries) {
     if (entry.kind === "link") {
       const target = yield* fs.readLink(entry.full).pipe(
@@ -412,19 +446,69 @@ export class PluginRecord extends Context.Service<
     PluginRecord,
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
+      const { sql } = yield* FideDatabase.FideDatabase;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const secrets = yield* ServerSecretStore.ServerSecretStore;
       const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-      const file = path.join(config.stateDir, "fide", "plugins.json");
       const sourcesDir = pluginSourcesDir(config.stateDir, path);
+      // Plugin edits also touch manifests and secrets, which are outside the SQLite transaction.
       const lock = yield* Semaphore.make(1);
       const changed = yield* PubSub.unbounded<void>();
 
-      const corrupt = (detail: string) =>
-        new PluginRecordError({
-          problem: `${file} ${detail}. Fix or delete the file; deleting it uninstalls every plugin.`,
-        });
+      const db = <A, R>(
+        effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, R>,
+      ): Effect.Effect<A, PluginRecordError, R> =>
+        effect.pipe(
+          Effect.mapError(
+            (cause) =>
+              new PluginRecordError({
+                problem: Schema.isSchemaError(cause)
+                  ? `A plugin record in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that plugins row; deleting it uninstalls that plugin.`
+                  : `Fide's database (fide/state.sqlite) could not be used for plugin records (${cause.message}).`,
+              }),
+          ),
+        );
+
+      const listRows = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: PluginRow,
+        execute: () => sql`SELECT * FROM plugins ORDER BY rowid`,
+      });
+      const insertRow = SqlSchema.void({
+        Request: PluginRow,
+        execute: (row) => sql`
+          INSERT INTO plugins (
+            name, root, source_json, digest, version, approved_hooks_fingerprint, inputs_json,
+            enabled_project_ids_json, disabled_tools_json, tool_overrides_json, installed_at
+          ) VALUES (
+            ${row.name}, ${row.root}, ${row.source_json}, ${row.digest}, ${row.version},
+            ${row.approved_hooks_fingerprint}, ${row.inputs_json}, ${row.enabled_project_ids_json},
+            ${row.disabled_tools_json}, ${row.tool_overrides_json}, ${row.installed_at}
+          )
+        `,
+      });
+      const updateRow = SqlSchema.void({
+        Request: PluginRow,
+        execute: (row) => sql`
+          UPDATE plugins SET
+            root = ${row.root},
+            source_json = ${row.source_json},
+            digest = ${row.digest},
+            version = ${row.version},
+            approved_hooks_fingerprint = ${row.approved_hooks_fingerprint},
+            inputs_json = ${row.inputs_json},
+            enabled_project_ids_json = ${row.enabled_project_ids_json},
+            disabled_tools_json = ${row.disabled_tools_json},
+            tool_overrides_json = ${row.tool_overrides_json},
+            installed_at = ${row.installed_at}
+          WHERE name = ${row.name}
+        `,
+      });
+      const deleteRow = SqlSchema.void({
+        Request: Schema.String,
+        execute: (name) => sql`DELETE FROM plugins WHERE name = ${name}`,
+      });
 
       const readSecrets = (name: string): Effect.Effect<InputValues, PluginRecordError> =>
         secrets.get(secretKey(name)).pipe(
@@ -475,36 +559,15 @@ export class PluginRecord extends Context.Service<
           ),
         );
 
-      const load = Effect.gen(function* () {
-        const present = yield* fs
-          .exists(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be inspected (${cause.message})`)));
-        if (!present) return [] as ReadonlyArray<StoredPlugin>;
-        const text = yield* fs
-          .readFileString(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be read (${cause.message})`)));
-        const decoded = yield* decodeRecordFile(text).pipe(
-          Effect.mapError((cause) => corrupt(`is not a valid plugin record (${cause.message})`)),
-        );
-        return decoded.plugins;
-      });
+      const load = db(listRows()).pipe(Effect.map((rows) => rows.map(fromPluginRow)));
 
-      const write = (plugins: ReadonlyArray<StoredPlugin>) =>
-        writeFileStringAtomically({
-          filePath: file,
-          contents: `${JSON.stringify({ version: recordVersion, plugins }, null, 2)}\n`,
-        }).pipe(
-          Effect.provide(io),
-          Effect.mapError(
-            (cause) =>
-              new PluginRecordError({
-                problem: `${file} could not be written (${cause.message}); check that the folder is writable.`,
-              }),
-          ),
-        );
+      const notify = PubSub.publish(changed, undefined);
 
-      const save = (plugins: ReadonlyArray<StoredPlugin>) =>
-        Effect.andThen(write(plugins), PubSub.publish(changed, undefined));
+      const insert = (plugin: StoredPlugin) =>
+        db(insertRow(toPluginRow(plugin))).pipe(Effect.andThen(notify));
+      const update = (plugin: StoredPlugin) =>
+        db(updateRow(toPluginRow(plugin))).pipe(Effect.andThen(notify));
+      const remove = (name: string) => db(deleteRow(name)).pipe(Effect.andThen(notify));
 
       const read = (root: string) => Effect.result(readPluginFolder(root)).pipe(Effect.provide(io));
 
@@ -514,7 +577,7 @@ export class PluginRecord extends Context.Service<
         storedSecrets: InputValues,
       ): InstalledPlugin => {
         const specs = Result.isSuccess(definition) ? definition.success.inputs : {};
-        // A manifest may mark an input sensitive after install; its value stays in plugins.json
+        // A manifest may mark an input sensitive after install; its value stays in the plugins row
         // until the next updateInputs moves it, but clients still see it only as saved.
         const redacted = new Set(Object.keys(storedSecrets));
         for (const key of Object.keys(stored.inputs)) {
@@ -559,9 +622,6 @@ export class PluginRecord extends Context.Service<
             )
           : Effect.succeed(stored);
       };
-
-      const replace = (plugins: ReadonlyArray<StoredPlugin>, next: StoredPlugin) =>
-        plugins.map((plugin) => (plugin.name === next.name ? next : plugin));
 
       return PluginRecord.of({
         changes: Stream.fromPubSub(changed),
@@ -617,7 +677,7 @@ export class PluginRecord extends Context.Service<
                 installedAt: DateTime.formatIso(yield* DateTime.now),
               };
               yield* writeSecrets(definition.name, secret);
-              yield* save([...plugins, stored]).pipe(
+              yield* insert(stored).pipe(
                 Effect.onError(() => removeSecrets(definition.name).pipe(Effect.ignore)),
               );
               return toInstalled(stored, Result.succeed(definition), secret);
@@ -633,7 +693,7 @@ export class PluginRecord extends Context.Service<
               const definition = yield* readPluginFolder(stored.root).pipe(Effect.provide(io));
               const existingSecrets = yield* readSecrets(stored.name);
               // Partitioning against the current manifest also moves an input it newly marks
-              // sensitive out of plugins.json.
+              // sensitive out of the plugins table.
               const { plain, secret } = yield* partitionInputs(
                 definition.inputs,
                 input.inputs,
@@ -645,7 +705,7 @@ export class PluginRecord extends Context.Service<
               );
               const next: StoredPlugin = { ...stored, inputs: plain };
               yield* writeSecrets(stored.name, secret);
-              yield* save(replace(plugins, next)).pipe(
+              yield* update(next).pipe(
                 Effect.onError(() =>
                   writeSecrets(stored.name, existingSecrets).pipe(Effect.ignore),
                 ),
@@ -674,7 +734,7 @@ export class PluginRecord extends Context.Service<
               }
               const next: StoredPlugin = { ...stored, approvedHooksFingerprint: current };
               const storedSecrets = yield* readSecrets(stored.name);
-              yield* save(replace(plugins, next));
+              yield* update(next);
               return toInstalled(next, Result.succeed(definition), storedSecrets);
             }),
           );
@@ -723,7 +783,7 @@ export class PluginRecord extends Context.Service<
                   ),
                 );
               }
-              yield* save(plugins.filter((plugin) => plugin.name !== name));
+              yield* remove(name);
               // After saving, so a failed save never leaves an installed plugin without its secrets.
               yield* removeSecrets(name).pipe(
                 Effect.mapError(
@@ -760,7 +820,7 @@ export class PluginRecord extends Context.Service<
                 ...stored,
                 enabledProjectIds: input.enabled ? [...others, input.projectId] : others,
               };
-              yield* save(replace(plugins, next));
+              yield* update(next);
               return toInstalled(next, definition, storedSecrets);
             }),
           );
@@ -783,7 +843,7 @@ export class PluginRecord extends Context.Service<
                 read(stored.root),
                 readSecrets(stored.name),
               ]);
-              yield* save(replace(plugins, next));
+              yield* update(next);
               return toInstalled(next, definition, storedSecrets);
             }),
           );
@@ -810,7 +870,7 @@ export class PluginRecord extends Context.Service<
                 read(stored.root),
                 readSecrets(stored.name),
               ]);
-              yield* save(replace(plugins, next));
+              yield* update(next);
               return toInstalled(next, definition, storedSecrets);
             }),
           );
@@ -840,5 +900,9 @@ export class PluginRecord extends Context.Service<
         }),
       });
     }),
-  ).pipe(Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(NodeCrypto.layer))));
+  ).pipe(
+    Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(PlatformNodeCrypto.layer))),
+    // Unpiped, so every consumer shares one client.
+    Layer.provide(FideDatabase.layer),
+  );
 }

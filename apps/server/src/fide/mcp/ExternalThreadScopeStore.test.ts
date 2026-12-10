@@ -10,6 +10,7 @@ import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 
 import * as ServerConfig from "../../config.ts";
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 import { ExternalThreadScopeStore } from "./ExternalThreadScopeStore.ts";
 
 const external = ThreadId.make("thread-external");
@@ -17,20 +18,19 @@ const child = ThreadId.make("thread-child");
 const interactive = ThreadId.make("thread-interactive");
 const other = ThreadId.make("thread-other");
 
-// A fresh service instance over the same state directory.
+// A fresh service instance over the same state directory, and so the same database file.
 const makeStore = (base: string) =>
   Effect.gen(function* () {
-    const path = yield* Path.Path;
     const context = yield* Layer.build(
       ExternalThreadScopeStore.layer.pipe(
+        Layer.provideMerge(FideDatabase.layer),
         Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), base)),
         Layer.provide(NodeServices.layer),
       ),
     );
-    const config = Context.get(context, ServerConfig.ServerConfig);
     return {
       store: Context.get(context, ExternalThreadScopeStore),
-      recordFile: path.join(config.stateDir, "fide", "external-thread-scopes.json"),
+      sql: Context.get(context, FideDatabase.FideDatabase).sql,
     };
   });
 
@@ -58,18 +58,20 @@ it.effect("marks threads, passes the mark only to children of marked threads, an
   ),
 );
 
-it.effect("fails loudly on a record it cannot decode", () =>
+it.effect("fails loudly on a malformed thread row", () =>
   run(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
       const base = yield* fs.makeTempDirectoryScoped();
-      const { store, recordFile } = yield* makeStore(base);
-      yield* fs.makeDirectory(path.dirname(recordFile), { recursive: true });
-      yield* fs.writeFileString(recordFile, "{");
+      const { store, sql } = yield* makeStore(base);
+      yield* sql`
+        INSERT INTO external_threads (thread_id, externally_scoped, project_ids_json)
+        VALUES (${external}, 1, '{ nope')
+      `;
 
       const error = yield* Effect.flip(store.isExternal(external));
-      assert.include(error.problem, "is not a valid external thread record");
+      assert.include(error.problem, "malformed");
+      assert.include(error.problem, "fide/state.sqlite");
     }),
   ),
 );
@@ -118,6 +120,60 @@ it.effect("keeps the detached-work refusal apart from external status, and passe
       assert.isTrue(yield* reopened.refusesDetachedWork(child));
       assert.isFalse(yield* reopened.isExternal(child));
       assert.isFalse(yield* reopened.refusesDetachedWork(interactive));
+    }),
+  ),
+);
+
+it.effect("keeps each fact independent and survives a restart with all four intact", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.makeTempDirectoryScoped();
+      const projA = ProjectId.make("proj-a");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { store } = yield* makeStore(base);
+          // Restricted but not external, and an empty scope stays distinct from none.
+          yield* store.markScopedProjects(interactive, []);
+          // External without an owner.
+          yield* store.markExternal(other);
+          // Every fact on one thread, recorded in any order, then re-marked without an owner.
+          yield* store.markDetachedWorkRefused(external);
+          yield* store.markScopedProjects(external, [projA, projA]);
+          yield* store.markExternal(external, "key:a");
+          yield* store.markExternal(external);
+          yield* store.markDetachedWorkRefused(child);
+        }),
+      );
+
+      const { store } = yield* makeStore(base);
+      assert.isFalse(yield* store.isExternal(interactive));
+      assert.deepEqual(Option.getOrUndefined(yield* store.getScopedProjects(interactive)), []);
+      assert.isTrue(Option.isNone(yield* store.getOwner(interactive)));
+      assert.isFalse(yield* store.refusesDetachedWork(interactive));
+
+      assert.isTrue(yield* store.isExternal(other));
+      assert.isTrue(Option.isNone(yield* store.getOwner(other)));
+      assert.isTrue(Option.isNone(yield* store.getScopedProjects(other)));
+      assert.isFalse(yield* store.refusesDetachedWork(other));
+
+      assert.isTrue(yield* store.isExternal(external));
+      assert.isTrue(yield* store.isOwnedBy(external, "key:a"));
+      assert.deepEqual(Option.getOrUndefined(yield* store.getScopedProjects(external)), [projA]);
+      assert.isTrue(yield* store.refusesDetachedWork(external));
+
+      assert.isFalse(yield* store.isExternal(child));
+      assert.isTrue(yield* store.refusesDetachedWork(child));
+      assert.isTrue(Option.isNone(yield* store.getScopedProjects(child)));
+
+      // A restricted parent that is not external still passes its restriction on.
+      assert.isFalse(
+        yield* store.inheritIfExternal(interactive, ThreadId.make("thread-grandchild")),
+      );
+      assert.deepEqual(
+        Option.getOrUndefined(yield* store.getScopedProjects(ThreadId.make("thread-grandchild"))),
+        [],
+      );
     }),
   ),
 );

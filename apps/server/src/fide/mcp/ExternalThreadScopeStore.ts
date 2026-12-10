@@ -1,17 +1,13 @@
 import { ProjectId, ThreadId } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import type * as SqlError from "effect/sql/SqlError";
+import * as SqlSchema from "effect/sql/SqlSchema";
 
-import * as ServerConfig from "../../config.ts";
-
-const recordVersion = 1;
+import * as FideDatabase from "../persistence/FideDatabase.ts";
 
 export class ExternalThreadScopeStoreError extends Schema.TaggedError<ExternalThreadScopeStoreError>()(
   "ExternalThreadScopeStoreError",
@@ -25,46 +21,16 @@ export class ExternalThreadScopeStoreError extends Schema.TaggedError<ExternalTh
   }
 }
 
-const RecordFile = Schema.Struct({
-  version: Schema.Literal(recordVersion),
-  externallyScopedThreadIds: Schema.Array(ThreadId),
-  threadOwners: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  threadProjectScopes: Schema.optional(Schema.Record(Schema.String, Schema.Array(ProjectId))),
-  detachedWorkRefusedThreadIds: Schema.optional(Schema.Array(ThreadId)),
+const SqliteFlag = Schema.Literals([0, 1]);
+
+const ExternalThreadRow = Schema.Struct({
+  thread_id: ThreadId,
+  externally_scoped: SqliteFlag,
+  credential_id: Schema.NullOr(Schema.String),
+  /** `NULL` = unrestricted; `[]` = no projects. */
+  project_ids_json: Schema.NullOr(Schema.fromJsonString(Schema.Array(ProjectId))),
+  detached_work_refused: SqliteFlag,
 });
-const decodeRecordFile = Schema.decodeUnknownEffect(Schema.fromJsonString(RecordFile));
-
-interface ExternalThreadState {
-  readonly externallyScoped: ReadonlySet<ThreadId>;
-  readonly owners: ReadonlyMap<ThreadId, string>;
-  readonly projectScopes: ReadonlyMap<ThreadId, ReadonlyArray<ProjectId>>;
-  readonly detachedWorkRefused: ReadonlySet<ThreadId>;
-}
-
-const recordText = (state: ExternalThreadState) => {
-  const payload: {
-    version: typeof recordVersion;
-    externallyScopedThreadIds: Array<ThreadId>;
-    threadOwners?: Record<string, string>;
-    threadProjectScopes?: Record<string, Array<ProjectId>>;
-    detachedWorkRefusedThreadIds?: Array<ThreadId>;
-  } = {
-    version: recordVersion,
-    externallyScopedThreadIds: [...state.externallyScoped],
-  };
-  if (state.owners.size > 0) {
-    payload.threadOwners = Object.fromEntries(state.owners);
-  }
-  if (state.projectScopes.size > 0) {
-    payload.threadProjectScopes = Object.fromEntries(
-      [...state.projectScopes.entries()].map(([id, projects]) => [id, [...projects]]),
-    );
-  }
-  if (state.detachedWorkRefused.size > 0) {
-    payload.detachedWorkRefusedThreadIds = [...state.detachedWorkRefused];
-  }
-  return `${JSON.stringify(payload, null, 2)}\n`;
-};
 
 /**
  * Threads started by external credentials (A2A, Client SDK, or scoped MCP), and threads they
@@ -111,179 +77,145 @@ export class ExternalThreadScopeStore extends Context.Service<
   static readonly layer = Layer.effect(
     ExternalThreadScopeStore,
     Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const io = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-      const file = path.join(config.stateDir, "fide", "external-thread-scopes.json");
-      const lock = yield* Semaphore.make(1);
-      // Read on every MCP request, so the decoded file is kept; this service is its only writer.
-      let cache: ExternalThreadState | undefined;
+      const { sql } = yield* FideDatabase.FideDatabase;
 
-      const corrupt = (detail: string) =>
-        new ExternalThreadScopeStoreError({
-          problem: `${file} ${detail}. Fix the file; deleting it lifts the limits from every thread an outside credential started.`,
-        });
-
-      const load = Effect.gen(function* () {
-        if (cache !== undefined) return cache;
-        const present = yield* fs
-          .exists(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be inspected (${cause.message})`)));
-        if (!present) {
-          cache = {
-            externallyScoped: new Set(),
-            owners: new Map(),
-            projectScopes: new Map(),
-            detachedWorkRefused: new Set(),
-          };
-          return cache;
-        }
-        const text = yield* fs
-          .readFileString(file)
-          .pipe(Effect.mapError((cause) => corrupt(`cannot be read (${cause.message})`)));
-        const decoded = yield* decodeRecordFile(text).pipe(
-          Effect.mapError((cause) =>
-            corrupt(`is not a valid external thread record (${cause.message})`),
-          ),
-        );
-        const owners = new Map<ThreadId, string>();
-        for (const [id, owner] of Object.entries(decoded.threadOwners ?? {})) {
-          owners.set(ThreadId.make(id), owner);
-        }
-        const projectScopes = new Map<ThreadId, ReadonlyArray<ProjectId>>();
-        for (const [id, projects] of Object.entries(decoded.threadProjectScopes ?? {})) {
-          projectScopes.set(ThreadId.make(id), projects);
-        }
-        cache = {
-          externallyScoped: new Set(decoded.externallyScopedThreadIds),
-          owners,
-          projectScopes,
-          detachedWorkRefused: new Set(decoded.detachedWorkRefusedThreadIds ?? []),
-        };
-        return cache;
-      });
-
-      const persist = Effect.fn("ExternalThreadScopeStore.persist")(function* (
-        next: ExternalThreadState,
-      ) {
-        yield* writeFileStringAtomically({
-          filePath: file,
-          contents: recordText(next),
-        }).pipe(
-          Effect.provide(io),
+      const db = <A, R>(
+        effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, R>,
+      ): Effect.Effect<A, ExternalThreadScopeStoreError, R> =>
+        effect.pipe(
           Effect.mapError(
             (cause) =>
               new ExternalThreadScopeStoreError({
-                problem: `${file} could not be written (${cause.message}); check that the folder is writable.`,
+                problem: Schema.isSchemaError(cause)
+                  ? `An external thread record in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that external_threads row; deleting it lifts the limits from that thread.`
+                  : `Fide's database (fide/state.sqlite) could not be used for external thread records (${cause.message}).`,
               }),
           ),
         );
-        cache = next;
+
+      const findThread = SqlSchema.findOneOption({
+        Request: Schema.Struct({ thread_id: ThreadId }),
+        Result: ExternalThreadRow,
+        execute: ({ thread_id }) =>
+          sql`SELECT * FROM external_threads WHERE thread_id = ${thread_id}`,
       });
 
-      const add = Effect.fn("ExternalThreadScopeStore.add")(function* (
-        threadId: ThreadId,
-        ownerCredentialId?: string,
-      ) {
-        const current = yield* load;
-        const alreadyExternal = current.externallyScoped.has(threadId);
-        const existingOwner = current.owners.get(threadId);
-        const needsOwner = ownerCredentialId !== undefined && existingOwner !== ownerCredentialId;
-        if (alreadyExternal && !needsOwner) return;
-        const nextExternal = new Set(current.externallyScoped).add(threadId);
-        const nextOwners = new Map(current.owners);
-        if (ownerCredentialId !== undefined) {
-          nextOwners.set(threadId, ownerCredentialId);
-        }
-        yield* persist({ ...current, externallyScoped: nextExternal, owners: nextOwners });
+      // Each fact has its own upsert, so recording one never changes the others.
+      const upsertExternal = SqlSchema.void({
+        Request: Schema.Struct({
+          thread_id: ThreadId,
+          credential_id: Schema.NullOr(Schema.String),
+        }),
+        execute: ({ thread_id, credential_id }) => sql`
+          INSERT INTO external_threads (thread_id, externally_scoped, credential_id)
+          VALUES (${thread_id}, 1, ${credential_id})
+          ON CONFLICT(thread_id) DO UPDATE SET
+            externally_scoped = 1,
+            credential_id = COALESCE(excluded.credential_id, external_threads.credential_id)
+        `,
+      });
+      const upsertScopedProjects = SqlSchema.void({
+        Request: Schema.Struct({
+          thread_id: ThreadId,
+          project_ids_json: Schema.fromJsonString(Schema.Array(ProjectId)),
+        }),
+        execute: ({ thread_id, project_ids_json }) => sql`
+          INSERT INTO external_threads (thread_id, project_ids_json)
+          VALUES (${thread_id}, ${project_ids_json})
+          ON CONFLICT(thread_id) DO UPDATE SET project_ids_json = excluded.project_ids_json
+        `,
+      });
+      const upsertDetachedWorkRefused = SqlSchema.void({
+        Request: Schema.Struct({ thread_id: ThreadId }),
+        execute: ({ thread_id }) => sql`
+          INSERT INTO external_threads (thread_id, detached_work_refused)
+          VALUES (${thread_id}, 1)
+          ON CONFLICT(thread_id) DO UPDATE SET detached_work_refused = 1
+        `,
       });
 
-      const setScopedProjects = Effect.fn("ExternalThreadScopeStore.setScopedProjects")(function* (
-        threadId: ThreadId,
-        projectIds: ReadonlyArray<ProjectId>,
-      ) {
-        const current = yield* load;
-        const unique = [...new Set(projectIds)];
-        const nextScopes = new Map(current.projectScopes);
-        nextScopes.set(threadId, unique);
-        yield* persist({ ...current, projectScopes: nextScopes });
-      });
-
-      const refuseDetachedWork = Effect.fn("ExternalThreadScopeStore.refuseDetachedWork")(
-        function* (threadId: ThreadId) {
-          const current = yield* load;
-          if (current.detachedWorkRefused.has(threadId)) return;
-          yield* persist({
-            ...current,
-            detachedWorkRefused: new Set(current.detachedWorkRefused).add(threadId),
-          });
-        },
-      );
+      const markExternal = (threadId: ThreadId, ownerCredentialId: string | undefined) =>
+        upsertExternal({ thread_id: threadId, credential_id: ownerCredentialId ?? null });
+      const markScopedProjects = (threadId: ThreadId, projectIds: ReadonlyArray<ProjectId>) =>
+        upsertScopedProjects({ thread_id: threadId, project_ids_json: [...new Set(projectIds)] });
+      const markDetachedWorkRefused = (threadId: ThreadId) =>
+        upsertDetachedWorkRefused({ thread_id: threadId });
 
       return ExternalThreadScopeStore.of({
         isExternal: Effect.fn("ExternalThreadScopeStore.isExternal")(function* (threadId) {
-          return (yield* lock.withPermits(1)(load)).externallyScoped.has(threadId);
+          const row = yield* db(findThread({ thread_id: threadId }));
+          return Option.isSome(row) && row.value.externally_scoped === 1;
         }),
         getOwner: Effect.fn("ExternalThreadScopeStore.getOwner")(function* (threadId) {
-          return Option.fromNullishOr((yield* lock.withPermits(1)(load)).owners.get(threadId));
+          const row = yield* db(findThread({ thread_id: threadId }));
+          return Option.flatMap(row, (value) => Option.fromNullishOr(value.credential_id));
         }),
         isOwnedBy: Effect.fn("ExternalThreadScopeStore.isOwnedBy")(
           function* (threadId, credentialId) {
-            const state = yield* lock.withPermits(1)(load);
+            const row = yield* db(findThread({ thread_id: threadId }));
             return (
-              state.externallyScoped.has(threadId) && state.owners.get(threadId) === credentialId
+              Option.isSome(row) &&
+              row.value.externally_scoped === 1 &&
+              row.value.credential_id === credentialId
             );
           },
         ),
         markExternal: Effect.fn("ExternalThreadScopeStore.markExternal")(
           function* (threadId, ownerCredentialId) {
-            yield* lock.withPermits(1)(add(threadId, ownerCredentialId));
+            yield* db(markExternal(threadId, ownerCredentialId));
           },
         ),
         markScopedProjects: Effect.fn("ExternalThreadScopeStore.markScopedProjects")(
           function* (threadId, projectIds) {
-            yield* lock.withPermits(1)(setScopedProjects(threadId, projectIds));
+            yield* db(markScopedProjects(threadId, projectIds));
           },
         ),
         getScopedProjects: Effect.fn("ExternalThreadScopeStore.getScopedProjects")(
           function* (threadId) {
-            return Option.fromNullishOr(
-              (yield* lock.withPermits(1)(load)).projectScopes.get(threadId),
-            );
+            const row = yield* db(findThread({ thread_id: threadId }));
+            return Option.flatMap(row, (value) => Option.fromNullishOr(value.project_ids_json));
           },
         ),
         markDetachedWorkRefused: Effect.fn("ExternalThreadScopeStore.markDetachedWorkRefused")(
           function* (threadId) {
-            yield* lock.withPermits(1)(refuseDetachedWork(threadId));
+            yield* db(markDetachedWorkRefused(threadId));
           },
         ),
         refusesDetachedWork: Effect.fn("ExternalThreadScopeStore.refusesDetachedWork")(
           function* (threadId) {
-            return (yield* lock.withPermits(1)(load)).detachedWorkRefused.has(threadId);
+            const row = yield* db(findThread({ thread_id: threadId }));
+            return Option.isSome(row) && row.value.detached_work_refused === 1;
           },
         ),
         inheritIfExternal: Effect.fn("ExternalThreadScopeStore.inheritIfExternal")(
           function* (parentThreadId, childThreadId) {
-            return yield* lock.withPermits(1)(
-              Effect.gen(function* () {
-                const state = yield* load;
-                const parentExternal = state.externallyScoped.has(parentThreadId);
-                const parentOwner = state.owners.get(parentThreadId);
-                const parentScope = state.projectScopes.get(parentThreadId);
-                const parentRefuses = state.detachedWorkRefused.has(parentThreadId);
-                if (!parentExternal && parentScope === undefined && !parentRefuses) return false;
-                if (parentExternal) {
-                  yield* add(childThreadId, parentOwner);
-                }
-                if (parentRefuses) {
-                  yield* refuseDetachedWork(childThreadId);
-                }
-                if (parentScope !== undefined) {
-                  yield* setScopedProjects(childThreadId, parentScope);
-                }
-                return parentExternal;
-              }),
+            return yield* db(
+              sql.withTransaction(
+                Effect.gen(function* () {
+                  const parent = yield* findThread({ thread_id: parentThreadId });
+                  if (Option.isNone(parent)) return false;
+                  const {
+                    externally_scoped,
+                    credential_id,
+                    project_ids_json,
+                    detached_work_refused,
+                  } = parent.value;
+                  const parentExternal = externally_scoped === 1;
+                  if (!parentExternal && project_ids_json === null && detached_work_refused === 0) {
+                    return false;
+                  }
+                  if (parentExternal) {
+                    yield* markExternal(childThreadId, credential_id ?? undefined);
+                  }
+                  if (detached_work_refused === 1) {
+                    yield* markDetachedWorkRefused(childThreadId);
+                  }
+                  if (project_ids_json !== null) {
+                    yield* markScopedProjects(childThreadId, project_ids_json);
+                  }
+                  return parentExternal;
+                }),
+              ),
             );
           },
         ),
