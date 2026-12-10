@@ -10,7 +10,7 @@ Fide Holdings, Inc. owns the following marks and brand assets, whether registere
 - The **Fide** wordmark, logos, application icons (including the Fide brand assets in [`assets/prod/`](./assets/prod/)), and visual trade dress
 - Official domains (`fide.work`), official application identifiers (`work.fide.*`), and official package or app store listings
 
-Third-party marks referenced or retained in this repository remain the property of their respective owners; see [LICENSE](./LICENSE) and [third-party-licenses.config.json](./third-party-licenses.config.json) for license notices.
+Fide is an unofficial, independent fork of [T3 Code](https://github.com/pingdotgg/t3code) and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. Upstream T3 marks are governed by the [T3 Code trademark policy](https://github.com/pingdotgg/t3code/blob/main/TRADEMARK.md). Other third-party marks referenced or retained in this repository remain the property of their respective owners; see [LICENSE](./LICENSE) and [third-party-licenses.config.json](./third-party-licenses.config.json) for license notices.
 
 ## Forks and derivative projects
 
