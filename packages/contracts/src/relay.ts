@@ -653,6 +653,37 @@ export class RelayInternalError extends Schema.TaggedError<RelayInternalError>()
   }
 }
 
+// Fide: why an in-place `Personal` ↔ `Shared` switch of an environment link was refused.
+export const RelayEnvironmentAccessModeRejectedReason = Schema.Literals([
+  "environment_link_not_found",
+  "link_owner_unknown",
+  "fide_server_required",
+  "link_conflict",
+]);
+export type RelayEnvironmentAccessModeRejectedReason =
+  typeof RelayEnvironmentAccessModeRejectedReason.Type;
+
+const ACCESS_MODE_REJECTED_TEXT: Record<RelayEnvironmentAccessModeRejectedReason, string> = {
+  environment_link_not_found: "This environment has no active link you can see.",
+  link_owner_unknown: "This environment has no recorded owner, so it can't become Personal.",
+  fide_server_required: "Shared access requires the Fide server.",
+  link_conflict: "An earlier link for this environment is still being cleaned up. Try again later.",
+};
+
+export class RelayEnvironmentAccessModeRejectedError extends Schema.TaggedError<RelayEnvironmentAccessModeRejectedError>()(
+  "RelayEnvironmentAccessModeRejectedError",
+  {
+    code: Schema.Literal("environment_access_mode_rejected"),
+    reason: RelayEnvironmentAccessModeRejectedReason,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 409 },
+) {
+  override get message(): string {
+    return ACCESS_MODE_REJECTED_TEXT[this.reason];
+  }
+}
+
 export const RelayProtectedError = Schema.Union([
   RelayAuthInvalidError,
   RelayEnvironmentLinkProofExpiredError,
@@ -793,6 +824,20 @@ export const RelayClientEnvironmentRecord = Schema.Struct({
   ownerUserId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
 });
 export type RelayClientEnvironmentRecord = typeof RelayClientEnvironmentRecord.Type;
+
+export const RelaySetEnvironmentAccessModeRequest = Schema.Struct({
+  accessMode: RelayClientEnvironmentAccessMode,
+});
+export type RelaySetEnvironmentAccessModeRequest = typeof RelaySetEnvironmentAccessModeRequest.Type;
+
+// `userId` is the link's relay subject after the switch: `workspace_<id>` or `workspace_<id>:user_<id>`.
+export const RelaySetEnvironmentAccessModeResponse = Schema.Struct({
+  environmentId: EnvironmentId,
+  accessMode: RelayClientEnvironmentAccessMode,
+  userId: TrimmedNonEmptyString,
+});
+export type RelaySetEnvironmentAccessModeResponse =
+  typeof RelaySetEnvironmentAccessModeResponse.Type;
 
 export const RelayListEnvironmentsResponse = Schema.Struct({
   environments: Schema.Array(RelayClientEnvironmentRecord),
@@ -1462,6 +1507,27 @@ const RelayAccountWebhooksGroup = HttpApiGroup.make("accountWebhooks")
   .add(HttpApiEndpoint.post("clerk", "/v1/webhooks/clerk"))
   .annotate(OpenApi.Description, "Receive Clerk account lifecycle events.");
 
+// Fide: client routes that exist only in Fide's relay; kept out of `client` so upstream fixtures hold.
+const RelayFideClientGroup = HttpApiGroup.make("fideClient")
+  .add(
+    HttpApiEndpoint.patch(
+      "setEnvironmentAccessMode",
+      "/v1/client/environment-links/:environmentId/access-mode",
+      {
+        headers: RelayBearerRequestHeaders,
+        params: RelayEnvironmentUnlinkParams,
+        payload: RelaySetEnvironmentAccessModeRequest,
+        success: RelaySetEnvironmentAccessModeResponse,
+        error: [RelayAuthInvalidError, RelayEnvironmentAccessModeRejectedError, RelayInternalError],
+      },
+    ).annotate(OpenApi.Summary, "Switch an environment link between Personal and Shared"),
+  )
+  .annotate(
+    OpenApi.Description,
+    "Moves a link between its owner's personal subject and the workspace subject in place, keeping the environment id, owner, and managed tunnel. Shared requires a `fide` server.",
+  )
+  .middleware(RelayClientAuth);
+
 export const RelayApi = HttpApi.make("RelayApi")
   .add(
     RelayHealthGroup,
@@ -1475,6 +1541,7 @@ export const RelayApi = HttpApi.make("RelayApi")
     RelayHooksGroup,
     RelayMobileTelemetryGroup,
     RelayAccountWebhooksGroup,
+    RelayFideClientGroup,
   )
   .annotate(OpenApi.Title, "T3 Code Relay API")
   .annotate(OpenApi.Version, "1.0.0")

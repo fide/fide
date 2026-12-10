@@ -61,6 +61,7 @@ import * as FcmDeliveries from "./agentActivity/FcmDeliveries.ts";
 import * as FcmDeliveryQueueConsumer from "./agentActivity/FcmDeliveryQueueConsumer.ts";
 import * as RelayConfiguration from "./Config.ts";
 import * as FideAuth from "./fide/fideAuth.ts";
+import * as FideLinkAccessMode from "./fide/linkAccessMode.ts";
 import * as AgentActivityPublisher from "./agentActivity/AgentActivityPublisher.ts";
 import * as ApnsClient from "./agentActivity/ApnsClient.ts";
 import * as ApnsProviderTokens from "./agentActivity/ApnsProviderTokens.ts";
@@ -114,6 +115,7 @@ const layerRelayApi = Layer.mergeAll(
   RelayHttpApi.layerDpopClientApi,
   RelayHttpApi.layerServerApi,
   RelayHttpApi.layerHostEnrollmentApi,
+  FideLinkAccessMode.layerFideClientApi,
 );
 
 const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
