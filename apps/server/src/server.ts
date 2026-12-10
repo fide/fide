@@ -54,7 +54,11 @@ import * as PluginRecord from "./fide/plugins/PluginRecord.ts";
 import * as PluginSkills from "./fide/plugins/PluginSkills.ts";
 import * as PluginSource from "./fide/plugins/PluginSource.ts";
 import { PluginToolCatalog } from "./fide/plugins/PluginTools.ts";
-import { FideProviderCredentials, FideRemoteMcpTurnGate } from "./fide/providerTurnGuard.ts";
+import {
+  FideCommercialTurnGate,
+  FideProviderCredentials,
+  FideRemoteMcpTurnGate,
+} from "./fide/providerTurnGuard.ts";
 import * as ServerConfig from "./config.ts";
 import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -1005,6 +1009,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(
         HeadlessTurnRunner.layer.pipe(
           Layer.provide(FideRemoteMcpTurnGate.layer),
+          Layer.provide(FideCommercialTurnGate.layer),
           // The same record `/mcp` reads; layers memoize by reference.
           Layer.provide(ExternalThreadScopeStore.layer),
           Layer.provide(ExternalTurnRegistry.layer),
@@ -1019,6 +1024,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(
         HeadlessTurnRunner.layer.pipe(
           Layer.provide(FideRemoteMcpTurnGate.layer),
+          Layer.provide(FideCommercialTurnGate.layer),
           // The same record `/mcp` reads; layers memoize by reference.
           Layer.provide(ExternalThreadScopeStore.layer),
           Layer.provide(ExternalTurnRegistry.layer),
@@ -1048,6 +1054,7 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(
       McpOAuth.layerMcpClientAuthenticator.pipe(
         Layer.provide(FideRemoteMcpTurnGate.layer),
+        Layer.provide(FideCommercialTurnGate.layer),
         Layer.provide(ClientAccessStore.layer),
         Layer.provide(OAuthAudienceStore.layer),
         Layer.provide(ProjectStore.layer),

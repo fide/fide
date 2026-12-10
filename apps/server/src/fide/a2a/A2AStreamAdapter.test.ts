@@ -11,15 +11,19 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
+import { HttpServerResponse } from "effect/http";
 
 import { makeKeyInput } from "../../fide/client/ClientAccessStore.testkit.ts";
 import type { HeadlessStreamEvent } from "../../fide/client/HeadlessStreamProjector.ts";
+import { FideProviderTurnRejectedError } from "../providerTurnGuard.ts";
+import type { FideTurnGateShape } from "../turnGate.ts";
 import type { Task } from "./A2AProtocol.ts";
 import {
   applyStreamResponse,
   createA2AStreamTranslator,
   decodeTaskId,
   encodeTaskId,
+  sendMessage,
 } from "./A2AStreamAdapter.ts";
 import {
   frameKinds,
@@ -324,6 +328,7 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
         const thread = yield* runner.ensureThread({
           projectId: projectA,
           callerAccess: "full-access",
+          requireCommercial: true,
         });
         const stalled = yield* runner.dispatchTurn({
           projectId: projectA,
@@ -331,6 +336,7 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
           text: "x",
           callerAccess: "full-access",
           turnLimitSeconds: 600,
+          requireCommercial: true,
         });
         yield* TestClock.adjust(Duration.seconds(599));
         assert.deepStrictEqual(fake.interrupts, []);
@@ -347,6 +353,7 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
         const thread = yield* runner.ensureThread({
           projectId: projectA,
           callerAccess: "full-access",
+          requireCommercial: true,
         });
         const run = yield* runner.dispatchTurn({
           projectId: projectA,
@@ -354,6 +361,7 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
           text: "x",
           callerAccess: "full-access",
           turnLimitSeconds: 90,
+          requireCommercial: true,
         });
         assert.strictEqual(run.turnLimitSeconds, 90);
         yield* TestClock.adjust(Duration.seconds(89));
@@ -637,6 +645,99 @@ describe("SendStreamingMessage, SendMessage, and SubscribeToTask", () => {
         );
         assert.strictEqual(busy.error?.code, -32004);
         assert.strictEqual(busy.error?.data?.[0]?.reason, "CONTEXT_BUSY");
+      }),
+    ),
+  );
+});
+
+describe("provider policy", () => {
+  const externalDenial = new FideProviderTurnRejectedError({
+    reason: "personal-oauth",
+    message:
+      "This environment's Claude credential can't run turns for external clients, which need an Anthropic Console API key, Amazon Bedrock, or Google Vertex AI. Ask the environment owner to connect one.",
+  });
+  const refusing = (refuse: (target: "instance" | "thread") => boolean): FideTurnGateShape => ({
+    checkCommand: () => Effect.void,
+    checkTarget: (target) =>
+      refuse("threadId" in target ? "thread" : "instance")
+        ? Effect.fail(externalDenial)
+        : Effect.void,
+  });
+  const unused = (name: string): FideTurnGateShape => ({
+    checkCommand: () => Effect.die(`${name} gate was consulted`),
+    checkTarget: () => Effect.die(`${name} gate was consulted`),
+  });
+
+  it.live(
+    "holds Environment API keys to the commercial-only gate with -32004 PROVIDER_NOT_ALLOWED",
+    () =>
+      runScoped(
+        Effect.gen(function* () {
+          const { enable, rpc, fake, gates } = yield* makeA2ARuntime;
+          const { secret } = yield* enable();
+          fake.onSend = replyAndComplete(fake);
+          gates.remote = unused("OAuth");
+
+          gates.commercial = refusing(() => true);
+          const refused = yield* readJson(yield* rpc(secret, "SendMessage", sendParams("one")));
+          assert.strictEqual(refused.error?.code, -32004);
+          assert.strictEqual(refused.error?.message, externalDenial.message);
+          assert.strictEqual(refused.error?.data?.[0]?.reason, "PROVIDER_NOT_ALLOWED");
+          assert.deepStrictEqual(fake.launches, []);
+
+          // A context that started on a commercial credential, then switched to a personal login.
+          gates.commercial = refusing(() => false);
+          const first = resultOf<{ task: Task }>(
+            yield* readJson(yield* rpc(secret, "SendMessage", sendParams("two"))),
+          ).task;
+          gates.commercial = refusing((target) => target === "thread");
+          const resumed = yield* readJson(
+            yield* rpc(
+              secret,
+              "SendStreamingMessage",
+              sendParams("three", { contextId: first.contextId }),
+            ),
+          );
+          assert.strictEqual(resumed.error?.code, -32004);
+          assert.strictEqual(resumed.error?.data?.[0]?.reason, "PROVIDER_NOT_ALLOWED");
+          assert.strictEqual(fake.threads.get(ThreadId.make(first.contextId))?.runs.length, 1);
+        }),
+      ),
+  );
+
+  it.live("keeps interactive OAuth grants on the OAuth gate", () =>
+    runScoped(
+      Effect.gen(function* () {
+        const runtime = yield* makeA2ARuntime;
+        const { fake, gates, store } = runtime;
+        fake.onSend = replyAndComplete(fake);
+        gates.commercial = unused("Environment API key");
+        gates.remote = refusing(() => false);
+        const card = yield* store.configureA2ACard({
+          projectId: projectA,
+          enabled: true,
+          title: "Taylor",
+          description: "Plans trips.",
+          requireAuthForCard: false,
+        });
+        const response = yield* sendMessage({
+          projectId: projectA,
+          card,
+          caller: {
+            kind: "oauth",
+            sessionId: "session-oauth",
+            accessLevel: "full-access",
+            threadVisibility: "own-threads",
+            turnLimitSeconds: 600,
+            modelSelection: undefined,
+            credentialId: "oauth:session-oauth",
+          },
+          id: 1,
+          params: sendParams("hi", { configuration: { returnImmediately: true } }),
+        }).pipe(Effect.provideContext(runtime.ctx));
+        const body = yield* readJson(HttpServerResponse.toWeb(response));
+        assert.isUndefined(body.error, JSON.stringify(body.error));
+        assert.strictEqual(fake.launches.length, 1);
       }),
     ),
   );

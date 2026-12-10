@@ -55,7 +55,8 @@ import {
   type OAuthGrantAudience,
 } from "../fide/auth/OAuthAudienceStore.ts";
 import { ClientAccessStore } from "../fide/client/ClientAccessStore.ts";
-import { FideRemoteMcpTurnGate } from "../fide/providerTurnGuard.ts";
+import { mcpTurnGateFor } from "../fide/client/McpKeyAuth.ts";
+import { FideCommercialTurnGate, FideRemoteMcpTurnGate } from "../fide/providerTurnGuard.ts";
 
 // Request-derived origins support loopback, Tailscale and tunnels.
 // Signed client metadata keeps unauthenticated registration stateless.
@@ -740,14 +741,17 @@ export const layerMcpClientAuthenticator = Layer.effect(
         ),
       ),
     );
-    const turnGate = yield* FideRemoteMcpTurnGate;
+    const turnGateFor = mcpTurnGateFor({
+      commercial: yield* FideCommercialTurnGate,
+      remote: yield* FideRemoteMcpTurnGate,
+    });
     const fide = yield* fideMcpAuthStores({
       clientAccessStore: yield* Effect.serviceOption(ClientAccessStore),
       audienceStore: yield* Effect.serviceOption(OAuthAudienceStore),
       projectStore: yield* Effect.serviceOption(ProjectStoreV2),
     });
     return McpHttpServer.McpClientAuthenticator.of({
-      turnGate,
+      turnGateFor,
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function* (request) {
           return yield* authenticateFideMcpRequest({

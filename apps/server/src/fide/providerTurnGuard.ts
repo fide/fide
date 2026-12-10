@@ -3,6 +3,7 @@ import {
   ClaudeSettings,
   CodexSettings,
   type FideProviderEligibility,
+  type FideProviderEligibilityInput,
   type FideProviderEligibilityResult,
   OrchestrationV2DispatchCommandError,
   type OrchestrationV2Command,
@@ -42,6 +43,7 @@ import {
   type ProviderAuthInspector,
   type ProviderAuthSnapshot,
   type ProviderBlockReason,
+  type ProviderDenialAudience,
   type ProviderEligibilityContext,
   type ProviderEligibilityDecision,
 } from "./providerEligibility.ts";
@@ -72,8 +74,13 @@ export class FideProviderGuardDependencyError extends Schema.TaggedError<FidePro
 const dependencyError = (operation: string) => (cause: unknown) =>
   new FideProviderGuardDependencyError({ operation, cause });
 
-const UNVERIFIABLE_MESSAGE =
-  "Fide couldn't check this shared environment's provider credentials, so it can't run turns for teammates right now. Try again, or hand this thread off to your own environment.";
+const UNVERIFIABLE_MESSAGES: Record<ProviderDenialAudience, string> = {
+  teammate:
+    "Fide couldn't check this shared environment's provider credentials, so it can't run turns for teammates right now. Try again, or hand this thread off to your own environment.",
+  operator: "Fide couldn't check this environment's provider credentials. Try again.",
+  external:
+    "Fide couldn't check this environment's provider credentials, so it can't run this turn right now. Try again later.",
+};
 const OAUTH_SIGNIN_RESTRICTED_MESSAGE =
   "Only the environment owner can sign in with a subscription on this shared environment. Use a usage-billed credential (API key, Amazon Bedrock, or Google Vertex AI) instead.";
 
@@ -162,7 +169,27 @@ export interface ProviderTurnGuardDeps {
     sessionId: ProviderSessionId,
   ) => Effect.Effect<boolean, FideProviderGuardDependencyError>;
   readonly credentials: FideProviderCredentials["Service"];
+  /** Applied to every turn check; unset holds callers to the `Shared` environment rules only. */
+  readonly policy?: ProviderTurnPolicy | undefined;
 }
+
+/** How a guard judges the turns its caller starts, layered over the caller's own context. */
+export type ProviderTurnPolicy = Pick<ProviderEligibilityContext, "requireCommercial" | "audience">;
+
+/** Outside `/mcp` and A2A OAuth clients and peer links: `Shared` environment rules. */
+export const EXTERNAL_TURN_POLICY: ProviderTurnPolicy = { audience: "external" };
+
+/** Environment API keys: usage-billed credentials only, on every environment. */
+export const ENVIRONMENT_API_KEY_TURN_POLICY: ProviderTurnPolicy = {
+  requireCommercial: true,
+  audience: "external",
+};
+
+/** Configuring an Environment API key: the same rule, explained to its operator. */
+const OPERATOR_COMMERCIAL_POLICY: ProviderTurnPolicy = {
+  requireCommercial: true,
+  audience: "operator",
+};
 
 interface InstanceEvaluation {
   readonly snapshot: ProviderAuthSnapshot | null;
@@ -244,6 +271,8 @@ function rejected(reason: ProviderBlockReason | "session-busy" | "unverifiable",
 
 export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
   const { credentials } = deps;
+  const policy = deps.policy ?? {};
+  const unverifiableMessage = UNVERIFIABLE_MESSAGES[policy.audience ?? "teammate"];
 
   const evaluateInstance = Effect.fn("fide.providerTurnGuard.evaluateInstance")(function* (
     context: ProviderEligibilityContext,
@@ -277,8 +306,10 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
   });
 
   const readGuardedContext = deps.readContext.pipe(
-    Effect.mapError(() => rejected("unverifiable", UNVERIFIABLE_MESSAGE)),
+    Effect.map((context): ProviderEligibilityContext => ({ ...context, ...policy })),
+    Effect.mapError(() => rejected("unverifiable", unverifiableMessage)),
   );
+  const unverifiable = () => rejected("unverifiable", unverifiableMessage);
 
   /** Whether the caller may run turns on `instanceId` in a thread that has no sessions yet. */
   const checkInstance = Effect.fn("fide.providerTurnGuard.checkInstance")(function* (
@@ -295,9 +326,7 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
   ) {
     const context = yield* readGuardedContext;
     if (providerEligibilityExemption(context) !== null) return;
-    const thread = yield* deps
-      .threadState(threadId)
-      .pipe(Effect.mapError(() => rejected("unverifiable", UNVERIFIABLE_MESSAGE)));
+    const thread = yield* deps.threadState(threadId).pipe(Effect.mapError(unverifiable));
     yield* rejectBlocked(context, thread.instanceId);
   });
 
@@ -312,17 +341,13 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
     const context = yield* readGuardedContext;
     if (providerEligibilityExemption(context) !== null) return;
 
-    const thread = yield* deps
-      .threadState(input.threadId)
-      .pipe(Effect.mapError(() => rejected("unverifiable", UNVERIFIABLE_MESSAGE)));
+    const thread = yield* deps.threadState(input.threadId).pipe(Effect.mapError(unverifiable));
     const instanceId = input.instanceId ?? thread.instanceId;
     const { snapshot, decision } = yield* evaluateInstance(context, instanceId, instanceId);
     if (!decision.allowed) return yield* rejected(decision.reason, decision.message);
-    if (snapshot === null) return yield* rejected("unverifiable", UNVERIFIABLE_MESSAGE);
+    if (snapshot === null) return yield* unverifiable();
 
-    const live = yield* thread
-      .liveSessions(instanceId)
-      .pipe(Effect.mapError(() => rejected("unverifiable", UNVERIFIABLE_MESSAGE)));
+    const live = yield* thread.liveSessions(instanceId).pipe(Effect.mapError(unverifiable));
     for (const session of live) {
       const recorded = credentials.sessions.recordedFor({
         id: session.id,
@@ -338,9 +363,7 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
       if (verdict.action === "reject") {
         return yield* rejected(verdict.decision.reason, verdict.decision.message);
       }
-      const released = yield* deps
-        .releaseIdle(session.id)
-        .pipe(Effect.mapError(() => rejected("unverifiable", UNVERIFIABLE_MESSAGE)));
+      const released = yield* deps.releaseIdle(session.id).pipe(Effect.mapError(unverifiable));
       if (!released) return yield* rejected("session-busy", SESSION_BUSY_MESSAGE);
       credentials.sessions.forget(session.id);
     }
@@ -348,9 +371,18 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
     credentials.sessions.expect(input.threadId, instanceId, snapshot, now.epochMilliseconds);
   });
 
-  /** The caller's view for the web client: whether it is restricted, and each provider's verdict. */
-  const eligibility = Effect.fn("fide.providerTurnGuard.eligibility")(function* () {
-    const context = yield* deps.readContext;
+  /**
+   * The caller's view for the web client: whether it is restricted, and each provider's verdict.
+   * `commercialOnly` judges every instance as an Environment API key would use it.
+   */
+  const eligibility = Effect.fn("fide.providerTurnGuard.eligibility")(function* (
+    input: FideProviderEligibilityInput = {},
+  ) {
+    const callerContext = yield* deps.readContext;
+    const context: ProviderEligibilityContext =
+      input.commercialOnly === true
+        ? { ...callerContext, ...OPERATOR_COMMERCIAL_POLICY }
+        : callerContext;
     const restricted = providerEligibilityExemption(context) === null;
     const instances = yield* deps.listInstances;
     const providers: Array<FideProviderEligibility> = [];
@@ -381,6 +413,19 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
     } satisfies FideProviderEligibilityResult;
   });
 
+  /** Why an Environment API key can't run turns on `instanceId`, worded for its operator. */
+  const commercialDenial = Effect.fn("fide.providerTurnGuard.commercialDenial")(function* (
+    instanceId: ProviderInstanceId,
+  ) {
+    const callerContext = yield* deps.readContext;
+    const { decision } = yield* evaluateInstance(
+      { ...callerContext, ...OPERATOR_COMMERCIAL_POLICY },
+      instanceId,
+      instanceId,
+    );
+    return decision.allowed ? undefined : decision.message;
+  });
+
   /**
    * Enforces owner-only subscription sign-in on `Shared` environments; commercial credential setup
    * (Codex `apiKey`, Antigravity `gemini-api-key`/`agent-platform`) stays allowed.
@@ -399,7 +444,7 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
             new ProviderSetupError({
               instanceId: input.instanceId,
               operation: input.operation,
-              detail: UNVERIFIABLE_MESSAGE,
+              detail: UNVERIFIABLE_MESSAGES.teammate,
             }),
         ),
       );
@@ -430,6 +475,7 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
     checkThread,
     checkProviderAuth,
     eligibility,
+    commercialDenial,
     readContext: deps.readContext,
   };
 }
@@ -510,7 +556,7 @@ export const resolveProviderAuthTarget = Effect.fn("fide.providerTurnGuard.resol
 
 /** Builds the guard for one connection from the services the WebSocket RPC layer holds. */
 export const makeConnectionProviderTurnGuard = Effect.fn("fide.makeConnectionProviderTurnGuard")(
-  function* (caller: FideCaller) {
+  function* (caller: FideCaller, policy?: ProviderTurnPolicy) {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -521,6 +567,7 @@ export const makeConnectionProviderTurnGuard = Effect.fn("fide.makeConnectionPro
 
     return makeProviderTurnGuard({
       credentials,
+      policy,
       readContext: readCallerContext(secrets, caller).pipe(
         Effect.mapError(dependencyError("read-caller-context")),
       ),
@@ -588,13 +635,34 @@ export const makeConnectionProviderTurnGuard = Effect.fn("fide.makeConnectionPro
   },
 );
 
-/** The gate for outside `/mcp` clients and peer links, which carry no workspace identity. */
+/**
+ * The gate for interactive outside clients (`/mcp` and A2A OAuth grants) and peer links, which
+ * carry no workspace identity.
+ */
 export class FideRemoteMcpTurnGate extends Context.Service<
   FideRemoteMcpTurnGate,
   FideTurnGateShape
 >()("t3/fide/providerTurnGuard/FideRemoteMcpTurnGate") {
   static readonly layer = Layer.effect(
     FideRemoteMcpTurnGate,
-    makeConnectionProviderTurnGuard(REMOTE_MCP_CALLER).pipe(Effect.map(turnGateFor)),
+    makeConnectionProviderTurnGuard(REMOTE_MCP_CALLER, EXTERNAL_TURN_POLICY).pipe(
+      Effect.map(turnGateFor),
+    ),
+  ).pipe(Layer.provide(FideProviderCredentials.layer));
+}
+
+/**
+ * The gate for Environment API keys on `/mcp`, A2A, and the Client API. Fide can't tell who sits
+ * behind a headless key, so its turns need usage-billed credentials on every environment.
+ */
+export class FideCommercialTurnGate extends Context.Service<
+  FideCommercialTurnGate,
+  FideTurnGateShape
+>()("t3/fide/providerTurnGuard/FideCommercialTurnGate") {
+  static readonly layer = Layer.effect(
+    FideCommercialTurnGate,
+    makeConnectionProviderTurnGuard(REMOTE_MCP_CALLER, ENVIRONMENT_API_KEY_TURN_POLICY).pipe(
+      Effect.map(turnGateFor),
+    ),
   ).pipe(Layer.provide(FideProviderCredentials.layer));
 }

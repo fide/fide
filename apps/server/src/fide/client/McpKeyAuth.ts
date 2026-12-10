@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import type { HttpServerRequest } from "effect/http";
 
 import type { McpCapability, McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import type { FideTurnGateShape } from "../turnGate.ts";
 import {
   ClientAccessStore,
   type ClientAccessStoreError,
@@ -42,6 +43,15 @@ export const extractMcpPresentedSecret = (
 };
 
 export const mcpKeyCredentialId = (keyId: string): string => `key:${keyId}`;
+
+/**
+ * Environment API keys run turns through the commercial-only gate; interactive OAuth grants and
+ * peer links keep the `Shared` environment rules.
+ */
+export const mcpTurnGateFor =
+  (gates: { readonly commercial: FideTurnGateShape; readonly remote: FideTurnGateShape }) =>
+  (scope: Pick<McpInvocationScope, "keyId">): FideTurnGateShape =>
+    scope.keyId === undefined ? gates.remote : gates.commercial;
 
 export const toMcpKeyInvocationScope = (input: {
   readonly environmentId: EnvironmentId;

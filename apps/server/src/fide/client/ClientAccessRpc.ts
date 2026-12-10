@@ -10,6 +10,7 @@ import {
   type ManagedPolicySummary,
   type OrchestrationProjectShell,
   type ProjectId,
+  type ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -26,6 +27,13 @@ export interface ClientAccessRpcContext {
     ProjectStoreV2Error
   >;
   readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
+  /**
+   * Why Environment API keys can't run turns on `instanceId` (they need a usage-billed
+   * credential), worded for the key's operator; undefined when they can.
+   */
+  readonly commercialDenial: (
+    instanceId: ProviderInstanceId,
+  ) => Effect.Effect<string | undefined, FideClientError>;
   readonly managedPolicy: ManagedPolicySummary | undefined;
   readonly audienceStore?: OAuthAudienceStore["Service"] | undefined;
 }
@@ -155,6 +163,13 @@ export const makeClientAccessRpcHandlers = (
     }
     const problem = keyModelProblem({ settings: input, providers: yield* context.getProviders });
     if (problem !== undefined) return yield* new FideClientError({ message: problem });
+    // Without an override a key takes each project's default model, checked when a turn starts.
+    // Disabling a key stays allowed even if its saved override's provider became ineligible.
+    const disabling = "enabled" in input && input.enabled === false;
+    if (input.modelSelection !== undefined && !disabling) {
+      const denial = yield* context.commercialDenial(input.modelSelection.instanceId);
+      if (denial !== undefined) return yield* new FideClientError({ message: denial });
+    }
     return { ...input, allowedOrigins: originsCheck.origins };
   });
 

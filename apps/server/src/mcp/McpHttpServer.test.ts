@@ -74,7 +74,7 @@ import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
-import { FideRemoteMcpTurnGate } from "../fide/providerTurnGuard.ts";
+import { FideCommercialTurnGate, FideRemoteMcpTurnGate } from "../fide/providerTurnGuard.ts";
 import { UNRESTRICTED_TURN_GATE } from "../fide/turnGate.ts";
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
@@ -992,7 +992,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         ),
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator, {
-            turnGate: UNRESTRICTED_TURN_GATE,
+            turnGateFor: () => UNRESTRICTED_TURN_GATE,
             authenticate: (request) =>
               Effect.succeed(
                 request.headers.authorization === `Bearer ${clientToken}` ? clientScope : undefined,
@@ -1150,6 +1150,7 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
         McpHttpServer.layerMcpTransport(Layer.empty).pipe(
           Layer.provide(McpOAuth.layerMcpClientAuthenticator),
           Layer.provide(Layer.succeed(FideRemoteMcpTurnGate, UNRESTRICTED_TURN_GATE)),
+          Layer.provide(Layer.succeed(FideCommercialTurnGate, UNRESTRICTED_TURN_GATE)),
           Layer.provide(ServerSettings.layerTest()),
         ),
         { disableListenLog: true, disableLogger: true },
@@ -1241,7 +1242,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
         // Signs in the way an OAuth client such as a hosted ChatGPT app does.
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator)({
-            turnGate: UNRESTRICTED_TURN_GATE,
+            turnGateFor: () => UNRESTRICTED_TURN_GATE,
             authenticate: (request) =>
               Effect.succeed(
                 request.headers.authorization === `Bearer ${token}` ? scope : undefined,
@@ -1482,7 +1483,7 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
         ),
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator)({
-            turnGate: UNRESTRICTED_TURN_GATE,
+            turnGateFor: () => UNRESTRICTED_TURN_GATE,
             authenticate: (request) =>
               Effect.succeed(
                 request.headers.authorization === "Bearer cliToken" ? cliScope : undefined,
@@ -1825,7 +1826,7 @@ it.effect(
           ),
           Layer.provide(
             Layer.succeed(McpHttpServer.McpClientAuthenticator, {
-              turnGate: UNRESTRICTED_TURN_GATE,
+              turnGateFor: () => UNRESTRICTED_TURN_GATE,
               authenticate: (request) =>
                 Effect.succeed(
                   request.headers.authorization === `Bearer ${clientToken}`

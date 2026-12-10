@@ -30,9 +30,12 @@ import {
 import { createProviderAuthInspector, type AuthFileSystem } from "./providerEligibility.ts";
 import {
   createWarmSessionCredentials,
+  ENVIRONMENT_API_KEY_TURN_POLICY,
+  EXTERNAL_TURN_POLICY,
   FideProviderGuardDependencyError,
   makeProviderTurnGuard,
   REMOTE_MCP_CALLER,
+  type ProviderTurnPolicy,
   resolveProviderAuthTarget,
   turnGateFor,
   turnStartTarget,
@@ -79,7 +82,7 @@ const connectCaller = (thumbprint: string): FideCaller => ({
   isLoopback: false,
 });
 
-function harness() {
+function harness(policy?: ProviderTurnPolicy) {
   const secrets = memorySecrets();
   const files = fakeFileSystem();
   const environment: Record<string, string | undefined> = {};
@@ -90,6 +93,7 @@ function harness() {
     released: [] as Array<string>,
   };
   const guard = makeProviderTurnGuard({
+    policy,
     credentials: {
       inspector: createProviderAuthInspector({ fileSystem: files.fileSystem }),
       sessions: createWarmSessionCredentials(),
@@ -148,7 +152,7 @@ function harness() {
     );
   };
   const turn = () => guard.checkTurn({ threadId: THREAD }).pipe(Effect.exit);
-  return { secrets, state, guard, link, mint, useApiKey, claudeLogin, turn };
+  return { secrets, state, guard, environment, link, mint, useApiKey, claudeLogin, turn };
 }
 
 function rejection(exit: Exit.Exit<void, { readonly message: string; readonly reason: string }>) {
@@ -497,5 +501,145 @@ describe("provider turn guard", () => {
         Effect.provideService(HostProcess.HomeDirectory, HOME),
         Effect.provide(NodeServices.layer),
       ),
+  );
+
+  describe("Environment API keys", () => {
+    const LEAKS =
+      /Max|Pro\b|Team|personal|per-user|subscription|teammate|suggest a message|hand this thread/;
+
+    it.effect(
+      "hold every host to commercial credentials, the owner's own environment included",
+      () =>
+        Effect.gen(function* () {
+          const h = harness(ENVIRONMENT_API_KEY_TURN_POLICY);
+          const gate = turnGateFor(h.guard);
+          h.state.caller = REMOTE_MCP_CALLER;
+          const expectRefused = Effect.gen(function* () {
+            for (const exit of [
+              yield* gate.checkTarget({ instanceId: CLAUDE }).pipe(Effect.exit),
+              yield* gate.checkTarget({ threadId: THREAD }).pipe(Effect.exit),
+              yield* h.turn(),
+            ]) {
+              const failure = rejection(exit);
+              assert.strictEqual(failure.reason, "personal-oauth");
+              assert.match(failure.message, /can't run turns for external clients/);
+              assert.notMatch(failure.message, LEAKS);
+            }
+          });
+
+          h.claudeLogin("max", 1);
+          yield* expectRefused;
+          yield* h.link("workspace_acme:user_owner");
+          yield* expectRefused;
+          yield* h.link(WORKSPACE_LINK);
+          yield* h.mint({ thumbprint: "owner-key", ownerUserId: OWNER, callerUserId: OWNER });
+          yield* expectRefused;
+          // A key used from this machine is still a headless key.
+          h.state.caller = { session: { subject: "mcp-client" }, isLoopback: true };
+          yield* expectRefused;
+
+          h.useApiKey("sk-ant-1");
+          assert.isTrue(
+            Exit.isSuccess(yield* gate.checkTarget({ instanceId: CLAUDE }).pipe(Effect.exit)),
+          );
+          assert.isTrue(
+            Exit.isSuccess(yield* gate.checkTarget({ threadId: THREAD }).pipe(Effect.exit)),
+          );
+          assert.isTrue(Exit.isSuccess(yield* h.turn()));
+        }),
+    );
+
+    it.effect("recycle a session the owner opened on a login, and refuse a mid-session login", () =>
+      Effect.gen(function* () {
+        const h = harness(ENVIRONMENT_API_KEY_TURN_POLICY);
+        h.state.caller = REMOTE_MCP_CALLER;
+        yield* h.link("workspace_acme:user_owner");
+        // An `all-threads` key sends into a thread the owner was running on their own login.
+        h.claudeLogin("max", 1);
+        h.state.live = [{ id: SESSION, createdAtMs: -1 }];
+        assert.strictEqual(rejection(yield* h.turn()).reason, "personal-oauth");
+        assert.deepEqual(h.state.released, []);
+
+        h.useApiKey("sk-ant-1");
+        assert.isTrue(Exit.isSuccess(yield* h.turn()));
+        assert.deepEqual(h.state.released, [SESSION]);
+
+        const next = ProviderSessionId.make("session-2");
+        h.state.live = [{ id: next, createdAtMs: 1 }];
+        assert.isTrue(Exit.isSuccess(yield* h.turn()));
+        h.claudeLogin("pro", 5);
+        assert.strictEqual(rejection(yield* h.turn()).reason, "personal-oauth");
+      }),
+    );
+
+    it.effect("report every instance against the rule for the operator configuring a key", () =>
+      Effect.gen(function* () {
+        const h = harness();
+        yield* h.link("workspace_acme:user_owner");
+        h.claudeLogin("max", 1);
+        assert.isFalse((yield* h.guard.eligibility()).restricted);
+
+        const personal = yield* h.guard.eligibility({ commercialOnly: true });
+        assert.isTrue(personal.restricted);
+        assert.strictEqual(personal.accessScope, "personal");
+        assert.deepInclude(personal.providers[0], { allowed: false, reason: "personal-oauth" });
+        const message = personal.providers[0]?.message ?? "";
+        assert.match(message, /^Claude is signed in with a personal Claude Max login\./);
+        assert.include(message, "Environment API keys require a usage-billed credential");
+        assert.notMatch(message, /shared environment|teammate|suggest a message|hand this thread/);
+        assert.strictEqual(yield* h.guard.commercialDenial(CLAUDE), message);
+
+        h.claudeLogin("team", 2);
+        const seat = yield* h.guard.eligibility({ commercialOnly: true });
+        assert.match(seat.providers[0]?.message ?? "", /per-user Claude Team login/);
+
+        for (const configure of [
+          () => h.useApiKey("sk-ant-1"),
+          () => {
+            delete h.environment.ANTHROPIC_API_KEY;
+            h.environment.CLAUDE_CODE_USE_BEDROCK = "1";
+          },
+          () => {
+            delete h.environment.CLAUDE_CODE_USE_BEDROCK;
+            h.environment.CLAUDE_CODE_USE_VERTEX = "1";
+          },
+        ]) {
+          configure();
+          const result = yield* h.guard.eligibility({ commercialOnly: true });
+          assert.isTrue(result.restricted);
+          assert.deepEqual(result.providers, [
+            { instanceId: CLAUDE, driver: ProviderDriverKind.make("claudeAgent"), allowed: true },
+          ]);
+          assert.isUndefined(yield* h.guard.commercialDenial(CLAUDE));
+        }
+      }),
+    );
+  });
+
+  it.effect(
+    "tells interactive outside clients on a Shared link what is needed, without the plan",
+    () =>
+      Effect.gen(function* () {
+        const h = harness(EXTERNAL_TURN_POLICY);
+        const gate = turnGateFor(h.guard);
+        yield* h.link(WORKSPACE_LINK);
+        yield* h.mint({ thumbprint: "owner-key", ownerUserId: OWNER, callerUserId: OWNER });
+        h.state.caller = REMOTE_MCP_CALLER;
+        h.claudeLogin("max", 1);
+        const failure = rejection(
+          yield* gate.checkTarget({ instanceId: CLAUDE }).pipe(Effect.exit),
+        );
+        assert.strictEqual(failure.reason, "personal-oauth");
+        assert.strictEqual(
+          failure.message,
+          "This environment's Claude credential can't run turns for external clients, which need an Anthropic Console API key, Amazon Bedrock, or Google Vertex AI. Ask the environment owner to connect one.",
+        );
+
+        // On a Personal host, interactive grants keep using the owner's login.
+        yield* h.link("workspace_acme:user_owner");
+        assert.isTrue(
+          Exit.isSuccess(yield* gate.checkTarget({ instanceId: CLAUDE }).pipe(Effect.exit)),
+        );
+      }),
   );
 });

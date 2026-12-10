@@ -27,12 +27,22 @@ export const FideProviderEligibility = Schema.Struct({
 });
 export type FideProviderEligibility = typeof FideProviderEligibility.Type;
 
+export const FideProviderEligibilityInput = Schema.Struct({
+  /**
+   * When true, evaluate every provider instance against usage-billed commercial credential rules
+   * even when the caller is the environment owner on a `Personal` or local environment (for
+   * example, when configuring an Environment API key).
+   */
+  commercialOnly: Schema.optionalKey(Schema.Boolean),
+});
+export type FideProviderEligibilityInput = typeof FideProviderEligibilityInput.Type;
+
 export const FideProviderEligibilityResult = Schema.Struct({
   accessScope: FideAccessScope,
   /**
-   * The caller is a non-owner on a `Shared` environment, so only usage-billed credentials run
-   * its turns and provider sign-in belongs to the owner. False for the owner, `Personal`, and
-   * local sessions.
+   * Whether turns in this query's context are restricted to usage-billed credentials: true for
+   * non-owners on a `Shared` environment, or when `commercialOnly` is true. False for the owner,
+   * `Personal`, and local sessions when `commercialOnly` is not set.
    */
   restricted: Schema.Boolean,
   /** Whether this environment has a recorded owner who can approve suggested messages. */
@@ -55,7 +65,7 @@ export const FIDE_PROVIDER_ELIGIBILITY_WS_METHODS = {
 
 export const FideProviderEligibilityRpcs = [
   Rpc.make(FIDE_PROVIDER_ELIGIBILITY_WS_METHODS.fideProvidersEligibility, {
-    payload: Schema.Struct({}),
+    payload: FideProviderEligibilityInput,
     success: FideProviderEligibilityResult,
     error: Schema.Union([FideProviderEligibilityError, EnvironmentAuthorizationError]),
   }),

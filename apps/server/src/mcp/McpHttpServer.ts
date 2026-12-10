@@ -183,8 +183,8 @@ export class McpClientAuthenticator extends Context.Service<
     readonly authenticate: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
-    /** Fide: provider eligibility for the turns and schedules outside clients start. */
-    readonly turnGate: FideTurnGateShape;
+    /** Fide: provider eligibility for the turns and schedules an outside client starts. */
+    readonly turnGateFor: (scope: McpInvocationContext.McpInvocationScope) => FideTurnGateShape;
   }
 >()("t3/mcp/McpHttpServer/McpClientAuthenticator") {}
 
@@ -523,7 +523,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       admitted.client === undefined
         ? undefined
         : Option.isSome(clients)
-          ? clients.value.turnGate
+          ? clients.value.turnGateFor(admitted)
           : yield* Effect.die("An outside MCP client was admitted without a client authenticator.");
     const turnGated =
       turnGate === undefined

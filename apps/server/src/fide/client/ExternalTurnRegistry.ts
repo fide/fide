@@ -121,19 +121,16 @@ export class ExternalTurnRegistry extends Context.Service<
       });
 
       /**
-       * Whether a turn on `instanceId` takes the single personal-OAuth slot. Shared environments
-       * already refuse personal OAuth to outside callers (`FideRemoteMcpTurnGate`), so this applies
-       * on `Personal` and local environments. Every lookup that fails counts as personal OAuth.
+       * Whether a turn on `instanceId` takes the single personal-OAuth slot (OAuth grants on
+       * `Personal` and local hosts; keys and `Shared` hosts refuse personal OAuth up front).
+       * Every lookup that fails counts as personal OAuth.
        */
       const needsPersonalOAuthSlot = Effect.fn("ExternalTurnRegistry.needsPersonalOAuthSlot")(
         function* (instanceId: ProviderInstanceId): Effect.fn.Return<boolean> {
           const callerContext = yield* readCallerContext(secrets, REMOTE_MCP_CALLER).pipe(
             Effect.option,
           );
-          if (
-            Option.isSome(callerContext) &&
-            callerContext.value.accessScope === "shared"
-          ) {
+          if (Option.isSome(callerContext) && callerContext.value.accessScope === "shared") {
             return false;
           }
           const instance = yield* providerInstances

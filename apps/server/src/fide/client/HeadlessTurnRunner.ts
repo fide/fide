@@ -30,7 +30,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { ExternalThreadScopeStore } from "../mcp/ExternalThreadScopeStore.ts";
-import { FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
+import { FideCommercialTurnGate, FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
 import { FideTurnGate } from "../turnGate.ts";
 import { ExternalTurnRegistry } from "./ExternalTurnRegistry.ts";
 import { runtimeModeWithinCap } from "./McpKeyAuth.ts";
@@ -49,6 +49,7 @@ export type HeadlessTurnErrorCode =
   | "RUNTIME_MODE_UNSUPPORTED"
   | "ACCESS_DENIED"
   | "PERSONAL_OAUTH_CONCURRENCY_LIMIT"
+  | "PROVIDER_NOT_ALLOWED"
   | "THREAD_NOT_FOUND"
   | "THREAD_BUSY"
   | "NO_ACTIVE_RUN"
@@ -64,6 +65,7 @@ export class HeadlessTurnError extends Schema.TaggedError<HeadlessTurnError>()(
       "RUNTIME_MODE_UNSUPPORTED",
       "ACCESS_DENIED",
       "PERSONAL_OAUTH_CONCURRENCY_LIMIT",
+      "PROVIDER_NOT_ALLOWED",
       "THREAD_NOT_FOUND",
       "THREAD_BUSY",
       "NO_ACTIVE_RUN",
@@ -105,6 +107,8 @@ export class HeadlessTurnRunner extends Context.Service<
       readonly modelSelection?: ModelSelection | undefined;
       readonly threadVisibility?: FideClientThreadVisibility | undefined;
       readonly credentialId?: string | undefined;
+      /** True for Environment API keys, which need usage-billed credentials on every environment. */
+      readonly requireCommercial: boolean;
     }) => Effect.Effect<ThreadId, HeadlessTurnError>;
     readonly dispatchTurn: (input: {
       readonly projectId: ProjectId;
@@ -116,6 +120,8 @@ export class HeadlessTurnRunner extends Context.Service<
       readonly turnLimitSeconds: number;
       readonly threadVisibility?: FideClientThreadVisibility | undefined;
       readonly credentialId?: string | undefined;
+      /** True for Environment API keys, which need usage-billed credentials on every environment. */
+      readonly requireCommercial: boolean;
     }) => Effect.Effect<DispatchedHeadlessTurn, HeadlessTurnError>;
     readonly streamRun: (input: {
       readonly projectId: ProjectId;
@@ -170,7 +176,8 @@ export class HeadlessTurnRunner extends Context.Service<
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const threadManagement = yield* ThreadManagement.ThreadManagementService;
-      const remoteTurnGate = yield* Effect.serviceOption(FideRemoteMcpTurnGate);
+      const commercialTurnGate = yield* FideCommercialTurnGate;
+      const remoteTurnGate = yield* FideRemoteMcpTurnGate;
       // The server provides it; upstream-shaped unit tests run without it.
       const externalThreads = yield* Effect.serviceOption(ExternalThreadScopeStore);
       const externalTurnRegistry = yield* Effect.serviceOption(ExternalTurnRegistry);
@@ -225,10 +232,11 @@ export class HeadlessTurnRunner extends Context.Service<
         }
         return Effect.succeed(callerAccess);
       };
-      const resolveTurnGate = Effect.gen(function* () {
-        if (Option.isSome(remoteTurnGate)) return remoteTurnGate.value;
-        return yield* FideTurnGate;
-      });
+      // Every caller here is outside the environment: an Environment API key or an OAuth grant.
+      const turnGateFor = (requireCommercial: boolean) =>
+        requireCommercial ? commercialTurnGate : remoteTurnGate;
+      const providerNotAllowed = (error: { readonly message: string }) =>
+        new HeadlessTurnError({ code: "PROVIDER_NOT_ALLOWED", message: error.message });
 
       /** The model a new thread starts with: the caller's override, else the project's default. */
       const resolveNewThreadModel = Effect.fn("HeadlessTurnRunner.resolveNewThreadModel")(
@@ -460,16 +468,10 @@ export class HeadlessTurnRunner extends Context.Service<
             input.modelSelection,
             effectiveRuntimeMode,
           );
-          const gate = yield* resolveTurnGate;
-          yield* gate.checkTarget({ instanceId: modelSelection.instanceId }).pipe(
-            Effect.mapError(
-              (err) =>
-                new HeadlessTurnError({
-                  code: "MODEL_NOT_CONFIGURED",
-                  message: err.message,
-                }),
-            ),
-          );
+          const gate = turnGateFor(input.requireCommercial);
+          yield* gate
+            .checkTarget({ instanceId: modelSelection.instanceId })
+            .pipe(Effect.mapError(providerNotAllowed));
           const launched = yield* threadLaunch
             .launch({
               commandId: CommandId.make(
@@ -562,16 +564,10 @@ export class HeadlessTurnRunner extends Context.Service<
               : `fcli:${input.projectId}:${input.threadId}:${clientMessageId}`,
           );
 
-          const gate = yield* resolveTurnGate;
-          yield* gate.checkTarget({ threadId: input.threadId }).pipe(
-            Effect.mapError(
-              (err) =>
-                new HeadlessTurnError({
-                  code: "MODEL_NOT_CONFIGURED",
-                  message: err.message,
-                }),
-            ),
-          );
+          const gate = turnGateFor(input.requireCommercial);
+          yield* gate
+            .checkTarget({ threadId: input.threadId })
+            .pipe(Effect.mapError(providerNotAllowed));
 
           const leaseId = yield* randomUuidV4;
           const releaseSlot = Option.isSome(externalTurnRegistry)

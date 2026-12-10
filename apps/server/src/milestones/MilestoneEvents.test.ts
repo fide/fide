@@ -227,7 +227,7 @@ const serveWith = Effect.fnUntraced(function* (settings: {
       // Outside clients are admitted only alongside the authenticator that holds their turn gate.
       Layer.provide(
         Layer.succeed(McpHttpServer.McpClientAuthenticator, {
-          turnGate: UNRESTRICTED_TURN_GATE,
+          turnGateFor: () => UNRESTRICTED_TURN_GATE,
           authenticate: () => Effect.undefined,
         }),
       ),

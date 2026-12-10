@@ -488,7 +488,7 @@ it.effect("gates /mcp listings, direct calls, aliases, and tool_call by the boun
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator, {
-            turnGate: UNRESTRICTED_TURN_GATE,
+            turnGateFor: () => UNRESTRICTED_TURN_GATE,
             authenticate: () => Effect.undefined,
           }),
         ),

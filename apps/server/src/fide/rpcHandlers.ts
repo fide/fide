@@ -3,7 +3,9 @@ import {
   FideAuthError,
   FideBuiltinToolsError,
   type FideAuthUpdateClientSessionScopesInput,
+  FideClientError,
   FideProviderEligibilityError,
+  type FideProviderEligibilityInput,
   FidePluginError,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -134,6 +136,15 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
     ...makeClientAccessRpcHandlers(clientAccessStore, {
       activeProjects: projectStore.listShells(),
       getProviders: providerRegistry.getProviders,
+      commercialDenial: (instanceId) =>
+        turnGuard.commercialDenial(instanceId).pipe(
+          Effect.mapError(
+            () =>
+              new FideClientError({
+                message: "Fide couldn't read this environment's provider credentials. Try again.",
+              }),
+          ),
+        ),
       managedPolicy: serverSettings.managedPolicy,
       audienceStore: Option.getOrUndefined(yield* Effect.serviceOption(OAuthAudienceStore)),
     }),
@@ -191,8 +202,8 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
             }),
         ),
       ),
-    [WS_METHODS.fideProvidersEligibility]: () =>
-      turnGuard.eligibility().pipe(
+    [WS_METHODS.fideProvidersEligibility]: (input: FideProviderEligibilityInput) =>
+      turnGuard.eligibility(input).pipe(
         Effect.mapError(
           () =>
             new FideProviderEligibilityError({

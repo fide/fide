@@ -33,9 +33,13 @@ import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import { FideProviderTurnRejectedError, FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
+import {
+  FideCommercialTurnGate,
+  FideProviderTurnRejectedError,
+  FideRemoteMcpTurnGate,
+} from "../providerTurnGuard.ts";
 import { ExternalThreadScopeStore } from "../mcp/ExternalThreadScopeStore.ts";
-import type { FideTurnGateShape } from "../turnGate.ts";
+import { UNRESTRICTED_TURN_GATE, type FideTurnGateShape } from "../turnGate.ts";
 import { ClientAccessStore } from "./ClientAccessStore.ts";
 import { makeKeyInput } from "./ClientAccessStore.testkit.ts";
 import * as ClientApiServer from "./ClientApiServer.ts";
@@ -123,7 +127,10 @@ interface FakeRuntimeState {
 
 const makeIntegrationHarness = (
   initialMode: FakeRuntimeState["mode"] = "complete",
-  turnGate?: FideTurnGateShape,
+  gates: {
+    readonly commercial?: FideTurnGateShape;
+    readonly remote?: FideTurnGateShape;
+  } = {},
   options: { readonly externalThreads?: boolean } = {},
 ) =>
   Effect.gen(function* () {
@@ -277,12 +284,12 @@ const makeIntegrationHarness = (
       Layer.provide(ServerSecretStore.layer.pipe(Layer.provide(NodeCrypto.layer))),
       Layer.provideMerge(storeLayer),
     );
-    const baseRunnerLayer =
-      turnGate === undefined
-        ? HeadlessTurnRunner.layer
-        : HeadlessTurnRunner.layer.pipe(
-            Layer.provide(Layer.succeed(FideRemoteMcpTurnGate, turnGate)),
-          );
+    const baseRunnerLayer = HeadlessTurnRunner.layer.pipe(
+      Layer.provide(
+        Layer.succeed(FideCommercialTurnGate, gates.commercial ?? UNRESTRICTED_TURN_GATE),
+      ),
+      Layer.provide(Layer.succeed(FideRemoteMcpTurnGate, gates.remote ?? UNRESTRICTED_TURN_GATE)),
+    );
     const runnerLayer = (
       options.externalThreads === true
         ? baseRunnerLayer.pipe(Layer.provideMerge(ExternalThreadScopeStore.layer))
@@ -507,35 +514,83 @@ it.effect("ends the SSE stream with STREAM_FAILED when the run's events cannot b
   ),
 );
 
-it.effect("enforces FideRemoteMcpTurnGate on shared environments", () =>
-  run(
-    Effect.gen(function* () {
-      const rejectError = new FideProviderTurnRejectedError({
-        reason: "seat-oauth",
-        message: "Shared environments require a commercial API key for external callers.",
-      });
-      const { store, handler } = yield* makeIntegrationHarness("complete", {
-        checkCommand: () => Effect.fail(rejectError),
-        checkTarget: () => Effect.fail(rejectError),
-      });
-      const { secret } = yield* store.createKey(sdkKeyInput());
+it.effect(
+  "holds Environment API keys to the commercial-only gate on token mint and send with 403 PROVIDER_NOT_ALLOWED",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const rejectError = new FideProviderTurnRejectedError({
+          reason: "personal-oauth",
+          message:
+            "This environment's Claude credential can't run turns for external clients, which need an Anthropic Console API key, Amazon Bedrock, or Google Vertex AI. Ask the environment owner to connect one.",
+        });
+        const checked: Array<string> = [];
+        let refuse: "all" | "threads" | "none" = "all";
+        const commercial: FideTurnGateShape = {
+          checkCommand: () => Effect.void,
+          checkTarget: (target) =>
+            Effect.suspend(() => {
+              const kind = "threadId" in target ? "thread" : "instance";
+              checked.push(kind);
+              return refuse === "all" || (refuse === "threads" && kind === "thread")
+                ? Effect.fail(rejectError)
+                : Effect.void;
+            }),
+        };
+        const remote: FideTurnGateShape = {
+          checkCommand: () => Effect.die("an Environment API key used the OAuth gate"),
+          checkTarget: () => Effect.die("an Environment API key used the OAuth gate"),
+        };
+        const { store, handler, state } = yield* makeIntegrationHarness("complete", {
+          commercial,
+          remote,
+        });
+        const { secret } = yield* store.createKey(sdkKeyInput());
+        const mint = Effect.promise(() =>
+          handler(
+            new Request(`http://localhost/api/client/${projectId}/tokens`, {
+              method: "POST",
+              headers: { "x-api-key": secret },
+            }),
+          ),
+        );
+        const errorOf = (response: Response) =>
+          Effect.promise(
+            () => response.json() as Promise<{ error: { code: string; message: string } }>,
+          ).pipe(Effect.map((body) => body.error));
 
-      const mintRes = yield* Effect.promise(() =>
-        handler(
-          new Request(`http://localhost/api/client/${projectId}/tokens`, {
-            method: "POST",
-            headers: { "x-api-key": secret },
-          }),
-        ),
-      );
-      assert.strictEqual(mintRes.status, 422);
-      const body = (yield* Effect.promise(() => mintRes.json())) as {
-        error: { code: string; message: string };
-      };
-      assert.strictEqual(body.error.code, "MODEL_NOT_CONFIGURED");
-      assert.strictEqual(body.error.message, rejectError.message);
-    }),
-  ),
+        // The project's default model runs on a personal login: no thread, no token.
+        const refusedMint = yield* mint;
+        assert.strictEqual(refusedMint.status, 403);
+        assert.deepStrictEqual(yield* errorOf(refusedMint), {
+          code: "PROVIDER_NOT_ALLOWED",
+          message: rejectError.message,
+        });
+
+        // The credential switches back to a personal login after the thread started.
+        refuse = "threads";
+        const minted = yield* mint;
+        assert.strictEqual(minted.status, 200);
+        const { token } = (yield* Effect.promise(() => minted.json())) as { token: string };
+        const sendRes = yield* Effect.promise(() =>
+          handler(
+            new Request(`http://localhost/api/client/${projectId}/threads/${threadId}/messages`, {
+              method: "POST",
+              headers: {
+                origin: "https://catalina.example.com",
+                authorization: `Bearer ${token}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ text: "Plan Sydney" }),
+            }),
+          ),
+        );
+        assert.strictEqual(sendRes.status, 403);
+        assert.strictEqual((yield* errorOf(sendRes)).code, "PROVIDER_NOT_ALLOWED");
+        assert.deepStrictEqual(state.runs, []);
+        assert.deepStrictEqual(checked, ["instance", "instance", "thread"]);
+      }),
+    ),
 );
 
 it.effect("marks threads it starts as external and refuses to continue interactive threads", () =>
@@ -543,7 +598,7 @@ it.effect("marks threads it starts as external and refuses to continue interacti
     Effect.gen(function* () {
       const { store, handler, runner, externalThreads } = yield* makeIntegrationHarness(
         "complete",
-        undefined,
+        {},
         { externalThreads: true },
       );
       assert.isTrue(Option.isSome(externalThreads));
@@ -579,7 +634,12 @@ it.effect("marks threads it starts as external and refuses to continue interacti
       const interactive = ThreadId.make("thread-interactive");
       for (const refused of [
         yield* runner
-          .ensureThread({ projectId, threadId: interactive, callerAccess: "full-access" })
+          .ensureThread({
+            projectId,
+            threadId: interactive,
+            callerAccess: "full-access",
+            requireCommercial: true,
+          })
           .pipe(Effect.flip),
         yield* runner
           .dispatchTurn({
@@ -588,6 +648,7 @@ it.effect("marks threads it starts as external and refuses to continue interacti
             text: "Take over",
             callerAccess: "full-access",
             turnLimitSeconds: 600,
+            requireCommercial: true,
           })
           .pipe(Effect.flip),
       ]) {

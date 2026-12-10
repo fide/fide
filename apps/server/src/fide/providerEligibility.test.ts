@@ -297,6 +297,113 @@ describe("caller-aware exemptions", () => {
   });
 });
 
+describe("commercial-only policy and denial audiences", () => {
+  const PERSONAL_OWNER: ProviderEligibilityContext = {
+    accessScope: "personal",
+    ownerUserId: null,
+    callerUserId: null,
+    isLoopback: false,
+  };
+  const SHARED_OWNER: ProviderEligibilityContext = { ...NON_OWNER, callerUserId: "user_owner" };
+  const exempted: ReadonlyArray<ProviderEligibilityContext> = [
+    PERSONAL_OWNER,
+    { ...PERSONAL_OWNER, accessScope: "local" },
+    { ...PERSONAL_OWNER, isLoopback: true },
+    SHARED_OWNER,
+    { ...NON_OWNER, isLoopback: true },
+  ];
+  const blockedStatuses: ReadonlyArray<ProviderAuthStatus> = [
+    { provider: "claudeAgent", method: "oauth", plan: "pro" },
+    { provider: "claudeAgent", method: "oauth", plan: "max" },
+    { provider: "claudeAgent", method: "oauth", plan: "team" },
+    { provider: "claudeAgent", method: "oauth", plan: null },
+    { provider: "codex", method: "chatgpt", plan: "pro" },
+    { provider: "codex", method: "chatgpt", plan: "business" },
+    { provider: "antigravity", method: "oauth-personal" },
+    { provider: "codex", method: "unknown" },
+    { provider: "cursor", method: "apiKey" },
+  ];
+  const blockedMessage = (context: ProviderEligibilityContext, status: ProviderAuthStatus) => {
+    const decision = evaluate(context, status);
+    if (decision.allowed) throw new Error("expected a blocked decision");
+    return decision.message;
+  };
+
+  it("holds every caller to usage-billed credentials, with no scope, loopback, or owner exemption", () => {
+    for (const base of exempted) {
+      const context = { ...base, requireCommercial: true };
+      expect(providerEligibilityExemption(context)).toBeNull();
+      for (const status of blockedStatuses) {
+        expect(evaluate(context, status)).toMatchObject({ allowed: false });
+      }
+      for (const method of ["apiKey", "bedrock", "vertex"]) {
+        expect(evaluate(context, { provider: "claudeAgent", method })).toEqual({
+          allowed: true,
+          reason: "commercial-credential",
+        });
+      }
+    }
+  });
+
+  it("explains the rule to an Environment API key's operator with their plan, not teammate advice", () => {
+    const operator = { ...PERSONAL_OWNER, requireCommercial: true, audience: "operator" } as const;
+    expect(blockedMessage(operator, { provider: "codex", method: "chatgpt", plan: "pro" })).toBe(
+      "Codex is signed in with a personal ChatGPT Pro login. Environment API keys require a usage-billed credential (API key, Amazon Bedrock, or Google Vertex AI). Connect an OpenAI API key, Amazon Bedrock, or Google Vertex AI to use Codex with Environment API keys.",
+    );
+    expect(
+      blockedMessage(operator, { provider: "claudeAgent", method: "oauth", plan: "team" }),
+    ).toMatch(
+      /^Claude is signed in with a per-user Claude Team login\. Environment API keys require/,
+    );
+    for (const status of blockedStatuses) {
+      const message = blockedMessage(operator, status);
+      expect(message).toContain("Environment API keys require a usage-billed credential");
+      expect(message).not.toMatch(/shared environment|teammate|suggest a message|hand this thread/);
+    }
+  });
+
+  it("tells external callers what is needed without the operator's plan or web-client advice", () => {
+    const contexts: ReadonlyArray<ProviderEligibilityContext> = [
+      { ...PERSONAL_OWNER, requireCommercial: true, audience: "external" },
+      { ...NON_OWNER, audience: "external" },
+      { ...TEAM_SANDBOX, audience: "external" },
+    ];
+    for (const context of contexts) {
+      for (const status of blockedStatuses) {
+        const message = blockedMessage(context, status);
+        expect(message).toMatch(/can't run turns for external clients/);
+        expect(message).not.toMatch(
+          /Pro|Max|Team|Business|Plus|Google account|personal|per-user|subscription|teammate|suggest a message|hand this thread/,
+        );
+      }
+    }
+    expect(
+      blockedMessage(contexts[0]!, { provider: "claudeAgent", method: "oauth", plan: "max" }),
+    ).toBe(
+      "This environment's Claude credential can't run turns for external clients, which need an Anthropic Console API key, Amazon Bedrock, or Google Vertex AI. Ask the environment owner to connect one.",
+    );
+  });
+
+  it("checks warm sessions against the commercial-only rule", () => {
+    const context = { ...PERSONAL_OWNER, requireCommercial: true };
+    const apiKey = { status: { provider: "claudeAgent", method: "apiKey" }, fingerprint: "key-1" };
+    const rotated = { status: { provider: "claudeAgent", method: "apiKey" }, fingerprint: "key-2" };
+    const oauth = {
+      status: { provider: "claudeAgent", method: "oauth", plan: "max" },
+      fingerprint: "oauth-1",
+    };
+    expect(
+      verifyWarmSessionCredential({ ...context, recorded: apiKey, current: oauth }),
+    ).toMatchObject({ action: "reject", decision: { reason: "personal-oauth" } });
+    expect(verifyWarmSessionCredential({ ...context, recorded: apiKey, current: rotated })).toEqual(
+      { action: "recycle", reason: "credential-changed" },
+    );
+    expect(verifyWarmSessionCredential({ ...context, recorded: apiKey, current: apiKey })).toEqual({
+      action: "reuse",
+    });
+  });
+});
+
 /** In-memory credential files whose mtimes the test controls. */
 function fakeFileSystem() {
   const files = new Map<string, { text: string; mtimeMs: number }>();

@@ -41,7 +41,9 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { ClientAccessStore } from "../../fide/client/ClientAccessStore.ts";
 import { makeKeyInput } from "../../fide/client/ClientAccessStore.testkit.ts";
 import { HeadlessTurnRunner } from "../../fide/client/HeadlessTurnRunner.ts";
+import { FideCommercialTurnGate, FideRemoteMcpTurnGate } from "../providerTurnGuard.ts";
 import { SandboxActivity } from "../SandboxActivity.ts";
+import { UNRESTRICTED_TURN_GATE, type FideTurnGateShape } from "../turnGate.ts";
 import * as A2AServer from "./A2AServer.ts";
 
 export const projectA = ProjectId.make("project-a");
@@ -137,7 +139,18 @@ export const replyAndComplete =
     fake.setRunStatus(threadId, runId, "completed");
   };
 
+/** Forwards to whichever gate a test has swapped in. */
+const delegatingGate = (current: () => FideTurnGateShape): FideTurnGateShape => ({
+  checkCommand: (command) => Effect.suspend(() => current().checkCommand(command)),
+  checkTarget: (target) => Effect.suspend(() => current().checkTarget(target)),
+});
+
 export const makeA2ARuntime = Effect.gen(function* () {
+  /** The commercial-only gate Environment API keys use, and the gate OAuth grants use. */
+  const gates: { commercial: FideTurnGateShape; remote: FideTurnGateShape } = {
+    commercial: UNRESTRICTED_TURN_GATE,
+    remote: UNRESTRICTED_TURN_GATE,
+  };
   const fs = yield* FileSystem.FileSystem;
   const base = yield* fs.makeTempDirectoryScoped();
 
@@ -399,6 +412,18 @@ export const makeA2ARuntime = Effect.gen(function* () {
   );
   const ctx = yield* Layer.build(
     HeadlessTurnRunner.layer.pipe(
+      Layer.provide(
+        Layer.succeed(
+          FideCommercialTurnGate,
+          delegatingGate(() => gates.commercial),
+        ),
+      ),
+      Layer.provide(
+        Layer.succeed(
+          FideRemoteMcpTurnGate,
+          delegatingGate(() => gates.remote),
+        ),
+      ),
       Layer.provideMerge(ClientAccessStore.layer),
       Layer.provideMerge(deps),
     ),
@@ -450,7 +475,7 @@ export const makeA2ARuntime = Effect.gen(function* () {
     });
   };
 
-  return { ctx, store, runner, fake, fetch, enable, rpc, addThread };
+  return { ctx, store, runner, fake, gates, fetch, enable, rpc, addThread };
 });
 
 export type A2ARuntime = Effect.Success<typeof makeA2ARuntime>;

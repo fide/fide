@@ -187,7 +187,7 @@ const turnErrorResponse = (error: HeadlessTurnError, corsHeaders: Record<string,
     error.code === "THREAD_NOT_FOUND" ||
     error.code === "RUN_NOT_FOUND"
       ? 404
-      : error.code === "ACCESS_DENIED"
+      : error.code === "ACCESS_DENIED" || error.code === "PROVIDER_NOT_ALLOWED"
         ? 403
         : error.code === "THREAD_BUSY" || error.code === "NO_ACTIVE_RUN"
           ? 409
@@ -278,6 +278,7 @@ const mintTokenHandler = Effect.gen(function* () {
       modelSelection: key.modelSelection,
       threadVisibility: key.threadVisibility,
       credentialId: mcpKeyCredentialId(key.id),
+      requireCommercial: true,
     })
     .pipe(Effect.result);
   if (threadIdResult._tag === "Failure") {
@@ -410,6 +411,7 @@ const sendMessageHandler = Effect.gen(function* () {
       turnLimitSeconds: auth.key.turnLimitSeconds,
       threadVisibility: auth.key.threadVisibility,
       credentialId: mcpKeyCredentialId(auth.key.id),
+      requireCommercial: true,
     })
     .pipe(Effect.result);
   if (dispatched._tag === "Failure") {

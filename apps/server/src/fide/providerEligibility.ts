@@ -5,11 +5,19 @@ import * as NodePath from "node:path";
 
 /**
  * Only the environment owner (or loopback) may run turns on personal or per-seat OAuth on a
- * `Shared` environment; everyone else needs a usage-billed commercial credential.
+ * `Shared` environment; everyone else needs a usage-billed commercial credential. Environment API
+ * keys need one on every environment (`requireCommercial`).
  * Provider ids are driver kinds (`claudeAgent`, `codex`, `antigravity`); others fail closed.
  */
 
 export type FideAccessScope = "personal" | "local" | "shared";
+
+/**
+ * Who reads a denial: `"teammate"` is a web-client member of a `Shared` environment, `"operator"`
+ * the person configuring an Environment API key, and `"external"` an outside API client, which is
+ * never told the operator's subscription plan or offered web-client actions.
+ */
+export type ProviderDenialAudience = "teammate" | "operator" | "external";
 
 /** `method` is `"unknown"` when the credential could not be identified. */
 export interface ProviderAuthStatus {
@@ -26,6 +34,10 @@ export interface ProviderEligibilityContext {
   /** Verified `fideUserId` of the paired client session; `null` when there is none. */
   readonly callerUserId: string | null;
   readonly isLoopback: boolean;
+  /** Holds every caller to usage-billed credentials, with no scope, loopback, or owner exemption. */
+  readonly requireCommercial?: boolean | undefined;
+  /** `"teammate"` when unset. */
+  readonly audience?: ProviderDenialAudience | undefined;
 }
 
 export interface ProviderEligibilityInput extends ProviderEligibilityContext {
@@ -89,6 +101,7 @@ export function providerDisplayName(provider: string): string {
 export function providerEligibilityExemption(
   context: ProviderEligibilityContext,
 ): ProviderEligibilityExemption | null {
+  if (context.requireCommercial === true) return null;
   if (context.accessScope !== "shared") return "access-scope";
   if (context.isLoopback) return "loopback";
   // An ownerless legacy link (`ownerUserId: null`) has no owner, so two nulls are not a match.
@@ -181,44 +194,88 @@ function isOAuthMethod(status: ProviderAuthStatus): boolean {
   }
 }
 
-function blockedDecision(
+const USAGE_BILLED_TEXT =
+  "a usage-billed credential (API key, Amazon Bedrock, or Google Vertex AI)";
+
+function blockReason(status: ProviderAuthStatus): ProviderBlockReason {
+  if (!COMMERCIAL_CREDENTIAL_TEXT.has(status.provider)) return "unsupported-provider";
+  if (!isOAuthMethod(status)) return "unknown-auth";
+  switch (describeOAuth(status).kind) {
+    case "personal":
+      return "personal-oauth";
+    case "seat":
+      return "seat-oauth";
+    case "unknown-plan":
+      return "oauth-unknown-plan";
+  }
+}
+
+function oauthLogin(status: ProviderAuthStatus): string {
+  const { label } = describeOAuth(status);
+  return label ? `${label} login` : "subscription login";
+}
+
+function teammateMessage(
   context: ProviderEligibilityContext,
   status: ProviderAuthStatus,
-): ProviderEligibilityBlocked {
+  reason: ProviderBlockReason,
+): string {
   const name = providerDisplayName(status.provider);
   const credentials = COMMERCIAL_CREDENTIAL_TEXT.get(status.provider);
   const hasOwner = context.ownerUserId !== null;
-
-  let reason: ProviderBlockReason;
-  let headline: string;
-  if (credentials === undefined) {
-    reason = "unsupported-provider";
-    headline = `Fide can't yet verify how ${name} is billed on shared environments, so it can't run turns for teammates here.`;
-  } else if (isOAuthMethod(status)) {
-    const oauth = describeOAuth(status);
-    const login = oauth.label ? `${oauth.label} login` : "subscription login";
-    if (oauth.kind === "personal") {
-      reason = "personal-oauth";
-      headline = `${name} is signed in with a personal ${login} on this shared environment. Personal subscriptions can't be shared with teammates.`;
-    } else if (oauth.kind === "seat") {
-      reason = "seat-oauth";
-      headline = `${name} is signed in with a per-user ${login} on this shared environment. Per-user seats are licensed to one person, so teammates can't send through them.`;
-    } else {
-      reason = "oauth-unknown-plan";
-      headline = `${name} is signed in with a ${login} on this shared environment. Subscription logins can't be shared with teammates.`;
-    }
-  } else {
-    reason = "unknown-auth";
-    headline = `Fide can't verify how ${name} is signed in on this shared environment, and only usage-billed credentials may run turns for teammates.`;
-  }
-
+  const headline = {
+    "unsupported-provider": `Fide can't yet verify how ${name} is billed on shared environments, so it can't run turns for teammates here.`,
+    "personal-oauth": `${name} is signed in with a personal ${oauthLogin(status)} on this shared environment. Personal subscriptions can't be shared with teammates.`,
+    "seat-oauth": `${name} is signed in with a per-user ${oauthLogin(status)} on this shared environment. Per-user seats are licensed to one person, so teammates can't send through them.`,
+    "oauth-unknown-plan": `${name} is signed in with a ${oauthLogin(status)} on this shared environment. Subscription logins can't be shared with teammates.`,
+    "unknown-auth": `Fide can't verify how ${name} is signed in on this shared environment, and only usage-billed credentials may run turns for teammates.`,
+  }[reason];
   const connect = credentials
     ? `To send directly, ${hasOwner ? "the environment owner" : "a workspace admin"} needs to connect ${credentials}. `
     : "";
   const alternatives = hasOwner
     ? "Otherwise suggest a message for the owner to send, or hand this thread off to your own environment."
     : "Otherwise hand this thread off to your own environment.";
-  return { allowed: false, reason, message: `${headline} ${connect}${alternatives}` };
+  return `${headline} ${connect}${alternatives}`;
+}
+
+/** For the person configuring an Environment API key: names the plan, since it is their own. */
+function operatorMessage(status: ProviderAuthStatus, reason: ProviderBlockReason): string {
+  const name = providerDisplayName(status.provider);
+  const credentials = COMMERCIAL_CREDENTIAL_TEXT.get(status.provider);
+  const headline = {
+    "unsupported-provider": `Fide can't yet verify how ${name} is billed.`,
+    "personal-oauth": `${name} is signed in with a personal ${oauthLogin(status)}.`,
+    "seat-oauth": `${name} is signed in with a per-user ${oauthLogin(status)}.`,
+    "oauth-unknown-plan": `${name} is signed in with a ${oauthLogin(status)}.`,
+    "unknown-auth": `Fide can't verify how ${name} is signed in.`,
+  }[reason];
+  const connect = credentials
+    ? ` Connect ${credentials} to use ${name} with Environment API keys.`
+    : " Choose a provider that has one.";
+  return `${headline} Environment API keys require ${USAGE_BILLED_TEXT}.${connect}`;
+}
+
+/** For an outside API client: says what is needed without describing the operator's account. */
+function externalMessage(status: ProviderAuthStatus): string {
+  const name = providerDisplayName(status.provider);
+  const credentials = COMMERCIAL_CREDENTIAL_TEXT.get(status.provider) ?? USAGE_BILLED_TEXT;
+  return `This environment's ${name} credential can't run turns for external clients, which need ${credentials}. Ask the environment owner to connect one.`;
+}
+
+function blockedDecision(
+  context: ProviderEligibilityContext,
+  status: ProviderAuthStatus,
+): ProviderEligibilityBlocked {
+  const reason = blockReason(status);
+  const audience = context.audience ?? "teammate";
+  const message =
+    audience === "external"
+      ? externalMessage(status)
+      : audience === "operator"
+        ? operatorMessage(status, reason)
+        : teammateMessage(context, status, reason);
+  return { allowed: false, reason, message };
 }
 
 export function evaluateProviderEligibility(

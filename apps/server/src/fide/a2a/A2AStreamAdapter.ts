@@ -124,6 +124,12 @@ const runnerError = (error: HeadlessTurnError): JsonRpcError => {
         message: error.message,
         data: [errorInfo({ reason: "PERSONAL_OAUTH_CONCURRENCY_LIMIT" })],
       };
+    case "PROVIDER_NOT_ALLOWED":
+      return {
+        code: A2A_ERROR_CODES.unsupportedOperation,
+        message: error.message,
+        data: [errorInfo({ reason: "PROVIDER_NOT_ALLOWED" })],
+      };
     case "THREAD_NOT_FOUND":
     case "RUN_NOT_FOUND":
       return taskNotFoundError;
@@ -484,6 +490,7 @@ const dispatchSend = Effect.fn("A2AStreamAdapter.dispatchSend")(function* (
         modelSelection: call.caller.modelSelection,
         threadVisibility: call.caller.threadVisibility,
         credentialId: call.caller.credentialId,
+        requireCommercial: call.caller.kind === "key",
       })
       .pipe(Effect.mapError(contextRpcError)));
   const dispatched = yield* runner
@@ -497,6 +504,7 @@ const dispatchSend = Effect.fn("A2AStreamAdapter.dispatchSend")(function* (
       turnLimitSeconds: call.caller.turnLimitSeconds,
       threadVisibility: call.caller.threadVisibility,
       credentialId: call.caller.credentialId,
+      requireCommercial: call.caller.kind === "key",
     })
     .pipe(Effect.mapError(contextRpcError));
   yield* noteSandboxActivity;

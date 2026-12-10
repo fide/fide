@@ -8,6 +8,9 @@ import type { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
 import type { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 // oxlint-disable-next-line no-restricted-imports -- Server-side Fide ClientAccessStore, not a forge UI client entry.
 import type { ClientAccessStore } from "../client/ClientAccessStore.ts";
+// oxlint-disable-next-line no-restricted-imports -- Server-side Fide McpKeyAuth, not a forge UI client entry.
+import { mcpTurnGateFor } from "../client/McpKeyAuth.ts";
+import { UNRESTRICTED_TURN_GATE, type FideTurnGateShape } from "../turnGate.ts";
 import {
   authenticateFideMcpRequest,
   type FideMcpAuthStores,
@@ -201,6 +204,42 @@ it.effect(
         hostedAppUrl: undefined,
       });
       assert.isUndefined(emptyScope);
+    }),
+);
+
+it.effect(
+  "runs Environment API key turns through the commercial-only gate and OAuth sessions through the OAuth gate",
+  () =>
+    Effect.gen(function* () {
+      const commercial: FideTurnGateShape = { ...UNRESTRICTED_TURN_GATE };
+      const remote: FideTurnGateShape = { ...UNRESTRICTED_TURN_GATE };
+      const gateFor = mcpTurnGateFor({ commercial, remote });
+      const keyStore = {
+        verifyKey: () => Effect.succeed({ ok: true, key: botKey }),
+      } as unknown as ClientAccessStore["Service"];
+      const authenticate = (headers: Record<string, string>) =>
+        authenticateFideMcpRequest({
+          request: makeRequest(headers),
+          environmentId: envId,
+          environmentAuth: stubEnvAuth(),
+          fide: stores({
+            audienceStore: legacyAudience(),
+            projectStore: stubProjectStore([projA, projB]),
+            clientAccessStore: keyStore,
+          }),
+          hostedAppUrl: undefined,
+        });
+
+      const keyScope = yield* authenticate({
+        "x-api-key": `fide_proj_${"0123456789abcdef"}_${"A".repeat(43)}`,
+      });
+      assert.isDefined(keyScope);
+      assert.strictEqual(gateFor(keyScope!), commercial);
+
+      const oauthScope = yield* authenticate({ authorization: "Bearer oauth-token" });
+      assert.isDefined(oauthScope);
+      assert.isUndefined(oauthScope?.keyId);
+      assert.strictEqual(gateFor(oauthScope!), remote);
     }),
 );
 
