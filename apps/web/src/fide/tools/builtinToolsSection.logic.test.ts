@@ -19,6 +19,7 @@ import {
   isGroupLockedByRestriction,
   projectsOverridingFideServer,
   projectsOverridingGroup,
+  projectsOverridingRestrictToProject,
   projectsOverridingTool,
   resolveCapability,
   resolveGroupEnabled,
@@ -371,12 +372,13 @@ describe("override counts and cross-project summaries", () => {
     { id: projectA, name: "alpha" },
   ];
 
-  it("counts server, group, capability, and per-tool overrides for a project", () => {
+  it("counts server, cross-project access, group, capability, and per-tool overrides for a project", () => {
     const policy = config(
       { enabled: true, disabledGroups: [], disabledTools: [] },
       {
         [projectA]: {
           enabled: false,
+          restrictToProject: true,
           disabledGroups: ["threads"],
           disabledTools: ["fide_thread_send"],
         },
@@ -386,15 +388,19 @@ describe("override counts and cross-project summaries", () => {
       ...DEFAULT_SERVER_SETTINGS,
       projectSettingsOverrides: { [projectA]: { enableAgentBrowserAccess: false } },
     };
-    expect(countProjectOverrides(policy, settings, groups, projectA)).toBe(4);
+    expect(countProjectOverrides(policy, settings, groups, projectA)).toBe(5);
     expect(countProjectOverrides(policy, settings, groups, projectB)).toBe(0);
   });
 
-  it("finds overriding projects at server, group, and tool granularity", () => {
+  it("finds overriding projects at server, cross-project, group, and tool granularity", () => {
     const policy = config(
       {},
       {
-        [projectA]: { disabledGroups: ["threads"], disabledTools: ["fide_thread_send"] },
+        [projectA]: {
+          restrictToProject: true,
+          disabledGroups: ["threads"],
+          disabledTools: ["fide_thread_send"],
+        },
         [projectB]: { disabledTools: ["fide_thread_send"] },
       },
     );
@@ -406,6 +412,9 @@ describe("override counts and cross-project summaries", () => {
     expect(projectsOverridingFideServer(policy, settings, groups, projects)).toEqual([
       { id: projectA, name: "alpha" },
       { id: projectB, name: "beta" },
+    ]);
+    expect(projectsOverridingRestrictToProject(policy, projects)).toEqual([
+      { id: projectA, name: "alpha" },
     ]);
     expect(projectsOverridingGroup(policy, settings, "threads", projects)).toEqual([
       { id: projectA, name: "alpha" },

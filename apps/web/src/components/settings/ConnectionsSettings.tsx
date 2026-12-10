@@ -166,7 +166,6 @@ import {
 import { FideSandboxList } from "~/fide/FideSandboxList";
 import { FideSavedRelayRows } from "~/fide/FideSavedRelayRows";
 import { FideExternalAccessSection } from "~/fide/client/FideExternalAccessSection";
-import { FideEnvironmentAgentAccessSection } from "~/fide/tools/FideProjectAccessSection";
 import { FideEnvironmentsWorkspaceScope } from "~/fide/FideWorkspaceSettingsPages";
 import {
   type ConnectDeviceRevokeRequest,
@@ -1517,10 +1516,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               </details>
             ) : null}
           </SettingsSection>
-
-          {accessEnvironment ? (
-            <FideEnvironmentAgentAccessSection environment={accessEnvironment} />
-          ) : null}
 
           {canReadAccess || canWriteAccess ? (
             <FideExternalAccessSection

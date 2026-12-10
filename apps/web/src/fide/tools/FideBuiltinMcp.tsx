@@ -53,6 +53,7 @@ import {
   isGroupLockedByRestriction,
   projectsOverridingFideServer,
   projectsOverridingGroup,
+  projectsOverridingRestrictToProject,
   projectsOverridingTool,
   resolveCapability,
   resolveGroupEnabled,
@@ -131,12 +132,11 @@ function summarizePolicy(
 ) {
   const server = resolveServerEnabled(policy.config, projectId);
   const restrict = resolveRestrictToProject(policy.config, projectId);
-  const isProject = projectId !== null;
   let total = 0;
   let active = 0;
   for (const group of policy.groups) {
     const groupState = resolveDisplayGroupState(group, policy.config, settings, projectId);
-    const locked = isProject && isGroupLockedByRestriction(group, restrict.value);
+    const locked = isGroupLockedByRestriction(group, restrict.value);
     for (const toolName of group.tools) {
       total += 1;
       const toolState = resolveToolEnabled(policy.config, projectId, toolName);
@@ -444,10 +444,21 @@ function FideBuiltinMcpToolsBody({
     projectId !== null ? countProjectOverrides(config, settings, groups, projectId) : 0;
   const envOverridingProjects =
     projectId === null ? projectsOverridingFideServer(config, settings, groups, envProjects) : [];
+  const restrictOverridingProjects =
+    projectId === null ? projectsOverridingRestrictToProject(config, envProjects) : [];
+  const restrictEnvChip =
+    restrictOverridingProjects.length > 0
+      ? formatProjectOverrideSummary(restrictOverridingProjects)
+      : undefined;
 
   const resetAllProjectOverrides = async () => {
     if (projectId === null) return;
-    await onSavePolicy({ enabled: null, disabledGroups: null, disabledTools: null });
+    await onSavePolicy({
+      enabled: null,
+      restrictToProject: null,
+      disabledGroups: null,
+      disabledTools: null,
+    });
     if (settings !== undefined) {
       const browserOverridden = resolveCapability(
         settings,
@@ -545,6 +556,53 @@ function FideBuiltinMcpToolsBody({
         </div>
       ) : null}
 
+      <div className="flex min-w-0 items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span
+              className={cn(
+                "text-sm font-medium",
+                server.enabled ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              Cross-project access
+            </span>
+            {isProject && restrict.isOverridden ? (
+              <Badge size="sm" variant="info">
+                Overridden
+              </Badge>
+            ) : null}
+            {!isProject && restrictEnvChip !== undefined ? (
+              <OverrideChip label={restrictEnvChip.label} tooltip={restrictEnvChip.tooltip} />
+            ) : null}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {!server.enabled
+              ? "Off while the Fide server is disabled."
+              : isProject
+                ? "Let Fide tools view or message threads in other projects and manage environment settings. Does not affect shell or file access."
+                : "Default for projects on this environment. Let Fide tools view or message threads in other projects and manage environment settings. Does not affect shell or file access."}
+          </p>
+        </div>
+        <span className="flex shrink-0 items-center gap-2">
+          {isProject && restrict.isOverridden ? (
+            <SettingResetButton
+              ariaLabel="Reset cross-project access to the environment default"
+              tooltip="Use the environment default"
+              disabled={disabled}
+              onClick={() => void onSavePolicy({ restrictToProject: null })}
+            />
+          ) : null}
+          <Switch
+            size="sm"
+            aria-label="Cross-project access"
+            checked={server.enabled && !restrict.value}
+            disabled={disabled || !server.enabled}
+            onCheckedChange={(allow) => void onSavePolicy({ restrictToProject: !allow })}
+          />
+        </span>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">Tools · {totalTools}</span>
         <InputGroup className="w-full sm:w-64">
@@ -628,7 +686,7 @@ function BuiltinToolGroupSection({
   const isProject = projectId !== null;
   const capabilityKey = capabilityKeyForGroup(group.id);
   const resolved = resolveDisplayGroupState(group, config, settings, projectId);
-  const locked = isProject && isGroupLockedByRestriction(group, restrictToProject);
+  const locked = isGroupLockedByRestriction(group, restrictToProject);
   const groupActive = serverEnabled && resolved.enabled && !locked;
   const activeCount = groupActive
     ? group.tools.filter((name) => resolveToolEnabled(config, projectId, name).enabled).length

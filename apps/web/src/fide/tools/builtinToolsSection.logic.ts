@@ -229,14 +229,16 @@ function isDisplayGroupOverridden(
   return resolveGroupEnabled(config, projectId, groupId).isOverridden;
 }
 
-/** Total switches (server, groups, individual tools) where a project differs from environment defaults. */
+/** Total switches (server, cross-project access, groups, individual tools) where a project differs from environment defaults. */
 export function countProjectOverrides(
   config: FideBuiltinToolsConfig,
   settings: CapabilitySettings | undefined,
   groups: ReadonlyArray<Pick<FideBuiltinToolGroupInfo, "id" | "tools">>,
   projectId: ProjectId,
 ): number {
-  let count = resolveServerEnabled(config, projectId).isOverridden ? 1 : 0;
+  let count =
+    (resolveServerEnabled(config, projectId).isOverridden ? 1 : 0) +
+    (resolveRestrictToProject(config, projectId).isOverridden ? 1 : 0);
   for (const group of groups) {
     if (isDisplayGroupOverridden(config, settings, projectId, group.id)) count += 1;
     for (const toolName of group.tools) {
@@ -244,6 +246,16 @@ export function countProjectOverrides(
     }
   }
   return count;
+}
+
+/** Projects on an environment that override cross-project access on the built-in Fide MCP server. */
+export function projectsOverridingRestrictToProject(
+  config: FideBuiltinToolsConfig,
+  projects: ReadonlyArray<ProjectSummary>,
+): ReadonlyArray<ProjectSummary> {
+  return projects
+    .filter((project) => resolveRestrictToProject(config, project.id).isOverridden)
+    .toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Projects on an environment that override any switch on the built-in Fide MCP server. */
