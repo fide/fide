@@ -1,32 +1,34 @@
-# T3 Connect Relay
+# Fide Connect Relay
 
 > [!NOTE]
-> Sign in to T3 Connect from the app under Settings > Sharing & access.
+> Connect an environment to Fide Connect from the app under **Settings → Sharing & access** or with `fide connect`.
 
-The relay is the hosted control plane for T3 Connect. It helps clients discover and connect to
-remote environments, manages the cloud-side records needed for those connections, and delivers
-optional mobile notifications and Live Activities.
+The relay is the hosted control plane for Fide Connect. It helps clients discover and connect to
+remote environments, enforces Personal vs Shared workspace link access, provisions managed
+Cloudflare tunnel endpoints, and delivers optional mobile notifications and Live Activities.
 
-The relay is intentionally not in the hot path for normal T3 Code traffic. After a client connects,
+The relay is intentionally not in the hot path for normal Fide traffic. After a client connects,
 regular API and WebSocket traffic goes directly between that client and the selected environment.
-See the [T3 Connect architecture note](../../docs/internals/06_t3-connect.md) for the larger system
+See [Connect & relay architecture](../../docs/internals/06_t3-connect.md) for the larger system
 design.
 
 ## Responsibilities
 
-The relay currently owns:
+The relay owns:
 
-- Linking T3 Code environments to a cloud account.
-- Provisioning and tracking managed environment endpoints.
-- Issuing short-lived credentials used to connect clients to linked environments.
-- Listing linked environments and registered mobile devices for an account.
+- Linking Fide environments to a Fide account or workspace (Personal and Shared access modes).
+- Provisioning and tracking managed environment endpoints over Cloudflare tunnels.
+- Verifying Fide JWTs against Fide's JWKS endpoint (`${FIDE_JWT_ISSUER}/fide/jwks`) and issuing
+  short-lived credentials used to connect clients to linked environments.
+- Listing linked environments and registered mobile devices for an account or workspace.
 - Registering mobile notification preferences and APNs or FCM tokens.
 - Receiving published agent activity and delivering notifications or Live Activity updates.
-- Persisting relay state and exposing relay-specific traces for diagnostics.
+- Persisting relay state in Neon Postgres (via Cloudflare Hyperdrive) and exposing relay traces for
+  diagnostics.
 
 The environment server and relay have separate credentials and trust boundaries. Read
-[Environment Authentication Profile](../../docs/internals/04_environment-auth.md) before changing token,
-credential, or authorization behavior.
+[Environment Authentication Profile](../../docs/internals/04_environment-auth.md) before changing
+token, credential, or authorization behavior.
 
 ## Code Map
 
@@ -34,6 +36,10 @@ credential, or authorization behavior.
 - [`src/worker.ts`](./src/worker.ts) wires Cloudflare bindings, runtime layers, queues, and HTTP APIs.
 - [`src/http/Api.ts`](./src/http/Api.ts) contains the relay HTTP handlers and authentication
   boundaries.
+- [`src/fide/`](./src/fide/AGENTS.md) holds Fide-owned relay logic: Fide JWT/JWKS verification
+  (`fideAuth.ts`), workspace access checks (`fideAccess.ts`), Personal/Shared link access modes
+  (`linkAccessMode.ts`), Fide server linking (`fideServerLink.ts`), and managed endpoint naming
+  (`managedEndpointNames.ts`).
 - [`src/environments`](./src/environments) contains environment linking, credentials, endpoint
   provisioning, and connection flows.
 - [`src/agentActivity`](./src/agentActivity) contains mobile device registration, activity state,
@@ -49,129 +55,63 @@ calls live in
 
 ## Working Locally
 
-Install dependencies from the repository root, then run relay-focused checks from this directory:
+Install dependencies from the repository root, then run focused relay checks:
 
 ```sh
-vp install
+pnpm install
 cd infra/relay
-vp test run
-vp run typecheck
+pnpm exec vp test run
+pnpm exec vp run t3code-relay#typecheck
 ```
 
-To run a smaller test set while iterating:
+To run a single test file while iterating:
 
 ```sh
-vp test run src/environments/EnvironmentLinker.test.ts
+pnpm exec vp test run src/fide/fideAccess.test.ts
 ```
 
-Before considering a change complete, run the repository-wide checks from the root:
-
-```sh
-vp check
-vp run typecheck
-```
-
-Backend changes should include tests. Prefer testing the real business logic with external
-dependencies represented at their boundary rather than mocking internal behavior.
+Before finishing a change, run `pnpm check:changed` from the repository root (avoid repo-wide
+checks). Backend changes should include tests that exercise real business logic with external
+dependencies mocked at the boundary.
 
 ## Deployment
 
-The relay deploys with the Alchemy CLI (`vp run --filter t3code-relay deploy` is `alchemy deploy`
+The relay deploys with the Alchemy CLI (`vp run --filter t3code-relay deploy` runs `alchemy deploy`
 in this directory):
 
 ```sh
 vp run --filter t3code-relay deploy
 ```
 
-The stack provisions the Cloudflare Worker and queues, managed endpoint resources, database
-connectivity, and relay tracing resources. Copy [`infra/relay/.env.example`](./.env.example) to
-`infra/relay/.env` and fill in the deployment-specific values before deploying. Alchemy loads that
-file from the relay directory. Runtime secrets include Clerk, APNs, and optional FCM credentials. Set
-`APNS_ENABLED=false` for an Android-only development deployment without Apple credentials. Production adopts
-the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages reference
-the production-owned zones.
+The stack provisions the Cloudflare Worker and queues, managed tunnel endpoint resources, Neon
+Postgres via Hyperdrive, and optional Axiom observability. Copy
+[`infra/relay/.env.example`](./.env.example) to `infra/relay/.env` (or pass `--env-file`) and fill
+in your deployment values before deploying. Required runtime configuration includes Cloudflare DNS
+zones (`RELAY_API_ZONE_NAME`, `RELAY_TUNNEL_ZONE_NAME`), Neon credentials, and Fide JWT verification
+(`FIDE_JWT_ISSUER`, `FIDE_JWT_AUDIENCE`). Set `APNS_ENABLED=false` for deployments without Apple
+push credentials.
 
-The `prod` Alchemy stage owns the retained PlanetScale database and is the shared hosted relay for
-stable and nightly clients. Every other stage references that database and provisions an isolated
-PlanetScale branch and runtime role for local development, so deploy `prod` before creating
-developer stages:
+The `prod` Alchemy stage owns the retained Neon Postgres project (`fide-relay`) and Cloudflare DNS
+zones. Non-production stages reference that project and provision an isolated Neon branch, so deploy
+`prod` before creating developer stages:
 
 ```sh
 vp run --filter t3code-relay deploy -- --stage prod
 vp run --filter t3code-relay deploy -- --env-file .env.local
 ```
 
-Alchemy defaults personal deployments to the `dev_$USER` stage. Relay custom domains apply the same
-DNS-safe sanitization as Alchemy physical resource names, so `prod` uses
-`relay.<RELAY_API_ZONE_NAME>` and `dev_julius` uses
-`relay-dev-julius.<RELAY_API_ZONE_NAME>`. Managed environment endpoints are provisioned below
-`RELAY_TUNNEL_ZONE_NAME`, which may be a different Cloudflare zone. Production tunnel hostnames use
-`prod-<digest>.<RELAY_TUNNEL_ZONE_NAME>`; personal stages use
-`<stage>-<digest>.<RELAY_TUNNEL_ZONE_NAME>`. `RELAY_DOMAIN` remains available as an explicit API
-domain override.
+Alchemy defaults personal deployments to the `dev_$USER` stage. Relay custom domains apply DNS-safe
+sanitization to the stage name, so `prod` uses `relay.<RELAY_API_ZONE_NAME>` and a personal stage
+`dev_alice` uses `relay-dev-alice.<RELAY_API_ZONE_NAME>`. Managed environment endpoints are
+provisioned under `RELAY_TUNNEL_ZONE_NAME` (`prod-<digest>.<RELAY_TUNNEL_ZONE_NAME>` in prod;
+`<stage>-<digest>.<RELAY_TUNNEL_ZONE_NAME>` in personal stages). `RELAY_DOMAIN` remains available as
+an explicit API domain override.
 
 The stack's `PublishClientConfig` action ([`src/clientConfig.ts`](./src/clientConfig.ts)) writes the
-deployed relay URL and tracing configuration into the repository-root `.env`, so subsequent source
-builds point at the relay that was just deployed without copying values manually. It runs only when
-one of those outputs changed, and `T3CODE_RELAY_CLIENT_CONFIG_ENV` redirects it to another file.
-
-### Deployment CI
-
-The relay is versioned separately from client releases. `.github/workflows/deploy-relay.yml` deploys
-the shared Alchemy `prod` stage on every push to `main`. Stable and nightly release builds both
-resolve their static public config from the same
-`production` GitHub environment. Labeling a same-repository PR `relay:preview` deploys a `pr-<number>`
-stage, and the cleanup workflow tears it down; see
-[`relay-preview.yml`](../../.github/workflows/relay-preview.yml). Developers can
-deploy personal non-production stages locally with any stage name other than `prod`.
-
-The repository must define these Actions variables shared by relay deployments:
-
-- `CLOUDFLARE_ACCOUNT_ID`
-- `PLANETSCALE_ORGANIZATION`
-- `AXIOM_ORG_ID`
-
-The repository must define these Actions secrets shared by relay deployments:
-
-- `CLOUDFLARE_API_TOKEN`
-- `PLANETSCALE_API_TOKEN_ID`
-- `PLANETSCALE_API_TOKEN`
-- `AXIOM_TOKEN`
-
-The `production` GitHub environment must define these Actions variables:
-
-- `RELAY_API_ZONE_NAME`
-- `RELAY_TUNNEL_ZONE_NAME`
-- `RELAY_DOMAIN` if overriding the derived production relay domain
-- `RELAY_ALERT_NOTIFIER_ID`, the Axiom notifier that relay alerts page. Without it the deployment
-  creates no monitors or health dashboard. See
-  [Relay alerts](../../docs/operations/05_relay-observability.md#alerts).
-- `RELAY_WARNING_NOTIFIER_ID`, optional, the Axiom notifier for relay warnings
-- `CLERK_PUBLISHABLE_KEY`
-- `CLERK_JWT_AUDIENCE`
-- `CLERK_JWT_TEMPLATE`
-- `APNS_ENVIRONMENT`
-- `APNS_TEAM_ID`
-- `APNS_KEY_ID`
-- `APNS_BUNDLE_ID`
-
-The `production` GitHub environment must define these Actions secrets:
-
-- `CLERK_SECRET_KEY`
-- `APNS_PRIVATE_KEY`
-- `FCM_SERVICE_ACCOUNT` when Android push is enabled
-- `T3CHAT_LINK_SECRET`, optional, shared with T3 Chat's `T3CODE_LINK_SECRET`. Without it the
-  T3 Chat account link is off. Local and preview stages can set `T3CHAT_URL` to point
-  at another T3 Chat deployment; production uses `https://t3.chat`.
-
-The account-scoped repository credentials are consumed by Alchemy while provisioning relay stages; they
-are not bound into the relay Worker. The production deployment uses an Axiom personal access token,
-so `AXIOM_ORG_ID` must accompany `AXIOM_TOKEN`. The release workflow reads the production relay's
-derived public URL and Clerk publishable key from the same environment for downstream desktop, CLI,
-and hosted web builds.
+deployed relay URL and tracing configuration into the repository-root `.env` when outputs change;
+set `T3CODE_RELAY_CLIENT_CONFIG_ENV` to redirect it to another file.
 
 See:
 
-- [T3 Connect setup](../../docs/operations/02_connect-setup.md) for Clerk keys, JWT templates, and sign-up restrictions.
 - [Relay Observability](../../docs/operations/05_relay-observability.md) for deployment tracing and diagnostics.
-- [T3 Connect architecture](../../docs/internals/06_t3-connect.md) for environment linking and trust boundaries.
+- [Connect & relay architecture](../../docs/internals/06_t3-connect.md) for environment linking and trust boundaries.
