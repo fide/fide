@@ -33,6 +33,7 @@ import {
   type ScopedThreadRef,
   type ThreadContextRecord,
   type ThreadId,
+  TrimmedNonEmptyString,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -122,6 +123,7 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import { readFideCloudUserDisplayName } from "~/fide/fideCloudSessionState";
 import {
   deriveDraftSuggestionTitle,
   type FideSuggestModeHandle,
@@ -1218,8 +1220,18 @@ export function useComposerSend(input: ComposerSendInput) {
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
-    const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) =>
-      buildMessageContext({
+    const sharedSenderName = input.suggestMode?.isSharedEnvironment
+      ? readFideCloudUserDisplayName()
+      : null;
+    const sharedSender =
+      sharedSenderName && sharedSenderName.trim().length > 0
+        ? {
+            userId: input.suggestMode?.callerUserId ?? null,
+            name: TrimmedNonEmptyString.make(sharedSenderName.trim().slice(0, 40)),
+          }
+        : undefined;
+    const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) => {
+      const base = buildMessageContext({
         terminalContexts: composerTerminalContextsSnapshot,
         reviewComments: composerReviewCommentsSnapshot,
         previewAnnotations: composerPreviewAnnotationsSnapshot,
@@ -1231,6 +1243,12 @@ export function useComposerSend(input: ComposerSendInput) {
           attachmentId: attachmentIds[index] ?? attachment.id,
         })),
       });
+      if (sharedSender === undefined) return base;
+      return {
+        ...(base ?? { version: 1 as const, records: [] }),
+        fideSender: sharedSender,
+      };
+    };
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );

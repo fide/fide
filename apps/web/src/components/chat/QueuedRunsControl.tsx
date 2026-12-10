@@ -57,6 +57,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
+import { FideSenderName, fideSenderPalette } from "../../fide/senderStyle";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -579,7 +580,9 @@ function QueuedMessage(props: {
           <T>Sent by T3 Code</T>
         </p>
       ) : null}
-      {presentation?.guestName === undefined ? null : (
+      {presentation?.fideSender !== undefined ? (
+        <FideSenderName sender={presentation.fideSender} />
+      ) : presentation?.guestName === undefined ? null : (
         <GuestMessageName name={presentation.guestName} />
       )}
       {/* Dashed and unfilled: a turn that has not been sent yet. */}
@@ -588,9 +591,14 @@ function QueuedMessage(props: {
           "flex min-w-0 max-w-[80%] flex-col rounded-2xl border border-dashed text-sm",
           props.isEditing
             ? "border-primary/60 text-foreground"
-            : attribution === "guest"
-              ? "border-guest/50 text-muted-foreground"
-              : "border-muted-foreground/40 text-muted-foreground",
+            : presentation?.fideSender !== undefined
+              ? cn(
+                  fideSenderPalette(presentation.fideSender).pendingBubble,
+                  "text-muted-foreground",
+                )
+              : attribution === "guest"
+                ? "border-guest/50 text-muted-foreground"
+                : "border-muted-foreground/40 text-muted-foreground",
           fold === null && "px-3 py-2",
           fold !== null && expanded && "w-full",
         )}

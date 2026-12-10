@@ -327,10 +327,21 @@ export const GuestMessageAttribution = Schema.Struct({
 });
 export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 
+/**
+ * Identifies who authored a message on a Shared Fide environment (direct send or approved
+ * suggestion). The server stamps `userId` from the verified caller or suggestion author.
+ */
+export const FideMessageSender = Schema.Struct({
+  userId: Schema.NullOr(Schema.String),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(GUEST_NAME_MAX_LENGTH)),
+});
+export type FideMessageSender = typeof FideMessageSender.Type;
+
 /** Structured context riding on a user message. Undecodable records are dropped, not fatal. */
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  fideSender: Schema.optional(FideMessageSender),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

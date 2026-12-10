@@ -1,6 +1,7 @@
 import {
   type ChatAttachment,
   type ChatFileAttachment,
+  type FideMessageSender,
   type GuestMessageAttribution,
   type OrchestrationMessageContext,
   type OrchestrationV2Actor,
@@ -66,17 +67,25 @@ export function resolveUserMessagePresentation(message: {
   readonly createdBy?: OrchestrationV2Actor;
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId | undefined;
-  readonly context?: { readonly guest?: GuestMessageAttribution | undefined } | undefined;
+  readonly context?:
+    | {
+        readonly guest?: GuestMessageAttribution | undefined;
+        readonly fideSender?: FideMessageSender | undefined;
+      }
+    | undefined;
 }): {
   readonly text: string;
   readonly attribution: "automation" | "agent" | "t3code" | "guest" | null;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
   /** Set when `attribution` is "guest". */
   readonly guestName?: string;
+  /** Verified sender on a Shared Fide environment (direct send or approved suggestion). */
+  readonly fideSender?: FideMessageSender;
 } {
   if (message.role !== "user") {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
   }
+  const fideSender = message.context?.fideSender;
   // The stored text names the guest for the agent; people see the guest's own words.
   const guest = message.context?.guest;
   if (guest !== undefined) {
@@ -85,6 +94,7 @@ export function resolveUserMessagePresentation(message: {
       attribution: "guest",
       scheduledTaskId: undefined,
       guestName: guest.name,
+      ...(fideSender !== undefined ? { fideSender } : {}),
     };
   }
   if (message.scheduledTaskId !== undefined) {
@@ -115,12 +125,18 @@ export function resolveUserMessagePresentation(message: {
           ? "t3code"
           : "agent",
     scheduledTaskId: undefined,
+    ...(fideSender !== undefined ? { fideSender } : {}),
   };
 }
 
 type GroupableUserMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent;
 };
+
+function fideSenderIdentityKey(sender: FideMessageSender | undefined): string | null {
+  if (sender === undefined) return null;
+  return sender.userId ?? `name:${sender.name.toLowerCase()}`;
+}
 
 export function resolveUserMessageGrouping(
   message: GroupableUserMessage | undefined,
@@ -129,12 +145,15 @@ export function resolveUserMessageGrouping(
 ) {
   const isOwnMessage = (value: GroupableUserMessage | undefined) =>
     value?.role === "user" && resolveUserMessagePresentation(value).attribution === null;
+  const sameSender = (a: GroupableUserMessage | undefined, b: GroupableUserMessage | undefined) =>
+    fideSenderIdentityKey(a?.context?.fideSender) === fideSenderIdentityKey(b?.context?.fideSender);
   const isSteer = (value: GroupableUserMessage | undefined) =>
     value?.inputIntent === "steer" || value?.inputIntent === "promoted_queued_to_steer";
-  const groupedWithPrevious = isOwnMessage(message) && isOwnMessage(previous);
+  const groupedWithPrevious =
+    isOwnMessage(message) && isOwnMessage(previous) && sameSender(message, previous);
   return {
     groupedWithPrevious,
-    groupedWithNext: isOwnMessage(message) && isOwnMessage(next),
+    groupedWithNext: isOwnMessage(message) && isOwnMessage(next) && sameSender(message, next),
     continuesSteer: groupedWithPrevious && isSteer(message) && isSteer(previous),
   };
 }

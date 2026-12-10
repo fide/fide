@@ -63,6 +63,7 @@ import {
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
+import { FideSenderName, fideSenderBubbleClassName } from "../../fide/senderStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
@@ -971,8 +972,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <T>Sent by T3 Code</T>
         </p>
       ) : null}
-      {/* The row's heading already names the guest for screen readers. */}
-      {userMessage.guestName !== undefined ? (
+      {/* The row's heading already names the sender for screen readers. */}
+      {userMessage.fideSender !== undefined ? (
+        <div aria-hidden>
+          <FideSenderName sender={userMessage.fideSender} />
+        </div>
+      ) : userMessage.guestName !== undefined ? (
         <div aria-hidden>
           <GuestMessageName name={userMessage.guestName} />
         </div>
@@ -989,7 +994,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         <div className="flex max-w-[80%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>
-            {gt({ context: "author of the user's own message" })`You`}
+            {userMessage.fideSender !== undefined
+              ? userMessage.fideSender.name
+              : gt({ context: "author of the user's own message" })`You`}
           </MessageAuthorHeading>
           {mediaBlock}
         </div>
@@ -1000,9 +1007,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           (mediaAboveText || row.groupedWithPrevious) && "rounded-tr-md",
           row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,
-          userMessage.attribution === "guest"
-            ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
+          userMessage.fideSender !== undefined
+            ? !mediaOnly &&
+                !fileCardsOnly &&
+                !audioOnly &&
+                fideSenderBubbleClassName(userMessage.fideSender, false)
+            : userMessage.attribution === "guest"
+              ? guestBubbleClassName(false)
+              : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
         )}
@@ -1013,9 +1025,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <MessageAuthorHeading>
             {folded
               ? senderLabel
-              : userMessage.guestName === undefined
-                ? gt({ context: "author of the user's own message" })`You`
-                : gt`${{ name: userMessage.guestName }} (guest)`}
+              : userMessage.fideSender !== undefined
+                ? userMessage.fideSender.name
+                : userMessage.guestName === undefined
+                  ? gt({ context: "author of the user's own message" })`You`
+                  : gt`${{ name: userMessage.guestName }} (guest)`}
           </MessageAuthorHeading>
         )}
         {folded ? (

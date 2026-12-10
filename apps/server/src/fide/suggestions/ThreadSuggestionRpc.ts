@@ -207,7 +207,15 @@ export function makeThreadSuggestionRpcHandlers(
             messageId: MessageId.make(commandId),
             text: formatSuggestedMessagePrompt(suggestion),
             attachments: [],
-            context: { version: 1, records: [], guest },
+            context: {
+              version: 1,
+              records: [],
+              guest,
+              fideSender: {
+                userId: suggestion.authorUserId,
+                name: suggestion.authorName,
+              },
+            },
             dispatchMode: { type: "queue_after_active" },
             createdBy: "user",
             creationSource: "web",

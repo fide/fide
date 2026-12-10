@@ -163,7 +163,11 @@ describe("makeThreadSuggestionRpcHandlers", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "fide-suggestions-rpc-" });
-        const dispatched: Array<{ readonly commandId: string; readonly text: string }> = [];
+        const dispatched: Array<{
+          readonly commandId: string;
+          readonly text: string;
+          readonly fideSender?: unknown;
+        }> = [];
 
         const makeHandlers = (
           context: ProviderEligibilityContext,
@@ -184,7 +188,11 @@ describe("makeThreadSuggestionRpcHandlers", () => {
                   ),
                 dispatch: (command) => {
                   if (command.type === "message.dispatch") {
-                    dispatched.push({ commandId: command.commandId, text: command.text });
+                    dispatched.push({
+                      commandId: command.commandId,
+                      text: command.text,
+                      fideSender: command.context?.fideSender,
+                    });
                   }
                   return Effect.succeed({
                     commandId: CommandId.make("cmd-1"),
@@ -275,6 +283,10 @@ describe("makeThreadSuggestionRpcHandlers", () => {
                 authorName: "Alice",
                 text: "Please run the test suite",
               }),
+              fideSender: {
+                userId: "workspace_1:user_alice",
+                name: "Alice",
+              },
             },
           ]);
           expect(yield* store.list(THREAD_ID)).toEqual([]);

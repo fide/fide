@@ -157,6 +157,7 @@ import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import { captureFideRpcServices, makeFideRpcHandlers } from "./fide/rpcHandlers.ts";
 import { fideCallerFromRequest, type FideCaller } from "./fide/linkIdentity.ts";
+import { withFideLaunchMessageSender, withFideMessageSender } from "./fide/messageSender.ts";
 import {
   guardTurnCommand,
   makeConnectionProviderTurnGuard,
@@ -2720,16 +2721,19 @@ export const layerWsRpc = (
               : {}),
           }).pipe(
             Effect.andThen(guardTurnCommand(fideTurnGuard, command)),
-            Effect.andThen(
+            Effect.andThen(withFideMessageSender(fideTurnGuard, command)),
+            Effect.flatMap((stampedCommand) =>
               startup
                 .enqueueCommand(
-                  (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
+                  (stampedCommand.type === "prepared-run.retry"
+                    ? threadLaunch.retryPreparation(stampedCommand)
                     : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
+                        ThreadManagementService.withCreationProvenance(stampedCommand, {
                           createdBy: "user",
                           creationSource:
-                            "creationSource" in command ? command.creationSource : "web",
+                            "creationSource" in stampedCommand
+                              ? stampedCommand.creationSource
+                              : "web",
                         }),
                         {
                           managesProviders:
@@ -3032,39 +3036,43 @@ export const layerWsRpc = (
                       }),
                     ),
                     Effect.flatMap((workspaceStrategy) =>
-                      ThreadMessageIntake.launchThread({
-                        commandId: input.commandId,
-                        ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-                        ...(input.reuseExistingThread === undefined
-                          ? {}
-                          : { reuseExistingThread: input.reuseExistingThread }),
-                        projectId: input.projectId,
-                        title: input.title,
-                        ...(input.generateTitle === undefined
-                          ? {}
-                          : { generateTitle: input.generateTitle }),
-                        modelSelection: input.modelSelection,
-                        runtimeMode: input.runtimeMode,
-                        interactionMode: input.interactionMode,
-                        workspaceStrategy,
-                        ...(input.group === undefined ? {} : { group: input.group }),
-                        ...(input.initialMessage === undefined
-                          ? {}
-                          : {
-                              initialMessage: {
-                                ...(input.initialMessage.messageId === undefined
-                                  ? {}
-                                  : { messageId: input.initialMessage.messageId }),
-                                text: input.initialMessage.text,
-                                attachments: input.initialMessage.attachments,
-                                ...(input.initialMessage.context === undefined
-                                  ? {}
-                                  : { context: input.initialMessage.context }),
-                              },
-                            }),
-                        createdBy: "user",
-                        creationSource: input.creationSource ?? "web",
-                      }),
+                      withFideLaunchMessageSender(fideTurnGuard, input.initialMessage).pipe(
+                        Effect.flatMap((stampedInitialMessage) =>
+                          ThreadMessageIntake.launchThread({
+                            commandId: input.commandId,
+                            ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                            ...(input.reuseExistingThread === undefined
+                              ? {}
+                              : { reuseExistingThread: input.reuseExistingThread }),
+                            projectId: input.projectId,
+                            title: input.title,
+                            ...(input.generateTitle === undefined
+                              ? {}
+                              : { generateTitle: input.generateTitle }),
+                            modelSelection: input.modelSelection,
+                            runtimeMode: input.runtimeMode,
+                            interactionMode: input.interactionMode,
+                            workspaceStrategy,
+                            ...(input.group === undefined ? {} : { group: input.group }),
+                            ...(stampedInitialMessage === undefined
+                              ? {}
+                              : {
+                                  initialMessage: {
+                                    ...(stampedInitialMessage.messageId === undefined
+                                      ? {}
+                                      : { messageId: stampedInitialMessage.messageId }),
+                                    text: stampedInitialMessage.text,
+                                    attachments: stampedInitialMessage.attachments,
+                                    ...(stampedInitialMessage.context === undefined
+                                      ? {}
+                                      : { context: stampedInitialMessage.context }),
+                                  },
+                                }),
+                            createdBy: "user",
+                            creationSource: input.creationSource ?? "web",
+                          }),
+                        ),
+                      ),
                     ),
                     Effect.provide(intakeContext),
                     Effect.provideService(FideTurnGate, fideTurnGate),

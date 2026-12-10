@@ -37,6 +37,8 @@ export const FideProviderEligibilityResult = Schema.Struct({
   restricted: Schema.Boolean,
   /** Whether this environment has a recorded owner who can approve suggested messages. */
   hasOwner: Schema.Boolean,
+  /** Verified caller identity on a Shared environment, for matching sender attribution. */
+  callerUserId: Schema.optional(Schema.NullOr(Schema.String)),
   /** Every enabled provider instance; all allowed when `restricted` is false. */
   providers: Schema.Array(FideProviderEligibility),
 });

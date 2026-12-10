@@ -13,13 +13,13 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
-import { guestBubbleClassName } from "~/components/chat/guestMessageStyle";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { FideSenderName, fideSenderBubbleClassName } from "../senderStyle";
 import { useFideProviderEligibility } from "../useFideProviderEligibility";
 import {
   resolveThreadSuggestionCommand,
@@ -113,15 +113,17 @@ export function FidePendingSuggestions({
         const busy = busyIds.has(suggestion.id);
         const isMine =
           snapshot.callerUserId !== null && suggestion.authorUserId === snapshot.callerUserId;
+        const sender = {
+          userId: suggestion.authorUserId,
+          name: suggestion.authorName,
+        };
         return (
           <li key={suggestion.id} className="flex flex-col items-end gap-1">
-            <p className="me-1 text-2xs text-guest-foreground">
-              {suggestion.authorName} · suggested
-            </p>
+            <FideSenderName sender={sender} suffix="suggested" />
             <div
               className={cn(
                 "flex min-w-0 max-w-[80%] flex-col gap-2 rounded-2xl p-3 text-foreground",
-                guestBubbleClassName(true),
+                fideSenderBubbleClassName(sender, true),
               )}
             >
               <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">

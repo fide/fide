@@ -44,6 +44,8 @@ export function deriveDraftSuggestionTitle(text: string): string {
 }
 
 export interface FideSuggestModeHandle {
+  readonly isSharedEnvironment: boolean;
+  readonly callerUserId: string | null;
   readonly isSuggesting: boolean;
   readonly isSubmitting: boolean;
   readonly submitSuggestion: (input: {
@@ -63,6 +65,11 @@ export function useFideSuggestMode(input: {
   const eligibility = useFideProviderEligibility(input.environmentId);
   const submit = useAtomCommand(submitThreadSuggestionCommand, { reportFailure: false });
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const isSharedEnvironment =
+    eligibility.status === "loaded" && eligibility.result.accessScope === "shared";
+  const callerUserId =
+    eligibility.status === "loaded" ? (eligibility.result.callerUserId ?? null) : null;
 
   const isSuggesting =
     input.threadId !== null &&
@@ -125,6 +132,8 @@ export function useFideSuggestMode(input: {
   };
 
   return {
+    isSharedEnvironment,
+    callerUserId,
     isSuggesting,
     isSubmitting,
     submitSuggestion,
