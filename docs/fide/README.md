@@ -8,7 +8,7 @@ Welcome to Fide. Fide is the shared workspace and control plane for coding agent
 
 ## How Fide works
 
-Fide gives the coding agents running on your computers, servers, or cloud sandboxes one fast, unified interface on the web ([fide.work](https://fide.work)), desktop, and mobile.
+Fide gives the coding agents running on your computers, servers, or cloud sandboxes one fast, unified interface on the web ([fide.work](https://fide.work)) and desktop.
 
 ![Desktop, web, and phone clients connect to the Fide server on your host, which drives the coding agents installed there; agents talk directly to your provider](./images/how-it-works.svg)
 
@@ -74,7 +74,7 @@ Fide gives the coding agents running on your computers, servers, or cloud sandbo
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
 - [Text generation models](./text-generation.md) — Fast/cheap API models for titles, commits, PR descriptions, and voice cleanup.
-- [MCP servers and skills](./tools.md) — Adding MCP servers to agent sessions and hiding skills, in `settings.json`.
+- [MCP servers and skills](./tools.md) — Managing standalone and provider-native MCP servers, skills, built-in Fide tool toggles, cross-project boundaries, and `settings.json` overrides.
 - [Appearance and themes](./appearance.md) — Built-in themes, custom palettes/CSS, background images, LaTeX math, and environment themes.
 - [Custom frontends on desktop](./custom-frontends.md) — Trying a live dev server or local build folder inside the Fide desktop window.
 - [Keybindings](./keybindings.md) — Shortcuts, `keybindings.json` syntax, `when` conditions, and hardware keyboards.

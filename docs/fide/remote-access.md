@@ -10,7 +10,8 @@ Fide Connect links your host to your other devices without router port-forwardin
 
 - **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **Fide Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `fide up` (or `fide connect` / `fide up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `fide status [--json]`.
-- **Other devices**: Sign in at [fide.work](https://fide.work) and pick the environment.
+- **Personal or Shared access**: On the approval page, pick the workspace and choose **Personal** (only you) or **Shared** (workspace owners only; every member in that workspace). You can switch between **Personal** and **Shared** anytime under **Sharing & access**—see [Personal and Shared access](./environments.md#personal-and-shared-access).
+- **Other devices**: Sign in at [fide.work](https://fide.work) and pick the environment. To rename an environment across devices, choose **Rename…** from its menu in **Settings → Environments**, run `fide environment name "Big Box"` on the host, or set `"environmentName"` in `userdata/settings.json`.
 
 ### Approve new devices
 
@@ -26,6 +27,8 @@ By default, any device signed into your Fide account can connect. Turn on **Requ
 ### Reach one machine several ways
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, Fide Connect). Fide automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Environments** (**Add route**).
+
+Routes Fide discovers for an environment linked through Fide Connect still sign in through Fide Connect, so they stop working if Fide Connect is unreachable. Choose **Pair directly** on a route while connected to make it independent; the host then lists this device under **Sharing & access**, where you can revoke it anytime.
 
 ### Tailscale HTTPS
 
@@ -101,7 +104,7 @@ Over a link with less than full access, the thread arrives limited the way that 
 Manage pairing links and active client sessions in **Settings → Sharing & access** or via `fide auth --help`.
 
 - **Scoped tokens & editing permissions**: In **Settings → Sharing & access → Create pairing link**, pick a preset (**Read only**, **Standard**, or **Full access**) or customize individual permissions grouped under **Read**, **Write & operate**, and **Administration** (permissions your current session doesn't hold appear disabled). From the CLI, pass `--scope <scope>` (repeatable) to `fide pair`, `fide auth pairing create`, or `fide auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`, `relay:configure`). To change another client's permissions later on a Fide server, expand **Authorized clients** in **Settings → Sharing & access** and click **Edit**—changes apply immediately without re-pairing (you can only grant permissions your own session holds, and you cannot edit your current device's session).
-- **Deregister from Fide Connect**: Open your account menu → **Fide Connect → Deregister** (or `fide connect unlink` / `fide connect logout` on CLI hosts). Idle tunnels are automatically cleaned up after 5–10 minutes offline and recreated on reconnect (hosts on older versions offline for 7+ days need an update first).
+- **Unlink from Fide Connect**: Open **Settings → Environments** and unlink the machine from its menu (or run `fide connect unlink` / `fide connect logout` on CLI hosts). Idle tunnels are automatically cleaned up after 5–10 minutes offline and recreated on reconnect (hosts on older versions offline for 7+ days need an update first).
 - Treat pairing URLs and codes as passwords—never paste them into logs or screenshots.
 
 ## Desktop app as a remote only

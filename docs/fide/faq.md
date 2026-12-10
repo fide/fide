@@ -8,11 +8,11 @@ Bring your own: Claude Code, Codex, Grok Build, OpenCode, Google Antigravity, Ki
 
 ## How does Fide relate to T3 Code?
 
-Fide is a proud fork of [T3 Code](https://github.com/pingdotgg/t3code) and stays compatible with stock T3 Code servers. Fide adds shared [workspaces](./workspaces.md), BYOK [cloud sandboxes](./environments.md) (Boat, Fly.io Sprites, and E2B), and cross-provider [plugins](./plugins.md).
+Fide is a proud fork of [T3 Code](https://github.com/pingdotgg/t3code) and stays compatible with stock T3 Code servers. Fide adds shared [workspaces](./workspaces.md), BYOK [cloud sandboxes](./environments.md) (Boat, Fly.io Sprites, and E2B), cross-provider [plugins](./plugins.md), granular [tool controls](./tools.md), and [A2A](./a2a.md) / [Client SDK](./custom-clients.md) APIs.
 
 ## Can I use Fide with my Claude Code or Codex subscription?
 
-Yes. Fide uses the provider CLIs and sign-ins installed on your environment, staying within the terms of service of Claude Code, Codex, Google Antigravity, Grok Build, and official ACP bindings.
+Yes, on **Personal** environments and your own machines. Fide uses the provider CLIs and sign-ins installed on your environment, staying within the terms of service of Claude Code, Codex, Google Antigravity, Grok Build, and official ACP bindings. On **Shared** environments and for **Environment API keys** (Client SDK or A2A), use a usage-billed provider such as an API key, Amazon Bedrock, or Google Vertex AI—see [Provider access on shared environments](./environments.md#provider-access-on-shared-environments).
 
 ## How much does Fide cost?
 
