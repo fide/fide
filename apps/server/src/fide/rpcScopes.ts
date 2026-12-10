@@ -64,6 +64,8 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fideToolsSetBuiltinPolicy]: AuthSettingsWriteScope,
   // The handler also limits the new scopes to the caller's own.
   [WS_METHODS.fideAuthUpdateClientSessionScopes]: AuthAccessWriteScope,
+  // Unsharing cuts teammates off; the handler also requires the owner.
+  [WS_METHODS.fideAccessSetMode]: AuthAccessWriteScope,
   // The caller's own provider eligibility, which the model picker and provider setup show.
   [WS_METHODS.fideProvidersEligibility]: AuthOrchestrationReadScope,
   // Pending teammate message suggestions on shared environments.

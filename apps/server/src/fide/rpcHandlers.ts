@@ -1,4 +1,5 @@
 import {
+  type FideAccessSetModeInput,
   FideAuthError,
   FideBuiltinToolsError,
   type FideAuthUpdateClientSessionScopesInput,
@@ -15,11 +16,14 @@ import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import type * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { setEnvironmentAccessModeAsCaller } from "./accessMode.ts";
 import { ClientAccessStore } from "./client/ClientAccessStore.ts";
 import { OAuthAudienceStore } from "./auth/OAuthAudienceStore.ts";
 import { makeClientAccessRpcHandlers } from "./client/ClientAccessRpc.ts";
@@ -77,6 +81,11 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
   const { currentSession, projectStore, providerRegistry, threadManagement, turnGuard, turnGate } =
     input;
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  const accessModeServices = {
+    secrets: yield* ServerSecretStore.ServerSecretStore,
+    sessions: yield* SessionStore.SessionStore,
+    environmentAuth,
+  };
   const config = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const hostEnvironment = yield* HostProcess.Environment;
@@ -159,6 +168,26 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
                 error._tag === "ServerAuthClientSessionScopesRejectedError"
                   ? error.message
                   : "Fide couldn't update this session's permissions.",
+            }),
+        ),
+      ),
+    [WS_METHODS.fideAccessSetMode]: (input: FideAccessSetModeInput) =>
+      turnGuard.readContext.pipe(
+        Effect.flatMap((context) =>
+          setEnvironmentAccessModeAsCaller(accessModeServices, context, input.accessMode),
+        ),
+        Effect.tapError((error) =>
+          error._tag === "FideAccessModeError"
+            ? Effect.void
+            : Effect.logError("Failed to change this environment's access mode.", error),
+        ),
+        Effect.mapError(
+          (error) =>
+            new FideAuthError({
+              message:
+                error._tag === "FideAccessModeError"
+                  ? error.message
+                  : "Fide couldn't change who can access this environment.",
             }),
         ),
       ),

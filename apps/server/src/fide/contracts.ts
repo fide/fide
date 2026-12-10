@@ -69,6 +69,13 @@ export const PairingCreateInput = Schema.Struct({
 });
 export type PairingCreateInput = typeof PairingCreateInput.Type;
 
+// Applied after the relay has moved the link; `ownerUserId` is `workspace_<id>:user_<id>`.
+export const AccessSetModeInput = Schema.Struct({
+  accessMode: Schema.Literals(["personal", "shared"]),
+  ownerUserId: Schema.NonEmptyString,
+});
+export type AccessSetModeInput = typeof AccessSetModeInput.Type;
+
 export const T3RpcInput = Schema.Struct({ method: Schema.String, payload: Schema.Unknown });
 export type T3RpcInput = typeof T3RpcInput.Type;
 
@@ -79,6 +86,7 @@ export const ServiceResult = Schema.Union([
     providers: Schema.Array(ManagedProvider),
   }),
   Schema.Struct({ operation: Schema.Literal("pairing.create"), pairing: ServicePairing }),
+  Schema.Struct({ operation: Schema.Literal("access.setMode"), revokedSessions: Schema.Number }),
   Schema.Struct({
     operation: Schema.Literal("t3.rpc"),
     ok: Schema.Literal(true),
@@ -104,6 +112,11 @@ export const EnvironmentRequest = Schema.Union([
     ...requestBase,
     operation: Schema.Literal("pairing.create"),
     input: PairingCreateInput,
+  }),
+  Schema.Struct({
+    ...requestBase,
+    operation: Schema.Literal("access.setMode"),
+    input: AccessSetModeInput,
   }),
   Schema.Struct({ ...requestBase, operation: Schema.Literal("t3.rpc"), input: T3RpcInput }),
 ]);

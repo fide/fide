@@ -1,0 +1,190 @@
+import type { AuthSessionId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import { CLOUD_CONNECT_SUBJECT } from "../auth/EnvironmentAuth.ts";
+import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import type * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import type * as SessionStore from "../auth/SessionStore.ts";
+import {
+  accessScopeForLink,
+  forgetCaller,
+  isMemberSession,
+  readCallerRecord,
+  readLinkRecord,
+  recordCaller,
+  writeLinkRecord,
+} from "./linkIdentity.ts";
+import type { AccessSetModeInput } from "./contracts.ts";
+import {
+  providerEligibilityExemption,
+  type ProviderEligibilityContext,
+} from "./providerEligibility.ts";
+import type { OperationOutcome } from "./requestServer.ts";
+
+// Applied after the relay moves the link, so mint proofs, the provider guard and eligibility follow
+// at once. Revoked sessions close their sockets (ws.ts races each on `awaitInvalidation`).
+
+export type FideAccessMode = "personal" | "shared";
+
+export class FideAccessModeError extends Schema.TaggedError<FideAccessModeError>()(
+  "FideAccessModeError",
+  { message: Schema.String },
+) {}
+
+export interface AccessModeServices {
+  readonly secrets: ServerSecretStore.ServerSecretStore["Service"];
+  readonly sessions: SessionStore.SessionStore["Service"];
+  readonly environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"];
+}
+
+const reject = (message: string) => Effect.fail(new FideAccessModeError({ message }));
+
+const workspaceOfMember = (memberUserId: string): string | null =>
+  /^(workspace_[^:]+):user_[^:]+$/.exec(memberUserId)?.[1] ?? null;
+
+/** The member who owns the link this server answers for; null when it has no owner on record. */
+export const currentLinkOwner = Effect.fn("fide.accessMode.currentLinkOwner")(function* (
+  secrets: AccessModeServices["secrets"],
+) {
+  const { relayLinkUserId, owner } = yield* readLinkRecord(secrets);
+  const linkUserId = relayLinkUserId ?? owner?.linkUserId ?? null;
+  switch (accessScopeForLink(linkUserId)) {
+    case "personal":
+      return linkUserId;
+    case "shared":
+      return owner !== null && owner.linkUserId === linkUserId ? owner.ownerUserId : null;
+    case "local":
+      return null;
+  }
+});
+
+/**
+ * Applies `accessMode` for `ownerUserId` (`workspace_<id>:user_<id>`). Unsharing revokes each
+ * member session not proven to be the owner's: a recorded teammate, or a relay session with no
+ * recorded caller while the link was `Shared`. Sharing records every existing member session as
+ * the owner's, since only the owner could open one on a `Personal` link.
+ */
+export const setEnvironmentAccessMode = Effect.fn("fide.accessMode.set")(function* (
+  services: AccessModeServices,
+  input: { readonly accessMode: FideAccessMode; readonly ownerUserId: string },
+) {
+  const { secrets, sessions, environmentAuth } = services;
+  const { accessMode, ownerUserId } = input;
+  const workspaceUserId = workspaceOfMember(ownerUserId);
+  if (workspaceUserId === null) {
+    return yield* reject(`"${ownerUserId}" is not a Fide workspace member.`);
+  }
+  const { relayLinkUserId, owner } = yield* readLinkRecord(secrets);
+  const currentLinkUserId = relayLinkUserId ?? owner?.linkUserId ?? null;
+  if (
+    currentLinkUserId !== null &&
+    currentLinkUserId !== workspaceUserId &&
+    currentLinkUserId !== ownerUserId
+  ) {
+    return yield* reject("This environment is linked to a different workspace or owner.");
+  }
+  if (
+    currentLinkUserId === workspaceUserId &&
+    owner?.linkUserId === workspaceUserId &&
+    owner.ownerUserId !== null &&
+    owner.ownerUserId !== ownerUserId
+  ) {
+    return yield* reject("This environment belongs to another workspace member.");
+  }
+  const wasShared = currentLinkUserId === workspaceUserId;
+
+  const teammateKeys = new Map<string, number>();
+  const unkeyedTeammates: Array<AuthSessionId> = [];
+  for (const session of yield* sessions.listActive()) {
+    if (!isMemberSession(session.subject)) continue;
+    const thumbprint = Option.getOrUndefined(
+      yield* sessions.proofKeyThumbprintOf(session.sessionId),
+    );
+    if (accessMode === "shared") {
+      if (!wasShared && thumbprint !== undefined) {
+        yield* recordCaller(secrets, {
+          proofKeyThumbprint: thumbprint,
+          linkUserId: workspaceUserId,
+          callerUserId: ownerUserId,
+        });
+      }
+      continue;
+    }
+    const caller =
+      thumbprint === undefined ? Option.none() : yield* readCallerRecord(secrets, thumbprint);
+    const callerUserId =
+      Option.isSome(caller) && caller.value.linkUserId === workspaceUserId
+        ? caller.value.callerUserId
+        : null;
+    const teammate =
+      callerUserId !== null
+        ? callerUserId !== ownerUserId
+        : wasShared && session.subject === CLOUD_CONNECT_SUBJECT;
+    if (!teammate) continue;
+    if (thumbprint === undefined) unkeyedTeammates.push(session.sessionId);
+    else teammateKeys.set(thumbprint, (teammateKeys.get(thumbprint) ?? 0) + 1);
+  }
+
+  // Revoked before the link record moves, so a failure leaves the mode unchanged for a retry.
+  let revokedSessions = 0;
+  for (const sessionId of unkeyedTeammates) {
+    if (yield* environmentAuth.revokeSession(sessionId)) revokedSessions += 1;
+  }
+  for (const [thumbprint, count] of teammateKeys) {
+    // Takes the device's trust too, so it can't mint itself a new session.
+    yield* environmentAuth.revokeConnectDevice(thumbprint);
+    yield* forgetCaller(secrets, thumbprint);
+    revokedSessions += count;
+  }
+
+  yield* writeLinkRecord(secrets, {
+    linkUserId: accessMode === "shared" ? workspaceUserId : ownerUserId,
+    ownerUserId,
+    relayLinked: relayLinkUserId !== null,
+  });
+  return { revokedSessions };
+});
+
+/** `fide.access.setMode` for a connected client: the owner (or someone at the machine) only. */
+export const setEnvironmentAccessModeAsCaller = Effect.fn("fide.accessMode.setAsCaller")(function* (
+  services: AccessModeServices,
+  context: ProviderEligibilityContext,
+  accessMode: FideAccessMode,
+) {
+  if (providerEligibilityExemption(context) === null) {
+    return yield* reject("Only this environment's owner can change who can access it.");
+  }
+  const ownerUserId = yield* currentLinkOwner(services.secrets);
+  if (ownerUserId === null) {
+    return yield* reject("This environment has no Fide workspace owner on record.");
+  }
+  return yield* setEnvironmentAccessMode(services, { accessMode, ownerUserId });
+});
+
+/** The control plane's `access.setMode` operation; Convex sends it after moving the relay link. */
+export const runAccessSetModeOperation = (
+  services: AccessModeServices,
+  input: AccessSetModeInput,
+): Effect.Effect<OperationOutcome> =>
+  setEnvironmentAccessMode(services, input).pipe(
+    Effect.tapError((cause) =>
+      cause._tag === "FideAccessModeError"
+        ? Effect.void
+        : Effect.logError("Failed to change this environment's access mode.", cause),
+    ),
+    Effect.map(({ revokedSessions }): OperationOutcome => ({
+      ok: true,
+      result: { operation: "access.setMode", revokedSessions },
+    })),
+    Effect.catch((cause) =>
+      Effect.succeed<OperationOutcome>({
+        ok: false,
+        message:
+          cause._tag === "FideAccessModeError"
+            ? cause.message
+            : "Could not change who can access this environment.",
+      }),
+    ),
+  );

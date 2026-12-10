@@ -266,6 +266,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.fideToolsGetBuiltinPolicy]: "server",
   [WS_METHODS.fideToolsSetBuiltinPolicy]: "server",
   [WS_METHODS.fideAuthUpdateClientSessionScopes]: "server",
+  [WS_METHODS.fideAccessSetMode]: "server",
   [WS_METHODS.fideProvidersEligibility]: "server",
   [WS_METHODS.fideSuggestionsSubscribe]: "orchestration",
   [WS_METHODS.fideSuggestionsSubscribeSummary]: "orchestration",

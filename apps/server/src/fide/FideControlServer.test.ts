@@ -171,6 +171,41 @@ describe("FideControlServer", () => {
     expect(laterRes).toMatchObject({ ok: true, result: { operation: "t3.rpc", ok: true } });
   });
 
+  it("decodes a signed `access.setMode` request and answers with its revoked sessions", async () => {
+    const fide = generateSigningKey();
+    const environmentId = "environment_test0000000001";
+    const now = 1_700_000_000_000;
+    const received: Array<unknown> = [];
+    const handle = createRequestHandler({
+      environmentId,
+      serverKey: generateSigningKey().privateKey,
+      fideKey: fide.publicKey,
+      now: () => now,
+      run: async (req) => {
+        received.push(req.operation === "access.setMode" ? req.input : req.operation);
+        return { ok: true, result: { operation: "access.setMode", revokedSessions: 2 } };
+      },
+    });
+    const send = async (input: Record<string, unknown>, nonce: string) => {
+      const body = JSON.stringify({
+        environmentId,
+        operation: "access.setMode",
+        input,
+        nonce,
+        expiresAt: now + 10_000,
+      });
+      return handle(body, signMessage(fide.privateKey, body));
+    };
+
+    const input = { accessMode: "personal", ownerUserId: "workspace_acme:user_alice" };
+    expect(JSON.parse((await send(input, "n1")).body!)).toMatchObject({
+      ok: true,
+      result: { operation: "access.setMode", revokedSessions: 2 },
+    });
+    expect((await send({ ...input, accessMode: "public" }, "n2")).status).toBe(400);
+    expect(received).toEqual([input]);
+  });
+
   it("rejects unknown, streaming, and invalid-payload RPC requests before touching WS", async () => {
     const unknown = await Effect.runPromise(
       validateRpcRequest({ method: "nonexistent.method", payload: {} }),

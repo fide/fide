@@ -129,6 +129,64 @@ export const recordMintIdentity = Effect.fn("fide.linkIdentity.recordMintIdentit
       );
 });
 
+/** Sessions a workspace member opens: relay (T3 Connect) mints and direct sandbox pairings. */
+export const isMemberSession = (subject: string): boolean =>
+  subject === CLOUD_CONNECT_SUBJECT || subject === PAIRING_LINK_SUBJECT;
+
+/** The relay link's subject, and the owner record a relay mint or direct sandbox pairing left. */
+export const readLinkRecord = Effect.fn("fide.linkIdentity.readLinkRecord")(function* (
+  secrets: Secrets,
+) {
+  const relayLinkUserId = yield* readText(secrets, CLOUD_LINKED_USER_ID);
+  const owner = Option.getOrNull(decodeOwner(yield* readText(secrets, OWNER_SECRET)));
+  return { relayLinkUserId, owner };
+});
+
+/**
+ * Points this server at `linkUserId` owned by `ownerUserId`. The relay link's subject moves with it
+ * only when the server is relay-linked, since mint proofs must name the link's current subject.
+ */
+export const writeLinkRecord = Effect.fn("fide.linkIdentity.writeLinkRecord")(function* (
+  secrets: Secrets,
+  input: {
+    readonly linkUserId: string;
+    readonly ownerUserId: string;
+    readonly relayLinked: boolean;
+  },
+) {
+  if (input.relayLinked) {
+    yield* secrets.set(CLOUD_LINKED_USER_ID, textEncoder.encode(input.linkUserId));
+  }
+  yield* secrets.set(
+    OWNER_SECRET,
+    textEncoder.encode(
+      encodeOwner({ linkUserId: input.linkUserId, ownerUserId: input.ownerUserId }),
+    ),
+  );
+});
+
+/** The member recorded for a client proof key, with the link it was recorded for. */
+export const readCallerRecord = (secrets: Secrets, proofKeyThumbprint: string) =>
+  readText(secrets, callerSecretName(proofKeyThumbprint)).pipe(Effect.map(decodeCaller));
+
+export const recordCaller = (
+  secrets: Secrets,
+  input: {
+    readonly proofKeyThumbprint: string;
+    readonly linkUserId: string;
+    readonly callerUserId: string;
+  },
+) =>
+  secrets.set(
+    callerSecretName(input.proofKeyThumbprint),
+    textEncoder.encode(
+      encodeCaller({ linkUserId: input.linkUserId, callerUserId: input.callerUserId }),
+    ),
+  );
+
+export const forgetCaller = (secrets: Secrets, proofKeyThumbprint: string) =>
+  secrets.remove(callerSecretName(proofKeyThumbprint));
+
 /** How a connection reached this server; `isLoopback` is decided where the request is seen. */
 export interface FideCaller {
   readonly session: Pick<AuthenticatedSession, "subject" | "proofKeyThumbprint">;
@@ -169,14 +227,9 @@ export const readCallerContext = Effect.fn("fide.linkIdentity.readCallerContext"
   const isDirectPairing = caller.session.subject === PAIRING_LINK_SUBJECT;
   const rawLinkUserId = yield* readText(secrets, CLOUD_LINKED_USER_ID);
   const owner = decodeOwner(yield* readText(secrets, OWNER_SECRET));
-  // A sandbox paired directly over HTTPS before relay linking still carries its workspace owner record.
+  // A sandbox paired directly over HTTPS before relay linking still carries its owner record.
   const effectiveLinkUserId =
-    rawLinkUserId ??
-    (isDirectPairing &&
-    Option.isSome(owner) &&
-    accessScopeForLink(owner.value.linkUserId) === "shared"
-      ? owner.value.linkUserId
-      : null);
+    rawLinkUserId ?? (isDirectPairing && Option.isSome(owner) ? owner.value.linkUserId : null);
   const accessScope = accessScopeForLink(effectiveLinkUserId);
   if (accessScope !== "shared" || effectiveLinkUserId === null) {
     return {

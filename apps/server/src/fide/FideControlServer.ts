@@ -35,6 +35,7 @@ import * as Socket from "effect/socket/Socket";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import { CLOUD_CLI_DESIRED_LINK_SECRET } from "../cloud/CliState.ts";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerConfig from "../config.ts";
@@ -49,6 +50,7 @@ import {
   environmentSignatureHeader,
   fideBuildFile,
 } from "./contracts.ts";
+import { runAccessSetModeOperation } from "./accessMode.ts";
 import { recordPairingIdentity } from "./linkIdentity.ts";
 import { createRequestHandler, type OperationOutcome } from "./requestServer.ts";
 import {
@@ -278,6 +280,7 @@ export const routeLayer = HttpRouter.use((router) =>
     const serverConfig = yield* ServerConfig.ServerConfig;
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const sessions = yield* SessionStore.SessionStore;
 
     const listenPort =
       httpServer.address._tag === "InetAddressV4" || httpServer.address._tag === "InetAddressV6"
@@ -411,6 +414,9 @@ export const routeLayer = HttpRouter.use((router) =>
               }),
             ),
           );
+
+        case "access.setMode":
+          return runAccessSetModeOperation({ secrets, sessions, environmentAuth }, request.input);
 
         case "providers.list":
           return getControlToken.pipe(
