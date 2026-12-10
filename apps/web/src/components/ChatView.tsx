@@ -3440,12 +3440,16 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
+  const fideSuggestTargetInstanceId =
+    supportsProviderSwitchingViaHandoff && pendingHandoffSelectionUsable
+      ? (pendingHandoffSelection?.instanceId ?? activeProviderInstanceId)
+      : activeProviderInstanceId;
   const fideSuggestMode = useFideSuggestMode({
     environmentId,
     threadId: activeThread?.id ?? null,
     isServerThread,
     isLocalDraftThread,
-    selectedInstanceId: activeProviderInstanceId,
+    selectedInstanceId: fideSuggestTargetInstanceId,
   });
   const fideSuggestions = useFideThreadSuggestions(
     isServerThread && activeThread
