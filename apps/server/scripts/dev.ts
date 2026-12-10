@@ -7,6 +7,15 @@ import * as NodePath from "node:path";
 const serverDir = NodePath.resolve(import.meta.dirname, "..");
 const entry = "src/bin.ts";
 const nodeArgs = ["--import", "../../packages/shared/src/fide/agentTextRegister.ts", entry];
+const reloadMarkerEnv = "FIDE_DEV_RELOAD_MARKER";
+const reloadMarkerPath = NodePath.join(NodeOS.tmpdir(), `fide-dev-reload-${process.pid}.marker`);
+const clearReloadMarker = () => {
+  try {
+    NodeFS.rmSync(reloadMarkerPath, { force: true });
+  } catch {
+    // Best-effort cleanup.
+  }
+};
 const packageDirs = [
   serverDir,
   ...NodeFS.globSync("../../packages/*/package.json", { cwd: serverDir }).map((file) =>
@@ -36,20 +45,27 @@ const isWrittenSinceStart = ([path, event]: [string, NodeFS.WatchEventType]) => 
 };
 
 const start = () => {
+  clearReloadMarker();
   startedAt = Date.now();
   restartPending = false;
   child = NodeChildProcess.spawn(process.execPath, [...nodeArgs, ...process.argv.slice(2)], {
     cwd: serverDir,
     stdio: "inherit",
+    env: {
+      ...process.env,
+      [reloadMarkerEnv]: reloadMarkerPath,
+    },
   });
   child.on("error", (error) => console.error(error));
   child.on("exit", (code, signal) => {
     child = undefined;
     if (stopping) {
+      clearReloadMarker();
       process.exitCode = code ?? (signal === null ? 1 : 128 + NodeOS.constants.signals[signal]);
       return;
     }
     if (restartPending) return start();
+    clearReloadMarker();
     console.log(
       `[dev] '${entry}' exited (${signal ?? code}). Waiting for file changes before restarting...`,
     );
@@ -64,6 +80,12 @@ const flush = () => {
   console.log(`[dev] Restarting '${entry}': ${NodePath.relative(serverDir, changed)} changed`);
   if (!child) return start();
   restartPending = true;
+  // Signal a watch reload so `releaseManagedTunnelOnShutdown` reuses the tunnel across restarts.
+  try {
+    NodeFS.writeFileSync(reloadMarkerPath, "");
+  } catch {
+    // Fall back to releasing the tunnel on shutdown if the marker cannot be written.
+  }
   child.kill("SIGTERM");
 };
 
@@ -122,6 +144,7 @@ const watchers = packageDirs.flatMap((dir) => {
 const stop = (signal: NodeJS.Signals) => {
   stopping = true;
   clearTimeout(debounce);
+  clearReloadMarker();
   for (const watcher of watchers) watcher.close();
   if (child) child.kill(signal);
 };

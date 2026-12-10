@@ -116,6 +116,7 @@ import {
   parseManagedEndpointLocalOrigin,
 } from "./linkChecks.ts";
 import { desktopUpdateRestartPending, pendingUpdateHandoffExists } from "./updateHandoff.ts";
+import { devReloadPending } from "../fide/devReloadMarker.ts";
 import * as FideLinkIdentity from "../fide/linkIdentity.ts";
 
 const CLOUD_MINT_NONCE_PREFIX = "cloud-mint-nonce-";
@@ -1333,6 +1334,10 @@ const make = Effect.gen(function* () {
       (yield* withRuntimeFiles(pendingUpdateHandoffExists))
     ) {
       yield* Effect.logInfo("Keeping the managed tunnel across the update restart");
+      return false;
+    }
+    if (yield* withRuntimeFiles(devReloadPending)) {
+      yield* Effect.logInfo("Keeping the managed tunnel across the dev reload");
       return false;
     }
     const relayUrl = yield* requireRelayUrl.pipe(Effect.option);
