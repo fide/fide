@@ -7,6 +7,9 @@ describe("toFideUiText", () => {
     expect(toFideUiText("Sign in to T3 Connect, then reopen T3 Code.")).toBe(
       "Sign in to Fide Connect, then reopen Fide.",
     );
+    expect(toFideUiText("Use at your own risk. T3 Tools’ liability is limited.")).toBe(
+      "Use at your own risk. Fide’s liability is limited.",
+    );
   });
 
   it("renames the bare T3 phrases users read", () => {

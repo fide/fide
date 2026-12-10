@@ -37,6 +37,8 @@ const UI_TEXT_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
     "Fide $1",
   ],
   [/\bWhen true, T3 stops\b/g, "When true, Fide stops"],
+  [/\bT3 Tools’/g, "Fide’s"],
+  [/\bT3 Tools'/g, "Fide's"],
   [/\bthe T3 team\b/g, "the Fide team"],
   [/\ba T3 tool\b/g, "a Fide tool"],
   [/\bnpx t3@latest\b/g, "npx fide@latest"],

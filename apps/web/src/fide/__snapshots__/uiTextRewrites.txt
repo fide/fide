@@ -1279,6 +1279,9 @@ apps/desktop/src/window/DesktopApplicationMenu.ts
 apps/desktop/src/window/DesktopFrontendPages.ts
   - "T3 Code will load this frontend at startup. Switch back anytime from View."
   + "Fide will load this frontend at startup. Switch back anytime from View."
+apps/desktop/src/window/DesktopFrontendPages.ts
+  - "Use at your own risk. T3 Tools’ liability is limited."
+  + "Use at your own risk. Fide’s liability is limited."
 apps/desktop/src/wsl/DesktopWslBackend.ts
   - "Another T3 Code server is using this distro's T3 home, or an older background service is set up for it. Stop that server or pair with it, or try `t3 update` in the distro. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI in the distro. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command."
   + "Another Fide server is using this distro's Fide home, or an older background service is set up for it. Stop that server or pair with it, or try `fide update` in the distro. If the older launcher cannot update, run `fide service uninstall` and optionally reinstall with `fide service install` from a current CLI in the distro. Use `npx fide@latest` if `fide` is missing or outdated, and pass `--base-dir` with the service's Fide home to each command."

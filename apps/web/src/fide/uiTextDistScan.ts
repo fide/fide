@@ -69,6 +69,7 @@ const STOCK_T3_LITERALS_BY_CHUNK: Readonly<Record<string, ReadonlyArray<string>>
   ConnectionsSettings: ["T3 Code", "T3 Code Desktop", "T3 Code CLI", "t3 pair"],
   FideWelcomeDialog: ["t3 pair", " for T3 Code):"],
   FideWorkspaceDialog: ["t3 pair", " for T3 Code):"],
+  ToolsSettings: ["T3 Code"],
   "_chat.settings.tools": ["T3 Code"],
 };
 
