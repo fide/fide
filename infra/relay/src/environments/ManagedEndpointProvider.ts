@@ -1312,8 +1312,8 @@ const make = Effect.gen(function* () {
       // keep serving a hostname that connect and status checks reject.
       if (
         !FideManagedEndpointNames.matchesStageAndZone(
+          { namespace: cf.namespace, baseDomain: cf.baseDomain },
           { hostname, tunnelName },
-          { hostname: requestedHostname, tunnelName: requestedTunnelName },
         )
       ) {
         return yield* new ManagedEndpointProvisioningFailed({
