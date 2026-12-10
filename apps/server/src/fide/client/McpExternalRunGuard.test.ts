@@ -231,7 +231,7 @@ it.effect.each(guardedCalls)(
       const text = yield* callAs(keyWithAccess("approval-required"), name, args);
       assert.include(text, "above this caller's approval-required");
       assert.deepStrictEqual(started, []);
-    }).pipe(Effect.provide(threadTools(started)), Effect.provide(fakeRegistry().layer));
+    }).pipe(Effect.provide(Layer.provideMerge(threadTools(started), fakeRegistry().layer)));
   },
 );
 
@@ -242,7 +242,7 @@ it.effect.each(guardedCalls)(
     return Effect.gen(function* () {
       const text = yield* callAs(keyWithAccess("full-access"), name, args);
       assert.deepStrictEqual(started, [expected], text);
-    }).pipe(Effect.provide(threadTools(started)), Effect.provide(fakeRegistry().layer));
+    }).pipe(Effect.provide(Layer.provideMerge(threadTools(started), fakeRegistry().layer)));
   },
 );
 
@@ -255,5 +255,5 @@ it.effect("tracks a key's attachment send and holds its slot, like a plain send"
     assert.deepStrictEqual(registry.state.tracked, [runId]);
     assert.include(yield* callAs(keyCaller, "t3_thread_send_attachments", send), "one at a time");
     assert.deepStrictEqual(started, ["thread.send"]);
-  }).pipe(Effect.provide(threadTools(started)), Effect.provide(registry.layer));
+  }).pipe(Effect.provide(Layer.provideMerge(threadTools(started), registry.layer)));
 });

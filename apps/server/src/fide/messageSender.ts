@@ -69,7 +69,7 @@ export function withFideMessageSender(
 export function withFideLaunchMessageSender<
   T extends { readonly context?: OrchestrationMessageContext | undefined },
 >(guard: ProviderTurnGuard, initialMessage: T | undefined): Effect.Effect<T | undefined> {
-  if (initialMessage === undefined) return Effect.succeed(undefined);
+  if (initialMessage === undefined) return Effect.undefined;
   return guard.readContext.pipe(
     Effect.orElseSucceed(() => null),
     Effect.map((callerContext) => {

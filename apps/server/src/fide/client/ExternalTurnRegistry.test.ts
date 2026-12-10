@@ -123,7 +123,7 @@ it.effect("allows one personal-OAuth external turn at a time until the slot is r
     const release = yield* registry.acquirePersonalOAuthSlot({ instanceId: claude, leaseId: "a" });
     const second = yield* registry
       .acquirePersonalOAuthSlot({ instanceId: claude, leaseId: "b" })
-      .pipe(Effect.flip);
+      .pipe(Effect.asVoid, Effect.flip);
     assert.instanceOf(second, PersonalOAuthConcurrencyError);
 
     yield* release;
@@ -154,7 +154,7 @@ it.effect("treats an uninspectable credential as personal OAuth", () =>
     const release = yield* registry.acquirePersonalOAuthSlot({ instanceId: claude, leaseId: "a" });
     const second = yield* registry
       .acquirePersonalOAuthSlot({ instanceId: claude, leaseId: "b" })
-      .pipe(Effect.flip);
+      .pipe(Effect.asVoid, Effect.flip);
     assert.instanceOf(second, PersonalOAuthConcurrencyError);
     yield* release;
   }).pipe(Effect.scoped),

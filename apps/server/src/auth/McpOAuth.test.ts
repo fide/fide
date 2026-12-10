@@ -13,7 +13,6 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -461,7 +460,7 @@ it.live(
         Effect.sync(() => {
           recorded.push(entry);
         }),
-      get: () => Effect.succeed(Option.none()),
+      get: () => Effect.succeedNone,
       list: () => Effect.succeed(recorded),
       remove: () => Effect.void,
       retainProjects: () => Effect.void,
