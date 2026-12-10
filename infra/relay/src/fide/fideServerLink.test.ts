@@ -87,6 +87,7 @@ const unusedLinks: EnvironmentLinks.EnvironmentLinks["Service"] = {
   updateLiveActivityPreference: () => Effect.die("unused updateLiveActivityPreference"),
   setHoldWebhooksWhileOffline: () => Effect.void,
   revokeForUser: () => Effect.succeed(false),
+  pruneRevoked: Effect.succeed(0),
 };
 
 const linkedRecord = (
@@ -181,6 +182,7 @@ describe("EnvironmentLinker fideServer requirement", () => {
             create: () => Effect.succeed("t3env_credential_secret"),
             authenticate: () => Effect.succeedNone,
             revokeForEnvironmentPublicKey: () => Effect.succeed(false),
+            pruneRevoked: Effect.succeed(0),
           }),
           Layer.succeed(ManagedEndpointProvider.ManagedEndpointProvider, {
             reconcileOrigin: () => Effect.succeed("ready"),

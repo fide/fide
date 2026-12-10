@@ -333,11 +333,17 @@ export const layerClerkAccountAddresses = Layer.effect(
     const config = yield* RelayConfiguration.RelayConfiguration;
     return AccountAddresses.of({
       verifiedDigests: Effect.fn("AccountAddresses.verifiedDigests")(function* (userId) {
+        const { clerkSecretKey, clerkPublishableKey } = config;
+        if (!clerkSecretKey || !clerkPublishableKey) {
+          return yield* new HostRequestDirectoryError({
+            cause: "Clerk keys are not configured.",
+          });
+        }
         return yield* Effect.tryPromise({
           try: async () => {
             const client = createClerkClient({
-              secretKey: Redacted.value(config.clerkSecretKey),
-              publishableKey: config.clerkPublishableKey,
+              secretKey: Redacted.value(clerkSecretKey),
+              publishableKey: clerkPublishableKey,
             });
             const user = await client.users.getUser(userId);
             return user.emailAddresses
