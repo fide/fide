@@ -1,0 +1,40 @@
+Third-Party Software Notices for the Fide CLI Archive
+=====================================================
+
+Fide itself is licensed under the MIT License; see LICENSE in this directory.
+This archive also bundles the following third-party components:
+
+1. Bundled web client and JavaScript dependencies
+   See client/third-party-licenses.json in this archive for the full manifest
+   of bundled web, server, and asset notices.
+
+2. Native runtime packages in node_modules/
+   Individual packages carry their own LICENSE/NOTICE files inside
+   node_modules/<package>/. Packages whose upstream tarballs omit a LICENSE
+   file include:
+   - @ff-labs/fff-node and @ff-labs/fff-bin-* (https://github.com/dmtrKovalenko/fff)
+     MIT License, Copyright (c) 2025 Dmitriy Kovalenko.
+   - @yuuang/ffi-rs-* (https://github.com/Zhangdroid/ffi-rs)
+     MIT License, Copyright (c) 2019 zhangyuang (see node_modules/ffi-rs/LICENSE).
+   - @cursor/sdk-* (see node_modules/@cursor/sdk/LICENSE.md).
+   - @koromix/koffi-* (see node_modules/koffi/LICENSE.txt).
+   - @statsig/client-core (see node_modules/@statsig/js-client/LICENSE).
+
+3. Embedded Node.js runtime (in the single-executable CLI binary)
+   Node.js is licensed under the MIT License (Copyright Node.js contributors)
+   and includes bundled libraries such as V8, libuv, OpenSSL, llhttp, undici,
+   and zlib. Full upstream notices: https://github.com/nodejs/node/blob/main/LICENSE
+
+4. Statically linked resource monitor (resource-monitor/<target>/t3-resource-monitor)
+   Built from native/resource-monitor/Cargo.lock under MIT and MIT/Apache-2.0
+   dual licenses, including:
+   - sysinfo (MIT, Copyright (c) Guillaume Gomez)
+   - serde, serde_json (MIT OR Apache-2.0, Copyright (c) Serde Developers)
+   - libc (MIT OR Apache-2.0, Copyright (c) The Rust Project Developers)
+   - bitflags, itoa, memchr, zmij (MIT OR Apache-2.0 / Unlicense)
+   - windows, winapi, ntapi on Windows (MIT OR Apache-2.0, Copyright (c) Microsoft Corporation and contributors)
+   - objc2, dispatch2 on macOS (MIT, Copyright (c) Mads Marquart and contributors)
+
+5. Linux libatomic.so.1 (Linux archives only)
+   Bundled under GPL-3.0-or-later WITH GCC-exception-3.1; see
+   lib/libatomic.so.1.LICENSE in this archive for license text and source link.

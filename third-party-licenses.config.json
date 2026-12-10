@@ -240,11 +240,53 @@
       ]
     },
     {
-      "bundles": ["mobile", "web"],
+      "bundles": ["desktop", "mobile", "server", "web"],
       "license": "MIT",
       "name": "T3 Code (upstream)",
       "noticeFile": "LICENSE",
       "sourceUrl": "https://github.com/pingdotgg/t3code"
+    },
+    {
+      "bundles": ["server"],
+      "license": "MIT",
+      "name": "Node.js",
+      "sourceUrl": "https://github.com/nodejs/node",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright Node.js contributors. All rights reserved."],
+          "preamble": [
+            "The Fide CLI executable embeds the Node.js runtime (MIT) and its bundled dependencies (including V8, libuv, OpenSSL, llhttp, undici, and zlib); see https://github.com/nodejs/node/blob/main/LICENSE for full upstream notices."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["desktop", "server"],
+      "license": "MIT AND Apache-2.0",
+      "name": "t3-resource-monitor Rust dependencies",
+      "sourceUrl": "https://github.com/fide/fide/tree/main/native/resource-monitor",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": [
+            "Copyright (c) Guillaume Gomez (sysinfo)",
+            "Copyright (c) Serde Developers (serde, serde_json)",
+            "Copyright (c) 2014-2020 The Rust Project Developers (libc)",
+            "Copyright (c) Microsoft Corporation (windows)",
+            "Copyright (c) Mads Marquart (objc2)"
+          ],
+          "preamble": [
+            "The statically linked t3-resource-monitor helper embeds Rust crates from native/resource-monitor/Cargo.lock under MIT or MIT/Apache-2.0 dual licenses (including sysinfo, serde, serde_json, libc, bitflags, memchr, itoa, zmij, and platform crates windows/winapi/ntapi on Windows and objc2/dispatch2 on macOS)."
+          ]
+        },
+        {
+          "licenseId": "Apache-2.0",
+          "preamble": [
+            "Dual-licensed MIT OR Apache-2.0 crates in native/resource-monitor/Cargo.lock (serde, serde_json, libc, bitflags, windows, winapi, itoa, zmij) may also be used under the Apache License, Version 2.0."
+          ]
+        }
+      ]
     }
   ],
   "packageOverrides": [
