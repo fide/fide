@@ -28,7 +28,9 @@ import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HostRequests from "../environments/HostRequests.ts";
 import * as ManagedEndpointProvider from "../environments/ManagedEndpointProvider.ts";
 import * as ManagedTunnelLimits from "../environments/ManagedTunnelLimits.ts";
+import { PgDialect } from "drizzle-orm/pg-core";
 import * as HookInbox from "../hooks/HookInbox.ts";
+import { relayEnvironmentLinks } from "../persistence/schema.ts";
 import * as T3ChatAccounts from "../t3chat/T3ChatAccounts.ts";
 import * as RelayHttpApi from "../http/Api.ts";
 import * as FideAccess from "./fideAccess.ts";
@@ -87,7 +89,7 @@ describe("Fide relay access rules", () => {
   it.effect("omits Fide access metadata for non-workspace subjects", () =>
     Effect.gen(function* () {
       const legacyUser = "user_0123456789abcdef";
-      const links = makeFakeLinks([{ ownerUserId: legacyUser, environmentId: "env-legacy" }]);
+      const links = makeFakeLinks([{ userId: legacyUser, environmentId: "env-legacy" }]);
       const listed = yield* FideAccess.listAccessibleEnvironments(links.service, {
         userId: legacyUser,
       });
@@ -98,7 +100,12 @@ describe("Fide relay access rules", () => {
   );
 });
 
-type FakeLink = { readonly ownerUserId: string; readonly environmentId: string };
+type FakeLink = {
+  readonly userId: string;
+  readonly environmentId: string;
+  readonly recordedOwnerUserId?: string | null;
+  readonly revoked?: boolean;
+};
 
 const environmentRecord = (environmentId: string): RelayClientEnvironmentRecord => ({
   environmentId: EnvironmentId.make(environmentId),
@@ -112,8 +119,8 @@ const environmentRecord = (environmentId: string): RelayClientEnvironmentRecord 
 });
 
 const makeFakeLinks = (initial: ReadonlyArray<FakeLink>) => {
-  const active = new Map(
-    initial.map((link) => [`${link.ownerUserId}|${link.environmentId}`, link]),
+  const rows = new Map(
+    initial.map((link) => [`${link.userId}|${link.environmentId}`, { ...link }]),
   );
   const revoked: Array<string> = [];
   const service = EnvironmentLinks.EnvironmentLinks.of({
@@ -121,39 +128,68 @@ const makeFakeLinks = (initial: ReadonlyArray<FakeLink>) => {
     listDeliveryUsersForEnvironment: () => Effect.die("unused"),
     listForUser: ({ userId }) =>
       Effect.succeed(
-        [...active.values()]
-          .filter((link) => link.ownerUserId === userId)
-          .map((link) => environmentRecord(link.environmentId)),
+        [...rows.values()]
+          .filter((link) => link.userId === userId && link.revoked !== true)
+          .map((link) => ({
+            ...environmentRecord(link.environmentId),
+            ...(link.recordedOwnerUserId !== undefined
+              ? { ownerUserId: link.recordedOwnerUserId }
+              : {}),
+          })),
       ),
-    getForUser: ({ userId, environmentId }) =>
-      Effect.succeed(
-        active.has(`${userId}|${environmentId}`)
-          ? { ...environmentRecord(environmentId), environmentPublicKey: "public-key" }
-          : null,
-      ),
+    getForUser: ({ userId, environmentId, includeRevoked }) =>
+      Effect.sync(() => {
+        const link = rows.get(`${userId}|${environmentId}`);
+        if (!link || (link.revoked === true && includeRevoked !== true)) return null;
+        return {
+          ...environmentRecord(environmentId),
+          environmentPublicKey: "public-key",
+          ...(link.recordedOwnerUserId !== undefined
+            ? { ownerUserId: link.recordedOwnerUserId }
+            : {}),
+        };
+      }),
     findActiveManagedForEnvironment: () => Effect.die("unused"),
     updateLiveActivityPreference: () => Effect.die("unused"),
     setHoldWebhooksWhileOffline: () => Effect.die("unused"),
     revokeForUser: ({ userId, environmentId }) =>
       Effect.sync(() => {
         revoked.push(`${userId}|${environmentId}`);
-        return active.delete(`${userId}|${environmentId}`);
+        const link = rows.get(`${userId}|${environmentId}`);
+        if (!link || link.revoked === true) return false;
+        rows.set(`${userId}|${environmentId}`, { ...link, revoked: true });
+        return true;
       }),
+    pruneRevoked: Effect.succeed(0),
   });
   return {
     service,
     revoked,
-    has: (userId: string, environmentId: string) => active.has(`${userId}|${environmentId}`),
+    has: (userId: string, environmentId: string) => {
+      const link = rows.get(`${userId}|${environmentId}`);
+      return link !== undefined && link.revoked !== true;
+    },
   };
 };
 
 const WORKSPACE_ENV = "env-workspace";
+const ALICE_SHARED_ENV = "env-alice-shared";
+const BOB_SHARED_ENV = "env-bob-shared";
+const ALICE_REVOKED_SHARED_ENV = "env-alice-revoked-shared";
 const ALICE_ENV = "env-alice";
 const BOB_ENV = "env-bob";
-const links = () => [
-  { ownerUserId: WORKSPACE, environmentId: WORKSPACE_ENV },
-  { ownerUserId: ALICE, environmentId: ALICE_ENV },
-  { ownerUserId: BOB, environmentId: BOB_ENV },
+const links = (): ReadonlyArray<FakeLink> => [
+  { userId: WORKSPACE, environmentId: WORKSPACE_ENV, recordedOwnerUserId: null },
+  { userId: WORKSPACE, environmentId: ALICE_SHARED_ENV, recordedOwnerUserId: ALICE },
+  { userId: WORKSPACE, environmentId: BOB_SHARED_ENV, recordedOwnerUserId: BOB },
+  {
+    userId: WORKSPACE,
+    environmentId: ALICE_REVOKED_SHARED_ENV,
+    recordedOwnerUserId: ALICE,
+    revoked: true,
+  },
+  { userId: ALICE, environmentId: ALICE_ENV, recordedOwnerUserId: ALICE },
+  { userId: BOB, environmentId: BOB_ENV, recordedOwnerUserId: BOB },
 ];
 
 const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
@@ -185,20 +221,32 @@ const principal = (
   personalUserId,
 });
 
-// Serves the client API for one principal over fake links; `released` records the owner of each tunnel release.
+const personalCliPrincipal = (userId: string = ALICE): RelayClientPrincipal["Service"] => ({
+  userId,
+  token: "test-cli-token",
+  scope: "manage",
+});
+
+// Serves the client API for one principal over fake links; `released` and `deprovisioned` record which subject was mutated.
 const withClientApi = <A, E, R>(
   caller: RelayClientPrincipal["Service"],
   use: (input: {
     readonly request: (method: string, path: string) => Promise<Response>;
     readonly revoked: ReadonlyArray<string>;
     readonly released: ReadonlyArray<string>;
+    readonly deprovisioned: ReadonlyArray<string>;
   }) => Effect.Effect<A, E, R>,
 ) => {
   const fake = makeFakeLinks(links());
   const released: Array<string> = [];
+  const deprovisioned: Array<string> = [];
   const provider = Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {
     prepareDeprovision: () => Effect.succeed(null),
-    deprovision: () => Effect.succeed(true),
+    deprovision: ({ userId }) =>
+      Effect.sync(() => {
+        deprovisioned.push(userId);
+        return true;
+      }),
     release: ({ userId, environmentId }) =>
       Effect.sync(() => {
         released.push(userId);
@@ -261,6 +309,7 @@ const withClientApi = <A, E, R>(
         ),
       revoked: fake.revoked,
       released,
+      deprovisioned,
     });
   }).pipe(Effect.scoped);
 };
@@ -285,7 +334,12 @@ describe("Fide relay client routes", () => {
         const byId = new Map(
           body.environments.map((environment) => [environment.environmentId, environment]),
         );
-        expect([...byId.keys()].sort()).toEqual([ALICE_ENV, WORKSPACE_ENV]);
+        expect([...byId.keys()].sort()).toEqual([
+          ALICE_ENV,
+          ALICE_SHARED_ENV,
+          BOB_SHARED_ENV,
+          WORKSPACE_ENV,
+        ]);
         expect(byId.get(WORKSPACE_ENV)).toMatchObject({
           accessMode: "shared",
           canManage: false,
@@ -342,7 +396,12 @@ describe("Fide relay client routes", () => {
   it.effect("refuses a connect token unlinking or releasing a workspace environment", () =>
     withClientApi(principal("connect"), ({ request, revoked, released }) =>
       Effect.gen(function* () {
-        for (const path of [unlinkPath(WORKSPACE_ENV), releasePath(WORKSPACE_ENV)]) {
+        for (const path of [
+          unlinkPath(WORKSPACE_ENV),
+          releasePath(WORKSPACE_ENV),
+          unlinkPath(ALICE_SHARED_ENV),
+          releasePath(ALICE_SHARED_ENV),
+        ]) {
           const response = yield* Effect.promise(() => request("DELETE", path));
           expect(response.status).toBe(401);
           expect(yield* Effect.promise(() => response.json())).toMatchObject({
@@ -352,6 +411,62 @@ describe("Fide relay client routes", () => {
         }
         expect(revoked).toEqual([]);
         expect(released).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("lets a Personal CLI manage token release and unlink a Shared link it owns", () =>
+    withClientApi(personalCliPrincipal(ALICE), ({ request, revoked, released, deprovisioned }) =>
+      Effect.gen(function* () {
+        const releasedResponse = yield* Effect.promise(() =>
+          request("DELETE", releasePath(ALICE_SHARED_ENV)),
+        );
+        expect(releasedResponse.status).toBe(200);
+        expect(yield* Effect.promise(() => releasedResponse.json())).toEqual({ ok: true });
+        expect(released).toEqual([WORKSPACE]);
+
+        const unlinked = yield* Effect.promise(() =>
+          request("DELETE", unlinkPath(ALICE_SHARED_ENV)),
+        );
+        expect(unlinked.status).toBe(200);
+        expect(yield* Effect.promise(() => unlinked.json())).toEqual({ ok: true });
+        expect(revoked).toEqual([`${WORKSPACE}|${ALICE_SHARED_ENV}`]);
+        expect(deprovisioned).toEqual([WORKSPACE]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "lets a Personal CLI manage token retry teardown after its Shared link was already revoked",
+    () =>
+      withClientApi(personalCliPrincipal(ALICE), ({ request, revoked, deprovisioned }) =>
+        Effect.gen(function* () {
+          const retry = yield* Effect.promise(() =>
+            request("DELETE", unlinkPath(ALICE_REVOKED_SHARED_ENV)),
+          );
+          expect(retry.status).toBe(200);
+          expect(yield* Effect.promise(() => retry.json())).toEqual({ ok: false });
+          expect(revoked).toEqual([]);
+          expect(deprovisioned).toContain(WORKSPACE);
+        }),
+      ),
+  );
+
+  it.effect("keeps a Personal CLI manage token off teammates' and unowned Shared links", () =>
+    withClientApi(personalCliPrincipal(ALICE), ({ request, revoked, released, deprovisioned }) =>
+      Effect.gen(function* () {
+        for (const envId of [BOB_SHARED_ENV, WORKSPACE_ENV]) {
+          const releaseRes = yield* Effect.promise(() => request("DELETE", releasePath(envId)));
+          expect(releaseRes.status).toBe(200);
+          expect(yield* Effect.promise(() => releaseRes.json())).toEqual({ ok: false });
+
+          const unlinkRes = yield* Effect.promise(() => request("DELETE", unlinkPath(envId)));
+          expect(unlinkRes.status).toBe(200);
+          expect(yield* Effect.promise(() => unlinkRes.json())).toEqual({ ok: false });
+        }
+        expect(revoked).toEqual([]);
+        expect(released).not.toContain(WORKSPACE);
+        expect(deprovisioned).not.toContain(WORKSPACE);
       }),
     ),
   );
@@ -468,5 +583,53 @@ describe("Fide DPoP client authentication", () => {
       expect(FideAccess.canManageOwner(seen!, WORKSPACE)).toBe(false);
       expect(FideAccess.canManageOwner(seen!, ALICE)).toBe(true);
     }),
+  );
+});
+
+describe("EnvironmentLinks.getForUser includeRevoked", () => {
+  it.effect(
+    "filters revoked rows by default and omits the filter when includeRevoked is true",
+    () => {
+      const whereConditions: Array<unknown> = [];
+      const fakeDb = {
+        select: () => ({
+          from: (table: unknown) => {
+            expect(table).toBe(relayEnvironmentLinks);
+            return {
+              where: (condition: unknown) => {
+                whereConditions.push(condition);
+                return {
+                  limit: () => Effect.succeed([]),
+                };
+              },
+            };
+          },
+        }),
+      } as unknown as RelayDb.RelayDb["Service"];
+
+      return Effect.gen(function* () {
+        const envLinks = yield* EnvironmentLinks.EnvironmentLinks;
+        yield* envLinks.getForUser({
+          userId: WORKSPACE,
+          environmentId: ALICE_REVOKED_SHARED_ENV,
+        });
+        yield* envLinks.getForUser({
+          userId: WORKSPACE,
+          environmentId: ALICE_REVOKED_SHARED_ENV,
+          includeRevoked: true,
+        });
+
+        const dialect = new PgDialect();
+        const activeQuery = dialect.sqlToQuery(whereConditions[0] as never);
+        const revokedQuery = dialect.sqlToQuery(whereConditions[1] as never);
+        expect(activeQuery.sql).toContain('"relay_environment_links"."revoked_at" is null');
+        expect(revokedQuery.sql).not.toContain("revoked_at");
+        expect(revokedQuery.params).toEqual([WORKSPACE, ALICE_REVOKED_SHARED_ENV]);
+      }).pipe(
+        Effect.provide(
+          EnvironmentLinks.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb))),
+        ),
+      );
+    },
   );
 });

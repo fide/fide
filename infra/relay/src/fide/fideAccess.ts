@@ -112,6 +112,23 @@ export const findLinkOwner = Effect.fn("relay.fide.find_link_owner")(function* (
 const workspaceOfMember = (userId: string): string | null =>
   /^(workspace_[^:]+):user_[^:]+$/.exec(userId)?.[1] ?? null;
 
+const ownedSharedLink = Effect.fn("relay.fide.owned_shared_link")(function* (
+  links: EnvironmentLinks.EnvironmentLinks["Service"],
+  input: {
+    readonly workspaceUserId: string;
+    readonly memberUserId: string;
+    readonly environmentId: string;
+    readonly includeRevoked?: boolean;
+  },
+) {
+  const link = yield* links.getForUser({
+    userId: input.workspaceUserId,
+    environmentId: input.environmentId,
+    ...(input.includeRevoked === true ? { includeRevoked: true } : {}),
+  });
+  return link !== null && link.ownerUserId === input.memberUserId ? link : null;
+});
+
 /**
  * An access-mode switch moves a link between subjects, but the server's token keeps the one it
  * signed in with. A relink stays on whichever of the caller's subjects holds this environment's
@@ -129,26 +146,28 @@ export const resolveLinkSubject = Effect.fn("relay.fide.resolve_link_subject")(f
   const memberUserId =
     input.personalUserId ?? (workspaceOfMember(input.userId) !== null ? input.userId : undefined);
   const workspaceUserId = memberUserId === undefined ? null : workspaceOfMember(memberUserId);
-  const candidates = [input.userId, memberUserId, workspaceUserId].filter(
-    (userId, index, all): userId is string =>
-      userId !== undefined && userId !== null && all.indexOf(userId) === index,
+  const direct = [input.userId, memberUserId].filter(
+    (userId, index, all): userId is string => userId !== undefined && all.indexOf(userId) === index,
   );
-  for (const userId of candidates) {
+  for (const userId of direct) {
     const link = yield* links.getForUser({ userId, environmentId: input.environmentId });
     if (link === null || link.environmentPublicKey !== input.environmentPublicKey) continue;
-    if (
-      userId === workspaceUserId &&
-      userId !== input.userId &&
-      link.ownerUserId !== memberUserId
-    ) {
-      continue;
-    }
     return {
       userId,
       ...(memberUserId !== undefined && memberUserId !== userId
         ? { personalUserId: memberUserId }
         : {}),
     };
+  }
+  if (workspaceUserId !== null && memberUserId !== undefined && workspaceUserId !== input.userId) {
+    const shared = yield* ownedSharedLink(links, {
+      workspaceUserId,
+      memberUserId,
+      environmentId: input.environmentId,
+    });
+    if (shared !== null && shared.environmentPublicKey === input.environmentPublicKey) {
+      return { userId: workspaceUserId, personalUserId: memberUserId };
+    }
   }
   return {
     userId: input.userId,
@@ -167,8 +186,9 @@ export const resolveLinkOwner = Effect.fn("relay.fide.resolve_link_owner")(funct
 
 /**
  * The owners a destructive request may act on. An active link pins one owner and the caller must be
- * allowed to manage it. With no active link (revoked, awaiting cleanup) it falls to every owner the
- * caller manages, so a retried unlink or release can still finish cleanup.
+ * allowed to manage it. A `Personal` CLI manage token also follows a link switched to `Shared` when
+ * it is that link's recorded owner (including a revoked row awaiting teardown). With no active link
+ * it falls to every owner the caller manages, so a retried unlink or release can finish cleanup.
  */
 export const resolveManageableOwners = Effect.fn("relay.fide.resolve_manageable_owners")(function* (
   links: EnvironmentLinks.EnvironmentLinks["Service"],
@@ -176,13 +196,40 @@ export const resolveManageableOwners = Effect.fn("relay.fide.resolve_manageable_
   environmentId: string,
 ) {
   const ownerUserId = yield* findLinkOwner(links, principal, environmentId);
-  if (ownerUserId === null) {
-    return accessibleUserIds(principal).filter((userId) => canManageOwner(principal, userId));
+  if (ownerUserId !== null) {
+    if (!canManageOwner(principal, ownerUserId)) {
+      return yield* new FideAccessForbidden({ ownerUserId, environmentId });
+    }
+    return [ownerUserId];
   }
-  if (!canManageOwner(principal, ownerUserId)) {
-    return yield* new FideAccessForbidden({ ownerUserId, environmentId });
+  const manageable = accessibleUserIds(principal).filter((userId) =>
+    canManageOwner(principal, userId),
+  );
+  // A Personal CLI token carries no workspace subject; follow a switched Shared link only when
+  // this member owns it (never teammates' links or unowned team sandboxes).
+  const workspaceUserId = principal.scope === "manage" ? workspaceOfMember(principal.userId) : null;
+  if (workspaceUserId !== null && !manageable.includes(workspaceUserId)) {
+    if (
+      (yield* ownedSharedLink(links, {
+        workspaceUserId,
+        memberUserId: principal.userId,
+        environmentId,
+      })) !== null
+    ) {
+      return [workspaceUserId];
+    }
+    if (
+      (yield* ownedSharedLink(links, {
+        workspaceUserId,
+        memberUserId: principal.userId,
+        environmentId,
+        includeRevoked: true,
+      })) !== null
+    ) {
+      return [...manageable, workspaceUserId];
+    }
   }
-  return [ownerUserId];
+  return manageable;
 });
 
 /** Runs `act` for each owner a destructive request may touch; true if any returned true. */
