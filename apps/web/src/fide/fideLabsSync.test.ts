@@ -15,7 +15,7 @@ describe("extractLabsPatch", () => {
         boringSidebarEnabled: true,
         boringSidebarMultilineRows: false,
         guestSharingEnabled: true,
-        linkedEnvironmentsEnabled: false,
+        linkedEnvironmentsEnabled: true,
         promptSuggestionsEnabled: true,
         simlockDeviceHostsEnabled: false,
         fastWorktreeCheckout: true,
@@ -25,7 +25,6 @@ describe("extractLabsPatch", () => {
       boringSidebarEnabled: true,
       boringSidebarMultilineRows: false,
       guestSharingEnabled: true,
-      linkedEnvironmentsEnabled: false,
       promptSuggestionsEnabled: true,
       simlockDeviceHostsEnabled: false,
       fastWorktreeCheckout: true,
@@ -112,7 +111,6 @@ describe("computeClientLabsPatch", () => {
 describe("computeServerLabsPatch", () => {
   const defaults = {
     guestSharingEnabled: false,
-    linkedEnvironmentsEnabled: false,
     promptSuggestionsEnabled: false,
     simlockDeviceHostsEnabled: false,
     fastWorktreeCheckout: false,
@@ -121,7 +119,11 @@ describe("computeServerLabsPatch", () => {
   it("pushes stored values to a newly connected environment still on defaults", () => {
     expect(
       computeServerLabsPatch(
-        { guestSharingEnabled: true, promptSuggestionsEnabled: true, linkedEnvironmentsEnabled: false },
+        {
+          guestSharingEnabled: true,
+          promptSuggestionsEnabled: true,
+          linkedEnvironmentsEnabled: true,
+        },
         undefined,
         defaults,
         {},
@@ -130,9 +132,9 @@ describe("computeServerLabsPatch", () => {
   });
 
   it("skips switches the account has no value for", () => {
-    expect(computeServerLabsPatch({}, undefined, { ...defaults, guestSharingEnabled: true }, {})).toBe(
-      null,
-    );
+    expect(
+      computeServerLabsPatch({}, undefined, { ...defaults, guestSharingEnabled: true }, {}),
+    ).toBe(null);
   });
 
   it("ignores client switches", () => {
@@ -188,12 +190,12 @@ describe("computeServerLabsPatch", () => {
   it("pushes only the switches that changed", () => {
     expect(
       computeServerLabsPatch(
-        { guestSharingEnabled: true, linkedEnvironmentsEnabled: true },
-        { guestSharingEnabled: true, linkedEnvironmentsEnabled: false },
+        { guestSharingEnabled: true, promptSuggestionsEnabled: true },
+        { guestSharingEnabled: true, promptSuggestionsEnabled: false },
         { ...defaults, guestSharingEnabled: true },
         {},
       ),
-    ).toEqual({ linkedEnvironmentsEnabled: true });
+    ).toEqual({ promptSuggestionsEnabled: true });
   });
 
   it("sends fastWorktreeCheckout only to servers that support it", () => {

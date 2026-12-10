@@ -4,7 +4,6 @@ import type { CloudLabsSettings } from "./convexApi";
 const CLIENT_LABS_KEYS = ["boringSidebarEnabled", "boringSidebarMultilineRows"] as const;
 const SERVER_LABS_KEYS = [
   "guestSharingEnabled",
-  "linkedEnvironmentsEnabled",
   "promptSuggestionsEnabled",
   "simlockDeviceHostsEnabled",
   "fastWorktreeCheckout",

@@ -75,7 +75,7 @@ const makeLayerRoutes = (
                   Layer.provide(Layer.succeed(OAuthAudienceStore, audienceStore)),
                 ),
           ),
-          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+          Layer.provide(ServerSettings.layerTest()),
           Layer.provide(
             Layer.mock(CloudLink.CloudLink)({ linkState: () => Effect.succeed(linkState) }),
           ),
