@@ -72,8 +72,11 @@ const DOCS_REWRITES = [
 
   // CLI commands (preserves `t3.json`, `~/.t3/runtime`, `t3-thread://`, `@t3tools/*`, `T3_*`)
   [/#host-scripts-t3-thread\b/g, "#host-scripts-fide-thread"],
-  [/\bnpx t3@([A-Za-z0-9._<>-]+)/g, "npx fide@$1"],
-  [/\b(sudo )?npx t3(?= )/g, "$1npx fide"],
+  [
+    /\(`curl -fsSL https:\/\/fide\.work\/install\.sh \| sh`, `irm https:\/\/fide\.work\/install\.ps1 \| iex`, or `npx t3@latest`\)/g,
+    "(`curl -fsSL https://fide.work/install.sh | sh`)",
+  ],
+  [/\b(sudo )?npx t3(?= )/g, "$1fide"],
   [/`t3(?=[ `\\])/g, "`fide"],
   [new RegExp(`(?<![\\w./@-])t3(?= (?:${CLI_SUBCOMMANDS})\\b)`, "g"), "fide"],
   [/\b(restart|Stop|Could not install|Could not remove|Could not add|Another) t3\b/g, "$1 fide"],

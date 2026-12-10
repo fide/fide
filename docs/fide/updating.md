@@ -25,13 +25,12 @@ Change **Settings → About → Update track** to switch connected machines toge
 
 ## Update a connected server manually
 
-| Situation                           | Action                                                                                                    |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Background service / desktop server | Click **Update server** in **Settings → Environments**.                                                   |
-| Installed `fide` CLI                | Run `fide update <version>` on the host (then `fide service restart` if you declined the restart prompt). |
-| `npx` server                        | Stop the server and relaunch with `npx fide@<version>` and your usual flags.                              |
+| Situation                          | Action                                                                                                     |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Cloud sandbox / background service | Click **Update server** in **Settings → Environments**.                                                    |
+| Installed `fide` CLI               | Run `fide update` (or `fide update <version>`) on the host, then `fide service restart` if you declined the restart prompt. |
 
-Each server checks npm/Homebrew/pnpm using its own local registry and proxy settings.
+The `fide` CLI checks Fide's release feed (`https://releases.fide.work/cli`) directly, and cloud sandboxes support one-click remote updates from **Settings → Environments**.
 
 ## Update providers
 

@@ -15,8 +15,6 @@ Install the `fide` command to `~/.local/bin`:
 curl -fsSL https://fide.work/install.sh | sh
 ```
 
-To try once without installing, run `npx fide@latest` (requires Node.js).
-
 | Task                          | Command                                                                   |
 | ----------------------------- | ------------------------------------------------------------------------- |
 | Start server and open web app | `fide` (or `fide ./my-project`)                                           |

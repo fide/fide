@@ -68,6 +68,12 @@ NodeTest.test(
       toFideDocsText("Run **Use T3 Code in another app (MCP)** to connect."),
       "Run **Use Fide in another app (MCP, A2A, SDK)** to connect.",
     );
+    NodeAssert.equal(
+      toFideDocsText(
+        "Install (`curl -fsSL https://t3.codes/install.sh | sh`, `irm https://t3.codes/install.ps1 | iex`, or `npx t3@latest`) or run `npx t3 triage`.",
+      ),
+      "Install (`curl -fsSL https://fide.work/install.sh | sh`) or run `fide triage`.",
+    );
   },
 );
 
@@ -129,7 +135,7 @@ NodeTest.test(
     };
 
     const LEAK_PATTERN =
-      /\bT3\b|\bT3CODE_[A-Z0-9_*]+|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"|~\/\.t3\/(?!runtime\b)|<t3-home>|\bt3code\.service\b|\bt3code-<domain>-<user>|\bt3_(?:thread|worktree|project)_[a-z_]+\b|t3-connect-troubleshooting|\bt3-workflows\b/;
+      /\bT3\b|\bT3CODE_[A-Z0-9_*]+|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"|~\/\.t3\/(?!runtime\b)|<t3-home>|\bt3code\.service\b|\bt3code-<domain>-<user>|\bt3_(?:thread|worktree|project)_[a-z_]+\b|t3-connect-troubleshooting|\bt3-workflows\b|\bnpx fide\b|fide\.work\/install\.ps1/;
     const leaks = [];
     for (const name of stagedFiles) {
       const lines = NodeFS.readFileSync(NodePath.join(stagedDir, name), "utf8").split("\n");
@@ -171,7 +177,7 @@ NodeTest.test(
       "fide-workflows": [/= T3;/, /`T3`/, /`T3\.step\(/],
     };
     const LEAK_PATTERN =
-      /\bT3\b|\bT3CODE_[A-Z0-9_*]+|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"|~\/\.t3\/(?!runtime\b)|<t3-home>|\bt3code\.service\b|\bt3code-<domain>-<user>|\bt3_(?:thread|worktree|project)_[a-z_]+\b|t3-connect-troubleshooting|\bt3-workflows\b/;
+      /\bT3\b|\bT3CODE_[A-Z0-9_*]+|t3\.codes|pingdotgg|T3 Chat|t3-code-remote|com\.t3tools|(?<![\w./@-])t3 (?:auth|browser|connect|doctor|pair|policy|serve|service|theme|thread|trace|triage|uninstall|up|update|workflow)\b|"\.t3\/sparse-checkout"|~\/\.t3\/(?!runtime\b)|<t3-home>|\bt3code\.service\b|\bt3code-<domain>-<user>|\bt3_(?:thread|worktree|project)_[a-z_]+\b|t3-connect-troubleshooting|\bt3-workflows\b|\bnpx fide\b|fide\.work\/install\.ps1/;
 
     for (const [upstreamName, fideName] of Object.entries(UPSTREAM_SKILLS)) {
       const src = NodePath.join(SKILLS_DIR, upstreamName, "SKILL.md");
