@@ -3,6 +3,11 @@
 Report vulnerabilities to [security@fide.work](mailto:security@fide.work). The
 [security policy](.github/SECURITY.md) covers disclosure.
 
+Fide is built on T3 Code and inherits the security model below—read `fide` CLI,
+`~/.fide/userdata`, and Fide Connect where the upstream threat model names T3
+equivalents. Fide-specific auth, workspace/relay access, plugin, and A2A
+enforcement lives in `apps/server/src/fide/` and `infra/relay/src/fide/`.
+
 The rest of this file is for agents and maintainers auditing T3 Code or triaging
 reports. It defines who is trusted with what, which boundaries a real finding
 crosses, and what is intended. The reasoning behind each boundary lives in
