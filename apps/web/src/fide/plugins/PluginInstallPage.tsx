@@ -65,7 +65,7 @@ import {
 import { PluginInputsFields } from "./PluginInputsFields";
 import { createInstallSession, type PrepareOutcome } from "./pluginInstallSession";
 import { isUnsupportedPluginRpc, unsupportedPluginsText } from "./pluginScope";
-import { commitDiffers, looksLikeUrl, shortCommit } from "./pluginSource";
+import { commitDiffers, EXAMPLE_PLUGINS_URL, looksLikeUrl, shortCommit } from "./pluginSource";
 import { PluginHooksList } from "./PluginHooksSection";
 import { PluginSourceLink } from "./PluginSourceLink";
 
@@ -214,9 +214,7 @@ export function PluginInstallPage(props: {
   const [stage, setStage] = useState<WizardStage>(stages[0]!);
   const [selectedTargetId, setSelectedTargetId] = useState<EnvironmentId | null>(initialSelectedId);
 
-  const [sourceKind, setSourceKind] = useState<SourceKind | null>(() =>
-    props.initialSource !== undefined ? "github" : null,
-  );
+  const [sourceKind, setSourceKind] = useState<SourceKind>("github");
   const [githubUrl, setGithubUrl] = useState(() => props.initialSource ?? "");
   const [localFolderQuery, setLocalFolderQuery] = useState(() =>
     initialSelectedId !== null ? initialQueryFor(initialSelectedId) : "",
@@ -686,6 +684,14 @@ export function PluginInstallPage(props: {
                   setGithubUrl(value);
                   clearMarketplace();
                 }}
+                onLoadExamples={() => {
+                  setGithubUrl(EXAMPLE_PLUGINS_URL);
+                  clearMarketplace();
+                  void runStagePrepare(selectedTarget, {
+                    kind: "direct",
+                    source: EXAMPLE_PLUGINS_URL,
+                  });
+                }}
                 localFolderQuery={localFolderQuery}
                 onLocalFolderQueryChange={(value) => {
                   setLocalFolderQuery(value);
@@ -942,6 +948,7 @@ function SourceStep({
   onSelectSourceKind,
   githubUrl,
   onGithubUrlChange,
+  onLoadExamples,
   localFolderQuery,
   onLocalFolderQueryChange,
   localBrowser,
@@ -966,10 +973,11 @@ function SourceStep({
   onSubmit,
 }: {
   readonly target: PluginInstallTarget;
-  readonly sourceKind: SourceKind | null;
+  readonly sourceKind: SourceKind;
   readonly onSelectSourceKind: (kind: SourceKind) => void;
   readonly githubUrl: string;
   readonly onGithubUrlChange: (value: string) => void;
+  readonly onLoadExamples: () => void;
   readonly localFolderQuery: string;
   readonly onLocalFolderQueryChange: (value: string) => void;
   readonly localBrowser: ReturnType<typeof useEnvironmentFolderBrowser>;
@@ -1061,60 +1069,58 @@ function SourceStep({
             No plugins match “{marketplaceQuery.trim()}”.
           </div>
         ) : (
-          <div className="max-h-72 overflow-y-auto pr-0.5">
-            <RadioGroup
-              aria-label={`Plugins in ${marketplace.name}`}
-              value={selectedMarketplaceSource}
-              disabled={disabled}
-              onValueChange={(value) => onSelectMarketplaceSource(value as string)}
-            >
-              {visiblePlugins.map((entry) => {
-                const alreadyInstalled = targetInstalledNames.has(entry.name);
-                const selected = !alreadyInstalled && selectedMarketplaceSource === entry.source;
-                return (
-                  <RadioPrimitive.Root
-                    key={`${entry.name}:${entry.source}`}
-                    value={entry.source}
-                    disabled={disabled || alreadyInstalled}
-                    className={optionCardClassName(selected)}
-                  >
-                    <PlugIcon
-                      aria-hidden
-                      className={cn(
-                        "mt-0.5 size-4 shrink-0",
-                        selected ? "text-primary" : "text-muted-foreground",
-                      )}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {entry.name}
-                        </span>
-                        {entry.version ? (
-                          <span className="text-xs text-muted-foreground">{entry.version}</span>
-                        ) : null}
-                        {entry.category ? (
-                          <Badge size="sm" variant="outline">
-                            {entry.category}
-                          </Badge>
-                        ) : null}
-                        {alreadyInstalled ? (
-                          <Badge size="sm" variant="outline">
-                            Already on {target.label}
-                          </Badge>
-                        ) : null}
+          <RadioGroup
+            aria-label={`Plugins in ${marketplace.name}`}
+            value={selectedMarketplaceSource}
+            disabled={disabled}
+            onValueChange={(value) => onSelectMarketplaceSource(value as string)}
+          >
+            {visiblePlugins.map((entry) => {
+              const alreadyInstalled = targetInstalledNames.has(entry.name);
+              const selected = !alreadyInstalled && selectedMarketplaceSource === entry.source;
+              return (
+                <RadioPrimitive.Root
+                  key={`${entry.name}:${entry.source}`}
+                  value={entry.source}
+                  disabled={disabled || alreadyInstalled}
+                  className={optionCardClassName(selected)}
+                >
+                  <PlugIcon
+                    aria-hidden
+                    className={cn(
+                      "mt-0.5 size-4 shrink-0",
+                      selected ? "text-primary" : "text-muted-foreground",
+                    )}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium text-foreground">
+                        {entry.name}
                       </span>
-                      {entry.description ? (
-                        <span className="line-clamp-2 block text-xs text-muted-foreground">
-                          {entry.description}
-                        </span>
+                      {entry.version ? (
+                        <span className="text-xs text-muted-foreground">{entry.version}</span>
+                      ) : null}
+                      {entry.category ? (
+                        <Badge size="sm" variant="outline">
+                          {entry.category}
+                        </Badge>
+                      ) : null}
+                      {alreadyInstalled ? (
+                        <Badge size="sm" variant="outline">
+                          Already on {target.label}
+                        </Badge>
                       ) : null}
                     </span>
-                  </RadioPrimitive.Root>
-                );
-              })}
-            </RadioGroup>
-          </div>
+                    {entry.description ? (
+                      <span className="line-clamp-2 block text-xs text-muted-foreground">
+                        {entry.description}
+                      </span>
+                    ) : null}
+                  </span>
+                </RadioPrimitive.Root>
+              );
+            })}
+          </RadioGroup>
         )}
 
         {marketplace.skippedCount > 0 ? (
@@ -1139,6 +1145,14 @@ function SourceStep({
           className="grid grid-cols-1 sm:grid-cols-3"
         >
           <SourceOptionCard
+            value="github"
+            selected={sourceKind === "github"}
+            disabled={disabled}
+            icon={GitBranchIcon}
+            title="GitHub repository"
+            description="Paste a repo or folder URL"
+          />
+          <SourceOptionCard
             value="local-folder"
             selected={sourceKind === "local-folder"}
             disabled={disabled}
@@ -1155,14 +1169,6 @@ function SourceStep({
             description={
               hasOtherEnvs ? "Clone a plugin or folder" : "Connect another environment first"
             }
-          />
-          <SourceOptionCard
-            value="github"
-            selected={sourceKind === "github"}
-            disabled={disabled}
-            icon={GitBranchIcon}
-            title="GitHub repository"
-            description="Paste a repo or folder URL"
           />
         </RadioGroup>
       </div>
@@ -1374,6 +1380,16 @@ function SourceStep({
             chosen plugin folder using its own GitHub sign-in when configured, and shows what it
             does before installing.
           </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={onLoadExamples}
+          >
+            <PlugIcon aria-hidden />
+            Browse example plugins
+          </Button>
         </form>
       ) : null}
     </section>

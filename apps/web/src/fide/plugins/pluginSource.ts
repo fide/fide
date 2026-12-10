@@ -3,6 +3,9 @@ import type { FidePluginSource } from "@t3tools/contracts";
 /** Only decides what the install field shows; the server decides what the text means. */
 export const looksLikeUrl = (text: string): boolean => /^[a-z][a-z0-9+.-]*:\/\//i.test(text.trim());
 
+/** Public example plugins with a root `marketplace.json`, offered as a one-click source. */
+export const EXAMPLE_PLUGINS_URL = "https://github.com/ChrisLally/fide-plugins";
+
 export const shortCommit = (source: FidePluginSource): string => source.commit.slice(0, 7);
 
 /** The plugin's folder on GitHub at the commit it was fetched at. */
