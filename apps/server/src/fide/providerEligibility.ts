@@ -283,6 +283,12 @@ export interface ProviderAuthSnapshot {
   readonly fingerprint: string;
 }
 
+interface AuthDerivation {
+  readonly status: ProviderAuthStatus;
+  /** When set, replaces the default file-stat fingerprint so unrelated config churn won't recycle warm sessions. */
+  readonly fingerprintParts?: ReadonlyArray<unknown>;
+}
+
 interface AuthSource {
   readonly cacheKey: string;
   readonly envKeys: ReadonlyArray<string>;
@@ -291,17 +297,19 @@ interface AuthSource {
   readonly derive: (
     env: Readonly<Record<string, string | undefined>>,
     files: ReadonlyMap<string, string | null>,
-  ) => ProviderAuthStatus;
+    stats: ReadonlyArray<{ mtimeMs: number; size: number } | null>,
+  ) => AuthDerivation;
 }
 
-const CLAUDE_ENV_KEYS = [
-  "CLAUDE_CONFIG_DIR",
+const CLAUDE_AUTH_ENV_KEYS = [
   "CLAUDE_CODE_USE_BEDROCK",
   "CLAUDE_CODE_USE_VERTEX",
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_API_KEY",
   "CLAUDE_CODE_OAUTH_TOKEN",
-];
+] as const;
+
+const CLAUDE_ENV_KEYS = ["CLAUDE_CONFIG_DIR", ...CLAUDE_AUTH_ENV_KEYS];
 
 const CODEX_ENV_KEYS = ["CODEX_HOME", "CODEX_API_KEY"];
 
@@ -334,34 +342,74 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function mergeClaudeSettingsEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  settingsText: string | null | undefined,
+): Readonly<Record<string, string | undefined>> {
+  const settingsEnv = parseJsonObject(settingsText)?.env;
+  if (typeof settingsEnv !== "object" || settingsEnv === null || Array.isArray(settingsEnv)) {
+    return env;
+  }
+  const merged: Record<string, string | undefined> = { ...env };
+  for (const key of CLAUDE_AUTH_ENV_KEYS) {
+    const value = (settingsEnv as Record<string, unknown>)[key];
+    if (typeof value === "string") merged[key] = value;
+  }
+  return merged;
+}
+
 function claudeSource(input: InspectProviderAuthInput): AuthSource {
-  const configDir =
-    envValue(input.environment, "CLAUDE_CONFIG_DIR") ??
-    NodePath.join(input.homeDirectory, ".claude");
+  const explicitConfigDir = envValue(input.environment, "CLAUDE_CONFIG_DIR");
+  const configDir = explicitConfigDir ?? NodePath.join(input.homeDirectory, ".claude");
   const credentialsPath = NodePath.join(configDir, ".credentials.json");
+  // Claude Code stores `primaryApiKey` (from `claude auth login --console`) in `~/.claude.json`
+  // when `CLAUDE_CONFIG_DIR` is unset, or `<CLAUDE_CONFIG_DIR>/.claude.json` when it is set.
+  const accountConfigPath = explicitConfigDir
+    ? NodePath.join(explicitConfigDir, ".claude.json")
+    : NodePath.join(input.homeDirectory, ".claude.json");
+  const settingsPath = NodePath.join(configDir, "settings.json");
   return {
-    cacheKey: `${CLAUDE}\0${configDir}`,
+    cacheKey: `${CLAUDE}\0${configDir}\0${accountConfigPath}`,
     envKeys: CLAUDE_ENV_KEYS,
-    files: [credentialsPath],
+    files: [credentialsPath, accountConfigPath, settingsPath],
     extra: "",
-    derive: (env, files) => {
-      const status = (method: string, plan?: string | null): ProviderAuthStatus => ({
-        provider: CLAUDE,
-        method,
-        ...(plan !== undefined ? { plan } : {}),
+    derive: (env, files, stats) => {
+      const effectiveEnv = mergeClaudeSettingsEnv(env, files.get(settingsPath));
+      const primaryApiKey = nonEmptyString(
+        parseJsonObject(files.get(accountConfigPath))?.primaryApiKey,
+      );
+      const fingerprintParts: ReadonlyArray<unknown> = [
+        CLAUDE,
+        explicitConfigDir ?? null,
+        ...CLAUDE_AUTH_ENV_KEYS.map((key) => envValue(effectiveEnv, key) ?? null),
+        primaryApiKey,
+        [credentialsPath, stats[0] ?? null],
+      ];
+      const result = (method: string, plan?: string | null): AuthDerivation => ({
+        status: {
+          provider: CLAUDE,
+          method,
+          ...(plan !== undefined ? { plan } : {}),
+        },
+        fingerprintParts,
       });
-      // Claude Code's own precedence: cloud provider, then API credentials, then subscription login.
-      if (envFlag(env, "CLAUDE_CODE_USE_BEDROCK")) return status("bedrock");
-      if (envFlag(env, "CLAUDE_CODE_USE_VERTEX")) return status("vertex");
-      if (envValue(env, "ANTHROPIC_AUTH_TOKEN") || envValue(env, "ANTHROPIC_API_KEY")) {
-        return status("apiKey");
+      // Claude Code's own precedence: cloud provider, API env vars, OAuth env token,
+      // Console `/login managed key` (`primaryApiKey` in `.claude.json`), then `.credentials.json`.
+      if (envFlag(effectiveEnv, "CLAUDE_CODE_USE_BEDROCK")) return result("bedrock");
+      if (envFlag(effectiveEnv, "CLAUDE_CODE_USE_VERTEX")) return result("vertex");
+      if (
+        envValue(effectiveEnv, "ANTHROPIC_AUTH_TOKEN") ||
+        envValue(effectiveEnv, "ANTHROPIC_API_KEY")
+      ) {
+        return result("apiKey");
       }
-      if (envValue(env, "CLAUDE_CODE_OAUTH_TOKEN")) return status("oauth", null);
+      if (envValue(effectiveEnv, "CLAUDE_CODE_OAUTH_TOKEN")) return result("oauth", null);
+      if (primaryApiKey !== null) return result("apiKey");
       const oauth = parseJsonObject(files.get(credentialsPath))?.claudeAiOauth;
       if (typeof oauth === "object" && oauth !== null) {
-        return status("oauth", nonEmptyString((oauth as Record<string, unknown>).subscriptionType));
+        return result("oauth", nonEmptyString((oauth as Record<string, unknown>).subscriptionType));
       }
-      return status(UNKNOWN_AUTH_METHOD);
+      return result(UNKNOWN_AUTH_METHOD);
     },
   };
 }
@@ -395,29 +443,31 @@ function codexSource(input: InspectProviderAuthInput): AuthSource {
     files: [authPath, configPath],
     extra: "",
     derive: (env, files) => {
-      const status = (method: string, plan?: string | null): ProviderAuthStatus => ({
-        provider: CODEX,
-        method,
-        ...(plan !== undefined ? { plan } : {}),
+      const result = (method: string, plan?: string | null): AuthDerivation => ({
+        status: {
+          provider: CODEX,
+          method,
+          ...(plan !== undefined ? { plan } : {}),
+        },
       });
       const modelProvider = codexTopLevelModelProvider(files.get(configPath));
-      if (modelProvider === "amazon-bedrock") return status("amazonBedrock");
-      if (modelProvider === "gcp") return status("gcp");
-      if (envValue(env, "CODEX_API_KEY")) return status("apiKey");
+      if (modelProvider === "amazon-bedrock") return result("amazonBedrock");
+      if (modelProvider === "gcp") return result("gcp");
+      if (envValue(env, "CODEX_API_KEY")) return result("apiKey");
       const auth = parseJsonObject(files.get(authPath));
-      if (auth === null) return status(UNKNOWN_AUTH_METHOD);
+      if (auth === null) return result(UNKNOWN_AUTH_METHOD);
       const mode = nonEmptyString(auth.auth_mode)?.toLowerCase();
       const tokens = auth.tokens;
       const chatgpt = typeof tokens === "object" && tokens !== null;
       const apiKey = nonEmptyString(auth.OPENAI_API_KEY) !== null;
-      if (mode === "apikey" || (mode === undefined && !chatgpt && apiKey)) return status("apiKey");
+      if (mode === "apikey" || (mode === undefined && !chatgpt && apiKey)) return result("apiKey");
       if (mode === "chatgpt" || mode === "chatgptauthtokens" || (mode === undefined && chatgpt)) {
-        return status(
+        return result(
           "chatgpt",
           codexPlanFromIdToken((tokens as Record<string, unknown>).id_token),
         );
       }
-      return status(UNKNOWN_AUTH_METHOD);
+      return result(UNKNOWN_AUTH_METHOD);
     },
   };
 }
@@ -430,12 +480,14 @@ function antigravitySource(input: InspectProviderAuthInput): AuthSource {
     files: [],
     extra: method,
     derive: () => ({
-      provider: ANTIGRAVITY,
-      method: ["oauth-personal", "oauth-business", "gemini-api-key", "agent-platform"].includes(
-        method,
-      )
-        ? method
-        : UNKNOWN_AUTH_METHOD,
+      status: {
+        provider: ANTIGRAVITY,
+        method: ["oauth-personal", "oauth-business", "gemini-api-key", "agent-platform"].includes(
+          method,
+        )
+          ? method
+          : UNKNOWN_AUTH_METHOD,
+      },
     }),
   };
 }
@@ -461,7 +513,10 @@ function authSource(input: InspectProviderAuthInput): AuthSource | null {
  */
 export function createProviderAuthInspector(options?: { readonly fileSystem?: AuthFileSystem }) {
   const fileSystem = options?.fileSystem ?? nodeAuthFileSystem;
-  const cache = new Map<string, ProviderAuthSnapshot>();
+  const cache = new Map<
+    string,
+    { readonly inputKey: string; readonly snapshot: ProviderAuthSnapshot }
+  >();
 
   const inspect = async (input: InspectProviderAuthInput): Promise<ProviderAuthSnapshot> => {
     const source = authSource(input);
@@ -470,14 +525,14 @@ export function createProviderAuthInspector(options?: { readonly fileSystem?: Au
       return { status, fingerprint: fingerprintOf([input.provider, "unsupported"]) };
     }
     const stats = await Promise.all(source.files.map((file) => fileSystem.stat(file)));
-    const fingerprint = fingerprintOf([
+    const inputKey = fingerprintOf([
       input.provider,
       source.extra,
       ...source.envKeys.map((key) => envValue(input.environment, key) ?? null),
       ...source.files.map((file, index) => [file, stats[index] ?? null]),
     ]);
     const cached = cache.get(source.cacheKey);
-    if (cached?.fingerprint === fingerprint) return cached;
+    if (cached?.inputKey === inputKey) return cached.snapshot;
 
     const contents = new Map<string, string | null>();
     await Promise.all(
@@ -485,8 +540,12 @@ export function createProviderAuthInspector(options?: { readonly fileSystem?: Au
         contents.set(file, stats[index] ? await fileSystem.readText(file) : null);
       }),
     );
-    const snapshot = { status: source.derive(input.environment, contents), fingerprint };
-    cache.set(source.cacheKey, snapshot);
+    const derived = source.derive(input.environment, contents, stats);
+    const snapshot: ProviderAuthSnapshot = {
+      status: derived.status,
+      fingerprint: derived.fingerprintParts ? fingerprintOf(derived.fingerprintParts) : inputKey,
+    };
+    cache.set(source.cacheKey, { inputKey, snapshot });
     return snapshot;
   };
 

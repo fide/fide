@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Builds credential file paths the fake filesystem serves.
 import * as NodePath from "node:path";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -12,6 +13,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -31,6 +33,7 @@ import {
   FideProviderGuardDependencyError,
   makeProviderTurnGuard,
   REMOTE_MCP_CALLER,
+  resolveProviderAuthTarget,
   turnGateFor,
   turnStartTarget,
   type LiveProviderSession,
@@ -467,5 +470,32 @@ describe("provider turn guard", () => {
       );
       assert.isTrue(Exit.isSuccess(yield* h.turn()));
     }),
+  );
+
+  it.effect(
+    "leaves CLAUDE_CONFIG_DIR unset for default Claude instances so ~/.claude.json primaryApiKey is detected",
+    () =>
+      Effect.gen(function* () {
+        const defaultTarget = yield* resolveProviderAuthTarget({
+          instanceId: CLAUDE,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          instanceEnvironment: undefined,
+          config: {},
+        });
+        assert.isUndefined(defaultTarget.input.environment.CLAUDE_CONFIG_DIR);
+        assert.strictEqual(defaultTarget.input.homeDirectory, HOME);
+
+        const customTarget = yield* resolveProviderAuthTarget({
+          instanceId: CLAUDE,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          instanceEnvironment: undefined,
+          config: { homePath: "/srv/claude-console" },
+        });
+        assert.strictEqual(customTarget.input.environment.CLAUDE_CONFIG_DIR, "/srv/claude-console");
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, {}),
+        Effect.provideService(HostProcess.HomeDirectory, HOME),
+        Effect.provide(NodeServices.layer),
+      ),
   );
 });

@@ -376,6 +376,8 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
       accessScope: context.accessScope,
       restricted,
       hasOwner: context.ownerUserId !== null,
+      callerUserId:
+        context.callerUserId ?? (context.isLoopback ? context.ownerUserId : null),
       providers,
     } satisfies FideProviderEligibilityResult;
   });
@@ -473,7 +475,11 @@ export const resolveProviderAuthTarget = Effect.fn("fide.providerTurnGuard.resol
     switch (input.driver) {
       case "claudeAgent": {
         const settings = yield* decodeClaudeSettings(config);
-        environment.CLAUDE_CONFIG_DIR = yield* resolveClaudeHomePath(settings, environment);
+        // Match `makeClaudeEnvironment`: leave `CLAUDE_CONFIG_DIR` unset when `homePath` is empty
+        // so Claude's `~/.claude.json` (used for `primaryApiKey`) resolves from `homeDirectory`.
+        if (settings.homePath.trim().length > 0) {
+          environment.CLAUDE_CONFIG_DIR = yield* resolveClaudeHomePath(settings, environment);
+        }
         break;
       }
       case "codex": {

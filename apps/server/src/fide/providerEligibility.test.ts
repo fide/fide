@@ -321,6 +321,8 @@ function fakeFileSystem() {
 
 const HOME = "/home/test";
 const CLAUDE_CREDENTIALS = NodePath.join(HOME, ".claude", ".credentials.json");
+const CLAUDE_ACCOUNT_CONFIG = NodePath.join(HOME, ".claude.json");
+const CLAUDE_SETTINGS = NodePath.join(HOME, ".claude", "settings.json");
 const CODEX_AUTH = NodePath.join(HOME, ".codex", "auth.json");
 const CODEX_CONFIG = NodePath.join(HOME, ".codex", "config.toml");
 
@@ -393,6 +395,81 @@ describe("provider auth inspection", () => {
     expect((await inspect(claudeInput())).status.method).toBe("unknown");
     expect((await inspect(claudeInput({ CLAUDE_CONFIG_DIR: "/srv/claude" }))).status.method).toBe(
       "oauth",
+    );
+  });
+
+  it("recognizes Anthropic Console primaryApiKey in .claude.json over leftover claudeAiOauth", async () => {
+    const fake = fakeFileSystem();
+    fake.write(
+      CLAUDE_CREDENTIALS,
+      JSON.stringify({ claudeAiOauth: { subscriptionType: "pro", accessToken: "oauth-secret" } }),
+      1,
+    );
+    fake.write(
+      CLAUDE_ACCOUNT_CONFIG,
+      JSON.stringify({ primaryApiKey: "sk-ant-console-secret", numStartups: 1 }),
+      1,
+    );
+    const { inspect } = createProviderAuthInspector({ fileSystem: fake.fileSystem });
+
+    const consoleKey = await inspect(claudeInput());
+    expect(consoleKey.status).toEqual({ provider: "claudeAgent", method: "apiKey" });
+    expect(JSON.stringify(consoleKey)).not.toContain("sk-ant-console-secret");
+
+    // Unrelated `.claude.json` writes must not change the credential fingerprint.
+    fake.write(
+      CLAUDE_ACCOUNT_CONFIG,
+      JSON.stringify({ primaryApiKey: "sk-ant-console-secret", numStartups: 2 }),
+      2,
+    );
+    expect((await inspect(claudeInput())).fingerprint).toBe(consoleKey.fingerprint);
+
+    // Rotating the console key changes the fingerprint.
+    fake.write(
+      CLAUDE_ACCOUNT_CONFIG,
+      JSON.stringify({ primaryApiKey: "sk-ant-console-rotated", numStartups: 2 }),
+      3,
+    );
+    expect((await inspect(claudeInput())).fingerprint).not.toBe(consoleKey.fingerprint);
+
+    // `CLAUDE_CODE_OAUTH_TOKEN` still overrides `primaryApiKey`.
+    expect((await inspect(claudeInput({ CLAUDE_CODE_OAUTH_TOKEN: "oat-1" }))).status).toEqual({
+      provider: "claudeAgent",
+      method: "oauth",
+      plan: null,
+    });
+
+    // When `CLAUDE_CONFIG_DIR` is set, `.claude.json` lives inside it rather than `$HOME`.
+    expect((await inspect(claudeInput({ CLAUDE_CONFIG_DIR: "/srv/claude" }))).status.method).toBe(
+      "unknown",
+    );
+    fake.write("/srv/claude/.claude.json", JSON.stringify({ primaryApiKey: "sk-ant-dir-key" }), 1);
+    expect((await inspect(claudeInput({ CLAUDE_CONFIG_DIR: "/srv/claude" }))).status.method).toBe(
+      "apiKey",
+    );
+  });
+
+  it("reads Claude auth env vars from settings.json with Claude Code precedence", async () => {
+    const fake = fakeFileSystem();
+    fake.write(
+      CLAUDE_CREDENTIALS,
+      JSON.stringify({ claudeAiOauth: { subscriptionType: "pro" } }),
+      1,
+    );
+    fake.write(
+      CLAUDE_SETTINGS,
+      JSON.stringify({ env: { ANTHROPIC_API_KEY: "sk-ant-settings-secret" } }),
+      1,
+    );
+    const { inspect } = createProviderAuthInspector({ fileSystem: fake.fileSystem });
+
+    const fromSettings = await inspect(claudeInput({ CLAUDE_CODE_OAUTH_TOKEN: "oat-1" }));
+    expect(fromSettings.status.method).toBe("apiKey");
+    expect(JSON.stringify(fromSettings)).not.toContain("sk-ant-settings-secret");
+
+    fake.write(CLAUDE_SETTINGS, JSON.stringify({ env: { CLAUDE_CODE_USE_BEDROCK: "1" } }), 2);
+    expect((await inspect(claudeInput({ CLAUDE_CODE_USE_BEDROCK: "0" }))).status.method).toBe(
+      "bedrock",
     );
   });
 
