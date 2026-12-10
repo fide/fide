@@ -18,12 +18,14 @@ import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import {
+  type AccessMode,
   type BoatMachineType,
   type CloudAutoPauseMode,
   type CloudHostKind,
   cloudApi,
   cloudErrorMessage,
 } from "./convexApi";
+import { FideAccessModeCards, FideSharedProviderNote } from "./FideAccessModeChoice";
 import { fideCloudAuth } from "./FideCloudProvider";
 import {
   BoatHostLogo,
@@ -67,6 +69,12 @@ const BOAT_MACHINE_OPTIONS: readonly {
   { value: "large", label: "Large", specs: "8 vCPU · 16 GB · 111 GB" },
   { value: "xlarge", label: "X-Large", specs: "16 vCPU · 32 GB · 251 GB" },
 ];
+
+const ACCESS_MODE_DESCRIPTIONS: Record<AccessMode, string> = {
+  personal:
+    "Only you can see and connect to this sandbox. You can use your personal provider sign-ins directly.",
+  shared: "Workspace members can discover and connect.",
+};
 
 function nextSandboxName(existingNames: readonly string[] | undefined): string {
   const taken = new Set((existingNames ?? []).map((name) => name.toLowerCase()));
@@ -171,6 +179,7 @@ function FideNewSandboxForm({
   const [pauseModeInput, setPauseModeInput] = useState<CloudAutoPauseMode | null>(null);
   const [selectedHostKind, setSelectedHostKind] = useState<HostChoice | null>(null);
   const [boatMachineType, setBoatMachineType] = useState<BoatMachineType>("default");
+  const [accessMode, setAccessMode] = useState<AccessMode>("personal");
   const [selectedAccountByKind, setSelectedAccountByKind] = useState<
     Partial<Record<CloudHostKind, string>>
   >({});
@@ -248,6 +257,7 @@ function FideNewSandboxForm({
         workspacePublicId,
         name: trimmedName,
         hostingAccountId: selectedAccount?.publicId ?? null,
+        accessMode,
         ...(autoPauseMinutes !== undefined ? { autoPauseMinutes } : {}),
         ...(pauseModeInput !== null ? { autoPauseMode: pauseModeInput } : {}),
         ...(hostKind === "boat" ? { boatMachineType } : {}),
@@ -578,15 +588,20 @@ function FideNewSandboxForm({
             </div>
           </div>
 
-          <p
-            role="note"
-            className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
-          >
-            As the sandbox creator, you can use your own provider sign-in. Teammates can only run
-            direct turns with a Console API key, Amazon Bedrock, or Google Vertex configured
-            directly inside the sandbox (never stored by Fide); otherwise they can suggest a message
-            for you to send, or hand off the thread to their own environment.
-          </p>
+          <div className="flex flex-col gap-1.5">
+            <span id="fide-sandbox-access" className="text-xs font-medium text-foreground">
+              Who can use this sandbox
+            </span>
+            <FideAccessModeCards
+              labelId="fide-sandbox-access"
+              value={accessMode}
+              disabled={busy}
+              descriptions={ACCESS_MODE_DESCRIPTIONS}
+              sharedUnavailableReason={null}
+              onChange={setAccessMode}
+            />
+            {accessMode === "shared" ? <FideSharedProviderNote subject="sandbox" /> : null}
+          </div>
 
           {error ? (
             <p role="alert" className="text-xs text-destructive">

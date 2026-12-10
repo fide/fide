@@ -31,6 +31,7 @@ import {
   useFideCloudConnect,
   useFideCloudConnectedEnvironmentId,
 } from "./FideCloudConnectionScope";
+import { ACCESS_MODE_LABELS } from "./FideAccessModeChoice";
 import { FideSharingAccessMenuItem } from "./FideConnectControls";
 
 const CLOUD_STATUS_LABELS: Record<CloudEnvironment["status"], string> = {
@@ -184,12 +185,200 @@ function Disclosure({
   );
 }
 
+/** Runs one backend request for a row, keeping its busy state and the error to show. */
+function useRowRequest() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(request: () => Promise<unknown>, fallback: string) {
+    setBusy(true);
+    setError(null);
+    let succeeded: boolean;
+    try {
+      await request();
+      succeeded = true;
+    } catch (cause) {
+      setError(cloudErrorMessage(cause, fallback));
+      succeeded = false;
+    }
+    setBusy(false);
+    return succeeded;
+  }
+
+  return { busy, setBusy, error, setError, run };
+}
+
+function confirmForget(environment: CloudEnvironment) {
+  const consoleHint =
+    environment.hostKind === "sprites"
+      ? "Delete it in the Fly.io Sprites console."
+      : environment.hostKind === "boat"
+        ? "Delete it in the Boat dashboard."
+        : "Delete it in the E2B console.";
+  return requestConfirmDialog(
+    `Forget ${environment.name} in Fide?\nAny remaining sandbox can still incur charges. ${consoleHint}`,
+    { variant: "destructive" },
+  );
+}
+
+function confirmDelete(environment: CloudEnvironment) {
+  return requestConfirmDialog(`Delete ${environment.name}?\nDeleting a sandbox cannot be undone.`, {
+    variant: "destructive",
+  });
+}
+
 /**
- * One cloud sandbox: its state, whether Fide is connected to it, and the actions that fit both.
- * Every workspace member can connect, pause, and resume; only owners can rename, delete, forget,
- * change the pause time, or start the server (the backend refuses members these too).
+ * One cloud sandbox. Members connect to, pause, and resume the ones they can reach (their own and
+ * Shared ones); only workspace owners rename, delete, forget, or start the server, and see other
+ * members' Personal sandboxes as lifecycle-only rows. The backend enforces all of this.
  */
-export function FideSandboxRow({
+export function FideSandboxRow(props: {
+  readonly environment: CloudEnvironment;
+  readonly workspacePublicId: string;
+  readonly canManage: boolean;
+  readonly autoConnect: boolean;
+  readonly onAddRoute: ((environment: EnvironmentPresentation) => void) | undefined;
+}) {
+  return props.environment.adminLifecycleOnly ? (
+    <LifecycleOnlySandboxRow environment={props.environment} />
+  ) : (
+    <ReachableSandboxRow {...props} />
+  );
+}
+
+/**
+ * A member's Personal sandbox shown to a workspace owner for cost and cleanup: pause, delete, or
+ * forget it, but never connect, resume, or change who can use it.
+ */
+function LifecycleOnlySandboxRow({ environment }: { readonly environment: CloudEnvironment }) {
+  const lifecycle = useMutation(cloudApi.environments.lifecycle);
+  const forget = useMutation(cloudApi.environments.forget);
+  const remove = useMutation(cloudApi.environments.remove);
+  const { busy, error, setError, run } = useRowRequest();
+  const { publicId, status } = environment;
+  const [previousStatus, setPreviousStatus] = useState(status);
+  if (previousStatus !== status) {
+    setPreviousStatus(status);
+    setError(null);
+  }
+  const running = status === "running";
+  const settled = running || status === "paused" || status === "uncertain";
+  const problems = [
+    ...new Set([environment.error, error].filter((message): message is string => Boolean(message))),
+  ];
+
+  async function forgetSandbox() {
+    if ((await confirmForget(environment)) === true) {
+      await run(() => forget({ publicId }), "Could not forget the sandbox.");
+    }
+  }
+
+  async function deleteSandbox() {
+    if ((await confirmDelete(environment)) === true)
+      await run(() => remove({ publicId }), "Could not request deletion.");
+  }
+
+  return (
+    <FideSandboxCard
+      title={<h3 className="truncate text-sm font-medium text-foreground">{environment.name}</h3>}
+      badges={
+        <>
+          <Badge size="sm" variant={running ? "success" : "outline"}>
+            {CLOUD_STATUS_LABELS[status]}
+          </Badge>
+          <Badge size="sm" variant="outline">
+            {environment.ownerName
+              ? `${ACCESS_MODE_LABELS.personal} · ${environment.ownerName}`
+              : ACCESS_MODE_LABELS.personal}
+          </Badge>
+          <Badge size="sm" variant="outline">
+            {environment.hostingAccountName ?? "Fide-hosted"}
+          </Badge>
+        </>
+      }
+      subtitle="A member's Personal sandbox. You can pause or delete it, but not connect to it."
+      actions={
+        <>
+          {running ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => lifecycle({ publicId, operation: "pause" }),
+                  "Sandbox operation failed.",
+                )
+              }
+            >
+              <PauseIcon />
+              Pause
+            </Button>
+          ) : status === "uncertain" && environment.sandboxRecorded ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => lifecycle({ publicId, operation: "refresh" }),
+                  "Could not refresh sandbox status.",
+                )
+              }
+            >
+              Refresh status
+            </Button>
+          ) : null}
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost-muted"
+                  size="icon-sm"
+                  aria-label={`More actions for ${environment.name}`}
+                />
+              }
+            >
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {environment.canForget && environment.hostingAccountName ? (
+                <MenuItem
+                  variant="destructive"
+                  disabled={busy || !settled || Boolean(environment.serverStartedAt)}
+                  onClick={() => void forgetSandbox()}
+                >
+                  Forget in Fide
+                </MenuItem>
+              ) : null}
+              <MenuItem
+                variant="destructive"
+                disabled={busy || !settled || !environment.sandboxRecorded}
+                onClick={() => void deleteSandbox()}
+              >
+                Delete
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        </>
+      }
+    >
+      {problems.length > 0 ? (
+        <div role="alert" className="space-y-1 text-xs text-destructive">
+          {problems.map((problem) => (
+            <p key={problem}>{problem}</p>
+          ))}
+        </div>
+      ) : null}
+      {status === "paused" ? (
+        <p className="text-xs text-muted-foreground">Only its owner can resume it.</p>
+      ) : null}
+    </FideSandboxCard>
+  );
+}
+
+function ReachableSandboxRow({
   environment,
   workspacePublicId,
   canManage,
@@ -216,8 +405,7 @@ export function FideSandboxRow({
   const isSaved = saved?.saved.some(
     (row) => row.kind === "sandbox" && row.id === environment.publicId,
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, setBusy, error, setError, run } = useRowRequest();
   const [serverRequested, setServerRequested] = useState(false);
   const [editing, setEditing] = useState<"name" | "pause" | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -242,21 +430,6 @@ export function FideSandboxRow({
   const connected = connectedEnvironmentId !== undefined;
   const server = useServerCheck(publicId, serverReadyToQuery);
   const unreachable = serverReadyToQuery && server.check?.kind === "unreachable";
-
-  async function run(request: () => Promise<unknown>, fallback: string) {
-    setBusy(true);
-    setError(null);
-    let succeeded: boolean;
-    try {
-      await request();
-      succeeded = true;
-    } catch (cause) {
-      setError(cloudErrorMessage(cause, fallback));
-      succeeded = false;
-    }
-    setBusy(false);
-    return succeeded;
-  }
 
   async function connectSandbox() {
     if (!t3Url) return;
@@ -318,27 +491,14 @@ export function FideSandboxRow({
   }
 
   async function forgetSandbox() {
-    const consoleHint =
-      environment.hostKind === "sprites"
-        ? "Delete it in the Fly.io Sprites console."
-        : environment.hostKind === "boat"
-          ? "Delete it in the Boat dashboard."
-          : "Delete it in the E2B console.";
-    const confirmed = await requestConfirmDialog(
-      `Forget ${environment.name} in Fide?\nAny remaining sandbox can still incur charges. ${consoleHint}`,
-      { variant: "destructive" },
-    );
-    if (confirmed === true) {
+    if ((await confirmForget(environment)) === true) {
       await run(() => forget({ publicId }), "Could not forget the sandbox.");
     }
   }
 
   async function deleteSandbox() {
-    const confirmed = await requestConfirmDialog(
-      `Delete ${environment.name}?\nDeleting a sandbox cannot be undone.`,
-      { variant: "destructive" },
-    );
-    if (confirmed === true) await run(() => remove({ publicId }), "Could not request deletion.");
+    if ((await confirmDelete(environment)) === true)
+      await run(() => remove({ publicId }), "Could not request deletion.");
   }
 
   async function startSandboxServer() {
@@ -424,6 +584,9 @@ export function FideSandboxRow({
         <>
           <Badge size="sm" variant={running ? "success" : "outline"}>
             {CLOUD_STATUS_LABELS[status]}
+          </Badge>
+          <Badge size="sm" variant="outline">
+            {ACCESS_MODE_LABELS[environment.accessMode]}
           </Badge>
           <Badge size="sm" variant="outline">
             {environment.hostingAccountName ?? "Fide-hosted"}

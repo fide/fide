@@ -27,10 +27,11 @@ Open **Settings → Members** to manage who belongs to the workspace:
 
 ## What a workspace shares
 
-> Access is granted per **environment**, not per project or chat. Anyone who can connect to a sandbox or shared computer can see its projects, threads, and files. Who can send messages depends on [provider access on shared environments](./environments.md#provider-access-on-shared-environments).
+> Access is granted per **environment**, not per project or chat. Anyone who can connect to an environment can see its projects, threads, and files. Who can send messages depends on [provider access on shared environments](./environments.md#provider-access-on-shared-environments).
 
-- **Members** see and connect to the workspace's cloud sandboxes and any `Shared` `fide connect` computers, pause or resume sandboxes, and view the workspace's default sandbox pause time in **Settings → Hosting**.
-- **Owners** additionally manage workspace details and members, connect sandbox hosting accounts, create, rename, or delete sandboxes, link computers as `Shared`, and unlink shared Fide Connect machines.
-- **`Personal` computers** let you link a personal machine into a team workspace so you can use it alongside team sandboxes without giving teammates access to it. See [Cloud sandboxes and connected computers](./environments.md#connect-your-own-computer-with-fide-connect).
+Each cloud sandbox and `fide connect` computer is **Personal** (only its owner can see and connect to it) or **Shared** (every member can). Both start as **Personal**, and the owner can switch at any time under **Sharing & access**; switching back to **Personal** disconnects teammates right away without restarting the environment or touching its threads and files. See [Personal and Shared access](./environments.md#personal-and-shared-access).
+
+- **Members** see and connect to their own environments and the workspace's **Shared** ones, pause or resume the sandboxes they can use, and view the workspace's default sandbox pause time in **Settings → Hosting**.
+- **Owners** additionally manage workspace details and members, connect sandbox hosting accounts, create, rename, or delete sandboxes, link computers as **Shared**, and unlink shared Fide Connect machines. They can pause, delete, or forget a member's **Personal** sandbox to manage hosting costs, without connecting to it or seeing its threads and files.
 
 **Settings → Environments** lists the machines and sandboxes in the active workspace (and lets you add, connect, hide, remove, or unlink them). **Settings → Sharing & access** controls how one connected server accepts inbound connections—pairing links, authorized clients, network exposure, and tunnels. You can jump straight to it from a connected environment's `⋯` menu.

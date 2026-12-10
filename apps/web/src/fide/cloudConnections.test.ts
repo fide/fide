@@ -62,6 +62,10 @@ function setup(options: { readonly forgetFailure?: Error } = {}) {
         autoPauseMode: "fixed",
         canForget: false,
         sandboxRecorded: true,
+        accessMode: "shared",
+        isOwner: true,
+        canConnect: true,
+        adminLifecycleOnly: false,
       },
     ],
   };
@@ -317,6 +321,10 @@ describe("Fide cloud connection access", () => {
           autoPauseMode: "fixed",
           canForget: false,
           sandboxRecorded: true,
+          accessMode: "shared",
+          isOwner: true,
+          canConnect: true,
+          adminLifecycleOnly: false,
         },
       ],
     };
@@ -380,6 +388,10 @@ describe("Fide cloud connection access", () => {
           autoPauseMode: "fixed",
           canForget: false,
           sandboxRecorded: true,
+          accessMode: "shared",
+          isOwner: true,
+          canConnect: true,
+          adminLifecycleOnly: false,
         },
       ],
     });

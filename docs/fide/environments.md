@@ -1,6 +1,6 @@
 # Cloud sandboxes
 
-A cloud sandbox runs the Fide server for a Fide workspace. Every workspace member can see, connect to, pause, resume, and refresh the workspace's sandboxes on `fide.work`; owners can also create, rename, and delete them, change pause defaults, and connect hosting accounts.
+A cloud sandbox runs the Fide server for a Fide workspace. Workspace owners create sandboxes, rename and delete them, change pause defaults, and connect hosting accounts. Who else can see and connect to a sandbox depends on whether it is [Personal or Shared](#personal-and-shared-access).
 
 > Fide works without an account for your own computers. Cloud sandboxes require signing in with your Fide account and are currently web-only (the desktop app does not offer cloud sandboxes yet).
 
@@ -9,13 +9,25 @@ A cloud sandbox runs the Fide server for a Fide workspace. Every workspace membe
 1. First [connect a hosting account](#choose-who-hosts-new-sandboxes) (workspace owners only).
 2. Open **Settings → Environments → Add environment** and select **Cloud sandbox**.
 3. Choose a host (**Boat**, **Fly.io Sprites**, or **E2B**) and hosting account, then enter a name and pause timeout.
-4. Select **Start sandbox**. Fide provisions the sandbox in your hosting account, starts its server, and connects it for you.
+4. Choose who can use it: **Personal** (the default) or **Shared**. See [Personal and Shared access](#personal-and-shared-access).
+5. Select **Start sandbox**. Fide provisions the sandbox in your hosting account, starts its server, and connects it for you.
 
 When Fide has nothing connected yet, choosing **Add project** opens **Settings → Environments**, where you can sign in for cloud sandboxes or connect an existing computer running Fide or T3 Code. Switch workspaces from the account menu at the bottom of the Settings sidebar or the workspace menu at the top of **Settings → Environments**.
 
+## Personal and Shared access
+
+Where an environment runs (a cloud sandbox or your own computer through `fide connect`) and who can use it are separate choices. Each environment is either:
+
+- **Personal (default):** Only you can see and connect to it. You can use your own provider sign-ins on it directly.
+- **Shared:** Every member of the workspace can see and connect to it. Teammates send messages with a usage-billed provider or suggest messages for you; see [provider access on shared environments](#provider-access-on-shared-environments).
+
+As the environment's owner, you can switch between **Personal** and **Shared** at any time: connect to it, open **Sharing & access** from its `⋯` menu, and choose **Personal** or **Shared**. Switching to **Personal** disconnects teammates right away and removes it from their environment list. The environment keeps running, and its threads and files stay as they are. Only a computer running the Fide server can be **Shared**; any other server you connect stays **Personal**.
+
+Workspace owners also see members' **Personal** sandboxes in **Settings → Environments**, marked with the member's name, so they can pause, delete, or forget them to manage hosting costs. They can't connect to them or see their threads and files, and only the sandbox's owner can resume one.
+
 ## Connect, hide, or disconnect environments
 
-- **One-click connect:** Choose **Connect** on any running sandbox to add it to Fide. Fide requests a one-time pairing code and pairs directly—nothing to copy.
+- **One-click connect:** Choose **Connect** on a running sandbox you can use (your own, or a Shared one) to add it to Fide. Fide requests a one-time pairing code and pairs directly—nothing to copy.
 - **Synced across your browsers:** Environments you connect are saved to your account per workspace, so they reconnect whenever you return to that workspace in any signed-in browser. Signing out or switching workspaces disconnects them until you come back (manually paired computers stay available).
 - **Disconnect everywhere:** Choose **Disconnect on all your devices** or **Remove from all your devices** to clear a saved connection across all your browsers in this workspace without affecting teammates or unlinking the machine from Fide Connect.
 - **Hide on one device:** Choose **Hide on this device** in the environment's `⋯` menu (or switch a `fide connect` computer off) to hide it only in this browser. Hidden environments stay listed under **Settings → Environments** with **Show on this device**, and clearing site data shows them again.
@@ -28,7 +40,7 @@ Sandboxes pause automatically based on their **Pause after** setting (`1–1,440
 - **When idle (default):** Extends the timer while an agent turn is running or you are actively interacting (sending a prompt, typing in a terminal, or editing files). Idle open tabs and background commands do not keep a sandbox awake, and activity in the last ~30 seconds before pause is best-effort.
 - **Force pause:** Enforces a hard time limit even if an agent is still working.
 - **Defaults and overrides:** Owners set the workspace default duration and mode under **Settings → Hosting → Defaults** (members can view it there), or override both when creating a sandbox or in its **Details** panel. Mode changes apply immediately; duration changes apply on the next extension, start, or resume.
-- **Manual controls & server health:** Any member can **Pause**, **Resume**, or **Refresh status** if state looks uncertain. If a running sandbox's Fide server is not answering, an owner can choose **Start server**, wait up to ~90 seconds, then choose **Check again** (safe even if already running; members can run **Check again** and ask an owner to start it).
+- **Manual controls & server health:** Anyone who can use a sandbox can **Pause**, **Resume**, or **Refresh status** if state looks uncertain. If a running sandbox's Fide server is not answering, an owner can choose **Start server**, wait up to ~90 seconds, then choose **Check again** (safe even if already running; members can run **Check again** and ask an owner to start it).
 - **More actions (`⋯`):** Opens **Sharing & access** (while connected), disconnects on all your devices, or hides on this device. Owners can also **Rename** or **Delete** (permanent).
 
 ## Connect your own computer with `fide connect`
@@ -40,14 +52,12 @@ curl -fsSL https://fide.work/install.sh | sh
 ```
 
 2. Run `fide connect` on the computer and approve it in your browser. On a headless or SSH host, run `fide connect --headless` and enter the code at `fide.work/connect/device`.
-3. On the approval page, pick the workspace (defaults to your current one) and who can access it:
-   - **Personal (default):** Only you in that workspace can see and use the computer; your own provider sign-in works.
-   - **Shared (owners only):** Every member of the workspace can see and use the computer; teammates need an API key, Bedrock, or Vertex to send messages.
+3. On the approval page, pick the workspace (defaults to your current one) and who can access it: **Personal** (the default) or **Shared** (workspace owners only). See [Personal and Shared access](#personal-and-shared-access).
 4. In **Settings → Environments**, choose **Add** once. After that, it reconnects automatically in every browser where you're signed in to that workspace.
 
 The installer places files in `~/.fide` and puts `fide` in `~/.local/bin`. Run `fide update` directly on your computer—or click the one-click update button in the Fide sidebar whenever a newer release is available for a connected cloud sandbox or background-service computer.
 
-To switch between **Personal** and **Shared**, choose **Unlink from Fide Connect…** in the environment’s `⋯` menu and run `fide connect` again. Revoke existing sessions under **Settings → Sharing & access → Authorized clients**.
+To switch between **Personal** and **Shared** later, use **Sharing & access** as described in [Personal and Shared access](#personal-and-shared-access); you don't need to link the computer again. Revoke individual sessions under **Settings → Sharing & access → Authorized clients**.
 
 > **Relay encryption:** `fide connect` tunnels through Cloudflare and the Fide relay. Traffic is encrypted in transit but decrypted at Cloudflare, so it is not end-to-end encrypted. For direct connections (for example over Tailscale), use **Add environment → Remote link** or **SSH** in the desktop app instead.
 
@@ -55,11 +65,11 @@ To switch between **Personal** and **Shared**, choose **Unlink from Fide Connect
 
 Sharing an environment gives teammates access to its projects, threads, and files. It doesn’t let them send messages directly using someone else’s provider sign-in.
 
-- **Environment owner.** Whoever connects a `Shared` computer through Fide Connect or creates a workspace cloud sandbox owns that environment and can use their own provider sign-in on it.
+- **Environment owner.** Whoever connects a computer through Fide Connect or creates a cloud sandbox owns that environment and can use their own provider sign-in on it.
 - **Teammates.** To send messages directly on someone else’s shared environment, teammates need a supported usage-billed credential configured there, such as a provider API key, Amazon Bedrock, or Google Cloud Vertex AI. A per-user sign-in on a Team or Enterprise plan doesn’t count.
 - **Suggested messages.** When a teammate opens a thread whose selected provider uses the owner’s sign-in, the composer switches to **Suggest** mode. Suggested messages appear in the thread for the environment owner to **Send** or **Dismiss** (and the teammate can **Withdraw** their own pending suggestion).
 
-These rules don’t change provider sign-in on **Personal** computers or on computers that aren’t shared through Fide Connect. To run turns directly on this environment, switch to a usage-billed provider; to use your own provider sign-in, hand the thread off to your own environment.
+These rules don’t change provider sign-in on **Personal** environments or on computers that aren’t shared through Fide Connect. To run turns directly on this environment, switch to a usage-billed provider; to use your own provider sign-in, hand the thread off to your own environment.
 
 ## Choose who hosts new sandboxes
 

@@ -61,6 +61,16 @@ export interface CloudEnvironment {
   readonly hostKind: CloudHostKind;
   readonly canForget: boolean;
   readonly sandboxRecorded: boolean;
+  readonly accessMode: AccessMode;
+  readonly isOwner: boolean;
+  readonly canConnect: boolean;
+  /**
+   * Another member's `personal` sandbox, listed to a workspace admin only to pause, delete, or
+   * forget it: no `t3Url`, and no way to connect or change its access.
+   */
+  readonly adminLifecycleOnly: boolean;
+  /** Set on `adminLifecycleOnly` rows. */
+  readonly ownerName?: string;
 }
 
 export interface CloudServerBuild {
@@ -96,8 +106,17 @@ export type CliAuthorizationOutcome = "approved" | "denied";
 /** `invalid` covers an unknown, expired, used, or malformed code; the backend does not say which. */
 export type DeviceResponseStatus = CliAuthorizationOutcome | "invalid";
 
-/** Who can use a `fide connect` machine in its workspace: `personal` is private to the person who approved it. */
-export type CliAccessMode = "personal" | "shared";
+/**
+ * Who can use an environment in its workspace, wherever it runs: `personal` is private to its
+ * owner (the sandbox's creator, or the person who approved a `fide connect` machine).
+ */
+export type AccessMode = "personal" | "shared";
+
+/** One live step of `environments.setAccessMode`; repeating the call retries a failed step. */
+export type LiveAccessStep =
+  | { readonly state: "applied" }
+  | { readonly state: "skipped"; readonly reason: string }
+  | { readonly state: "failed"; readonly message: string };
 
 export interface RelayToken {
   readonly token: string;
@@ -188,6 +207,7 @@ export const cloudApi = {
         autoPauseMode?: CloudAutoPauseMode;
         hostingAccountId?: string | null;
         boatMachineType?: BoatMachineType;
+        accessMode?: AccessMode;
       },
       string
     >("environments:create"),
@@ -213,6 +233,11 @@ export const cloudApi = {
       "mutation",
       { publicId: string; minutes: number; mode: CloudAutoPauseMode }
     >("environments:setAutoPause"),
+    setAccessMode: makeFunctionReference<
+      "action",
+      { publicId: string; accessMode: AccessMode },
+      { accessMode: AccessMode; relay: LiveAccessStep; server: LiveAccessStep }
+    >("environments:setAccessMode"),
   },
   cliOAuth: {
     approvePkce: makeFunctionReference<
@@ -221,7 +246,7 @@ export const cloudApi = {
         codeChallenge: string;
         redirectUri: string;
         workspacePublicId: string;
-        accessMode: CliAccessMode;
+        accessMode: AccessMode;
       },
       { code: string }
     >("cliOAuth:approvePkce"),
@@ -232,7 +257,7 @@ export const cloudApi = {
         approve: boolean;
         // Required when approving; a denial needs neither.
         workspacePublicId?: string;
-        accessMode?: CliAccessMode;
+        accessMode?: AccessMode;
       },
       { status: DeviceResponseStatus }
     >("cliOAuth:respondDevice"),
@@ -258,6 +283,12 @@ export const cloudApi = {
       "mutation",
       { workspacePublicId: string; kind: WorkspaceConnectionKind; id: string; label: string }
     >("workspaceConnections:rename"),
+    /** After a `fide connect` machine becomes Personal, drops teammates' saved entries for it. */
+    pruneNonOwnerConnections: makeFunctionReference<
+      "action",
+      { workspacePublicId: string; environmentId: string },
+      { removed: number }
+    >("workspaceConnections:pruneNonOwnerConnections"),
   },
   environmentServer: {
     start: makeFunctionReference<"mutation", { publicId: string }>("environmentServer:start"),

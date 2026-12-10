@@ -1,7 +1,5 @@
-import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { useState } from "react";
 
-import { RadioGroup } from "~/components/ui/radio-group";
 import {
   Select,
   SelectItem,
@@ -9,28 +7,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
-import { cn } from "~/lib/utils";
-import type { CliAccessMode } from "./convexApi";
+import type { AccessMode } from "./convexApi";
+import { FideAccessModeCards, FideSharedProviderNote } from "./FideAccessModeChoice";
 import { chooseConnectTarget, type ConnectTarget } from "./fideConnect";
 import { FideField } from "./FideField";
 import { useFideActiveWorkspace } from "./useFideActiveWorkspace";
 
-const ACCESS_MODES: ReadonlyArray<{
-  readonly mode: CliAccessMode;
-  readonly label: string;
-  readonly description: string;
-}> = [
-  {
-    mode: "personal",
-    label: "Personal",
-    description: "Only you; your provider sign-in works.",
-  },
-  {
-    mode: "shared",
-    label: "Shared",
-    description: "Workspace members; teammates need an API key, Bedrock, or Vertex.",
-  },
-];
+const ACCESS_MODE_DESCRIPTIONS: Record<AccessMode, string> = {
+  personal: "Only you; your provider sign-in works.",
+  shared: "Workspace members; teammates need an API key, Bedrock, or Vertex.",
+};
 
 const OWNERS_ONLY = "Only a workspace owner can share a machine with the workspace.";
 
@@ -42,7 +28,7 @@ const OWNERS_ONLY = "Only a workspace owner can share a machine with the workspa
 export function useFideConnectTarget() {
   const { workspaces, workspace: activeWorkspace } = useFideActiveWorkspace();
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
-  const [requestedMode, setRequestedMode] = useState<CliAccessMode>("personal");
+  const [requestedMode, setRequestedMode] = useState<AccessMode>("personal");
   const choice = workspaces
     ? chooseConnectTarget(
         workspaces,
@@ -122,48 +108,15 @@ export function FideConnectTargetFields({
         <span id={accessLabelId} className="text-sm font-medium">
           Who can use this machine
         </span>
-        <RadioGroup
-          aria-labelledby={accessLabelId}
+        <FideAccessModeCards
+          labelId={accessLabelId}
           value={accessMode}
           disabled={disabled}
-          onValueChange={(value) => state.selectAccessMode(value as CliAccessMode)}
-        >
-          {ACCESS_MODES.map(({ mode, label, description }) => {
-            const selected = mode === accessMode;
-            const unavailable = mode === "shared" && !canShare;
-            return (
-              <RadioPrimitive.Root
-                key={mode}
-                value={mode}
-                disabled={unavailable}
-                className={cn(
-                  "flex cursor-pointer flex-col items-start rounded-lg border px-3 py-2.5 text-left outline-none transition-[background-color,border-color,box-shadow]",
-                  "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                  "data-disabled:cursor-not-allowed data-disabled:opacity-64",
-                  selected
-                    ? "border-primary bg-background ring-2 ring-inset ring-primary/25"
-                    : "border-border bg-background hover:bg-muted/50",
-                )}
-              >
-                <span className="text-sm font-medium text-foreground">{label}</span>
-                <span className="text-xs text-muted-foreground">
-                  {unavailable ? OWNERS_ONLY : description}
-                </span>
-              </RadioPrimitive.Root>
-            );
-          })}
-        </RadioGroup>
-        {accessMode === "shared" ? (
-          <p
-            role="note"
-            className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
-          >
-            Teammates can only run direct turns with a Console API key, Amazon Bedrock, or Google
-            Vertex configured directly inside this machine (never stored by Fide). As the machine
-            owner, you can still use your own OAuth login; teammates can use commercial providers,
-            suggest a message, or hand off the thread to their own environment.
-          </p>
-        ) : null}
+          descriptions={ACCESS_MODE_DESCRIPTIONS}
+          sharedUnavailableReason={canShare ? null : OWNERS_ONLY}
+          onChange={state.selectAccessMode}
+        />
+        {accessMode === "shared" ? <FideSharedProviderNote subject="machine" /> : null}
       </div>
     </>
   );

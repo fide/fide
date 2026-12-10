@@ -3,12 +3,12 @@ import {
   connectLoopbackRedirectUri,
 } from "@t3tools/shared/connectAuth";
 
-import type { CliAccessMode } from "./convexApi";
+import type { AccessMode } from "./convexApi";
 
 /** Where an approved machine links, and who can use it there. */
 export interface ConnectTarget {
   readonly workspacePublicId: string;
-  readonly accessMode: CliAccessMode;
+  readonly accessMode: AccessMode;
 }
 
 /** RFC 8628's `verification_uri_complete` carries the code in this query parameter. */
@@ -43,8 +43,8 @@ export function chooseConnectTarget<Workspace extends ConnectWorkspaceChoice>(
   workspaces: readonly Workspace[],
   defaultWorkspaceId: string | null,
   selectedWorkspaceId: string | null,
-  requestedMode: CliAccessMode,
-): { readonly workspace: Workspace | null; readonly accessMode: CliAccessMode } {
+  requestedMode: AccessMode,
+): { readonly workspace: Workspace | null; readonly accessMode: AccessMode } {
   const named = (id: string | null) => workspaces.find(({ publicId }) => publicId === id);
   const workspace =
     named(selectedWorkspaceId) ?? named(defaultWorkspaceId) ?? workspaces[0] ?? null;

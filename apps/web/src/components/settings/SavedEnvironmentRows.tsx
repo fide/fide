@@ -901,7 +901,6 @@ function ConfiguredCloudLinkRow({
           {signedOut || connectDenial !== undefined ? null : (
             <T3ConnectTunnelUsage tunnelLimit={tunnelLimit} />
           )}
-          <FideAccessAudienceNote environmentId={environmentId} />
         </SettingsRow>
       ) : linkRevoked ? (
         <SettingsRow
@@ -914,6 +913,7 @@ function ConfiguredCloudLinkRow({
           description={gt`Run \`t3 connect link\` on the host, then restart T3 Code there.`}
         />
       )}
+      {showSwitch && !signedOut ? <FideAccessAudienceNote environmentId={environmentId} /> : null}
       {signedOut && showSwitch ? null : (
         <SettingsRow
           title={setting("publish-agent-activity").title}
