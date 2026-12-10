@@ -71,6 +71,8 @@ Sharing an environment gives teammates access to its projects, threads, and file
 
 These rules don’t change provider sign-in on **Personal** environments or on computers that aren’t shared through Fide Connect. To run turns directly on this environment, switch to a usage-billed provider; to use your own provider sign-in, hand the thread off to your own environment.
 
+For external access, it depends on how the app signs in. Apps that sign in from a browser (A2A or MCP OAuth) follow the rules above: personal provider sign-in works on **Personal** environments, and **Shared** environments need a usage-billed provider. Environment API keys always need a usage-billed provider, on any environment, including **Personal** ones and your own computer. See [Custom clients](./custom-clients.md#provider-requirements) and [A2A server](./a2a.md#provider-requirements).
+
 ## Choose who hosts new sandboxes
 
 Only workspace owners can manage hosting. Cloud sandboxes run on hosting accounts your workspace connects; Fide does not host sandboxes itself. Open **Settings → Hosting**, or choose a host in **Add environment → Cloud sandbox** (`Add account…` in the **Account** menu):

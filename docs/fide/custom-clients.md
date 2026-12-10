@@ -20,12 +20,18 @@ Client SDK access is controlled per **Environment API key**—there is no per-pr
 1. Open **Settings → Sharing & access** → **External access** and click **+ API key**.
 2. Name the key, check **Client SDK** under **Protocols**, choose **All projects** or **Selected projects**, and configure:
    - **Permission mode:** Choices are constrained by your managed policy and provider support. Use **Full access** only on a dedicated sandbox environment that holds nothing else.
-   - **Model:** Optional key-level override. When left unset, turns use each project's default model (if neither is configured, turns fail with `MODEL_NOT_CONFIGURED`).
+   - **Model:** Optional key-level override, limited to usage-billed providers. When left unset, turns use each project's default model (if neither is configured, turns fail with `MODEL_NOT_CONFIGURED`).
    - **Turn limit (seconds):** Per-key wall-clock limit that automatically interrupts stalled unattended turns (whole number from `30` to `3600`, default `600`).
    - **Allowed browser origins (CORS):** List each exact browser origin that will stream with this key—scheme, host, and optional port, with no path (for example `https://app.example.com` and `http://localhost:5173`).
 3. Click **Create key** (`fide_proj_...` or `fide_env_...`). The secret is shown once alongside your copyable endpoint URL (`https://<host>/api/client/<projectId>`) and `@fide-work/client/server` snippet; store the key only on your app's backend, never in browser code. You can toggle a key on/off, edit its settings, or revoke it any time under **Settings → Sharing & access → External access**.
 
-> External client turns run on this environment's signed-in provider account. A **Personal** app that only you use can keep using it; a **Shared** app (teammates, customers, or end users) needs an API key, Bedrock, or Vertex account whose terms allow it.
+### Provider requirements
+
+Turns started with an Environment API key always run on a usage-billed provider: a Claude, Codex, or Antigravity API key, Amazon Bedrock, or Google Vertex AI. This applies on every environment, **Personal** and **Shared** sandboxes and your own computer alike, because Fide can't tell whether the app behind a key serves only you or other people. Personal provider sign-ins (such as a Claude or ChatGPT subscription) don't count.
+
+- Add a usage-billed provider under **Settings → Providers** before you use the key. You can create a key first; Fide warns you when no usage-billed provider is set up or when a project's default model uses a personal sign-in.
+- A key can't be saved with a model override that uses a personal sign-in.
+- If a turn would run on a personal sign-in (for example, through a project's default model), Fide refuses it with `403 PROVIDER_NOT_ALLOWED`. Choose a usage-billed model for the key or the project and try again.
 
 ## Connect with `@fide-work/client`
 
@@ -163,12 +169,12 @@ try {
 - **Browser disconnects and page reloads:** Closing a tab or losing network connectivity detaches the SSE listener while the run continues to completion in the background so stateful tool calls are not cut off mid-write. Call `subscribe()` (`GET /threads/<threadId>/stream`) after a reload to reattach to an in-flight run, or `getHistory()` (`GET /threads/<threadId>/history`) to load finished turns.
 - **Idempotent retries:** Pass a caller-generated `messageId` to `sendMessage`. Retrying the same `messageId` after a network drop reattaches to the existing run instead of duplicating the turn or returning `409 THREAD_BUSY`.
 - **One active turn per thread:** Sending a new message while a run is already active returns `409 THREAD_BUSY`. Wait for completion or call `cancel()` first.
-- **Approvals and turn limits:** Unattended custom clients cannot answer interactive approval prompts. If a run pauses waiting for approval, Fide interrupts it automatically and emits `run.failed` with code `WAITING_FOR_APPROVAL`. If a run exceeds the project's configured turn limit, Fide interrupts it and emits `run.failed` with code `TURN_LIMIT_EXCEEDED`. If Fide loses a run's live updates, the stream ends with `run.failed` code `STREAM_FAILED`; the run may still be going, so call `subscribe()` or `getHistory()` to catch up.
-- **Token expiry and revocation:** Thread tokens expire after their configured TTL (`401 TOKEN_EXPIRED`); mint a fresh token for the same `threadId` from your backend and pass it to `setToken` (or update the `token` prop in `useFideThread`). Revoking a server API key or disabling the Client API on a project immediately rejects tokens minted by that key (`401 KEY_REVOKED` or `PROJECT_DISABLED`) and terminates any open SSE streams.
+- **Approvals and turn limits:** Unattended custom clients cannot answer interactive approval prompts. If a run pauses waiting for approval, Fide interrupts it automatically and emits `run.failed` with code `WAITING_FOR_APPROVAL`. If a run exceeds the key's **Turn limit (seconds)**, Fide interrupts it and emits `run.failed` with code `TURN_LIMIT_EXCEEDED`. If Fide loses a run's live updates, the stream ends with `run.failed` code `STREAM_FAILED`; the run may still be going, so call `subscribe()` or `getHistory()` to catch up.
+- **Token expiry and revocation:** Thread tokens expire after their configured TTL (`401 TOKEN_EXPIRED`); mint a fresh token for the same `threadId` from your backend and pass it to `setToken` (or update the `token` prop in `useFideThread`). Revoking or disabling the Environment API key that minted a token immediately rejects it (`401 KEY_REVOKED` or `KEY_DISABLED`) and terminates any open SSE streams.
 
 ## HTTP and SSE API
 
-All routes live under `/api/client/<projectId>`. Browser routes validate the `Origin` header against the project's configured **Allowed browser origins (CORS)** and support `OPTIONS` preflight requests.
+All routes live under `/api/client/<projectId>`. Browser routes validate the `Origin` header against the key's **Allowed browser origins (CORS)** and support `OPTIONS` preflight requests.
 
 | Method & path | Auth | Request / response |
 | --- | --- | --- |
@@ -198,8 +204,10 @@ Non-2xx responses return JSON in the shape `{ "error": { "code": "...", "message
 | Status | Codes | Meaning |
 | --- | --- | --- |
 | `400` | `INVALID_REQUEST` | Malformed JSON body, missing `text`, or missing route parameters. |
-| `401` | `UNAUTHORIZED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `KEY_REVOKED`, `PROJECT_DISABLED` | Missing, invalid, expired, or revoked credentials. |
-| `403` | `BROWSER_ORIGIN_FORBIDDEN`, `ORIGIN_NOT_ALLOWED` | `/tokens` called with an `Origin` header, or browser `Origin` not in the project's allowed list. |
-| `404` | `PROJECT_NOT_ENABLED`, `THREAD_NOT_FOUND` | Client API is disabled for the project, or the thread does not exist in that project. |
+| `401` | `UNAUTHORIZED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `KEY_REVOKED`, `KEY_DISABLED` | Missing, invalid, or expired credentials, or a revoked or disabled key. |
+| `403` | `BROWSER_ORIGIN_FORBIDDEN`, `ORIGIN_NOT_ALLOWED` | `/tokens` called with an `Origin` header, or browser `Origin` not in the key's allowed list. |
+| `403` | `PROTOCOL_NOT_ENABLED`, `PROJECT_NOT_IN_SCOPE`, `ACCESS_DENIED` | The key isn't enabled for **Client SDK**, doesn't cover this project, or its permission level doesn't allow the request. |
+| `403` | `PROVIDER_NOT_ALLOWED` | The turn would run on a personal provider sign-in; Environment API keys need a usage-billed provider. |
+| `404` | `PROJECT_NOT_FOUND`, `THREAD_NOT_FOUND` | The project or thread does not exist, or the thread belongs to another project. |
 | `409` | `THREAD_BUSY`, `NO_ACTIVE_RUN` | Another run is already active on the thread, or `/stream` was called with no active run. |
 | `422` | `MODEL_NOT_CONFIGURED`, `RUNTIME_MODE_UNSUPPORTED` | No model is configured for the project, or the configured permission mode is not allowed by policy/provider. |

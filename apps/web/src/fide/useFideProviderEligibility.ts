@@ -19,10 +19,12 @@ const providerEligibility = createEnvironmentRpcQueryAtomFamily(connectionAtomRu
 
 /**
  * Whether the selected environment restricts provider sign-in and turns to usage-billed
- * credentials. Stock T3 servers have no such rules and are never queried.
+ * credentials. `commercialOnly` asks for the rules Environment API keys run under, which apply
+ * even to the environment owner. Stock T3 servers have no such rules and are never queried.
  */
 export function useFideProviderEligibility(
   environmentId: EnvironmentId | null,
+  options?: { readonly commercialOnly?: boolean },
 ): FideProviderEligibilityState {
   const isFideServer = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
@@ -30,7 +32,10 @@ export function useFideProviderEligibility(
   );
   const query = useEnvironmentQuery(
     environmentId !== null && isFideServer
-      ? providerEligibility({ environmentId, input: {} })
+      ? providerEligibility({
+          environmentId,
+          input: options?.commercialOnly === true ? { commercialOnly: true } : {},
+        })
       : null,
     useMessages(),
   );

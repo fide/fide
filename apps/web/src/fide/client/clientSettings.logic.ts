@@ -11,7 +11,10 @@ import {
   type FideUpdateEnvironmentApiKeyInput,
   type ModelSelection,
   type ProjectId,
+  type ProviderInstanceId,
 } from "@t3tools/contracts";
+
+import type { FideProviderEligibilityState } from "../providerEligibility";
 
 export interface ClientProjectTarget {
   readonly environmentId: EnvironmentId;
@@ -224,4 +227,71 @@ export function isA2ACardDraftReady(draft: A2ACardDraft): boolean {
     description !== "" &&
     description.length <= A2A_DESCRIPTION_MAX_LENGTH
   );
+}
+
+const KEY_PROVIDER_BLOCKED_FALLBACK =
+  "This provider is not usage-billed, so Environment API keys cannot run turns on it.";
+
+/**
+ * Why an Environment API key cannot run turns on a provider instance, from commercial-only
+ * eligibility, or `null` when it can. Until eligibility loads this is `null`: the server still
+ * rejects the turn, and guessing would disable every model.
+ */
+export function keyProviderBlockMessage(
+  state: FideProviderEligibilityState,
+  instanceId: ProviderInstanceId,
+): string | null {
+  if (state.status !== "loaded") return null;
+  const entry = state.result.providers.find((provider) => provider.instanceId === instanceId);
+  if (entry === undefined || entry.allowed) return null;
+  return entry.message ?? KEY_PROVIDER_BLOCKED_FALLBACK;
+}
+
+/** True only once eligibility has loaded and no enabled provider instance can run key turns. */
+export function hasNoKeyEligibleProviders(state: FideProviderEligibilityState): boolean {
+  return state.status === "loaded" && state.result.providers.every((provider) => !provider.allowed);
+}
+
+/** Warning for a saved or chosen model override whose provider cannot run key turns. */
+export function keyModelOverrideWarning(
+  state: FideProviderEligibilityState,
+  override: ModelSelection | undefined,
+): string | null {
+  if (override === undefined) return null;
+  const message = keyProviderBlockMessage(state, override.instanceId);
+  return message === null
+    ? null
+    : `${message} Turns this key starts fail until you choose a usage-billed model or clear the override.`;
+}
+
+export interface ProjectDefaultModel {
+  readonly title: string;
+  readonly selection: ModelSelection | null;
+}
+
+const listFormat = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+
+/**
+ * Warning naming every in-scope project whose default model cannot run key turns, which matters
+ * only while the key has no model override of its own.
+ */
+export function blockedProjectDefaultsWarning(
+  state: FideProviderEligibilityState,
+  override: ModelSelection | undefined,
+  projects: ReadonlyArray<ProjectDefaultModel>,
+): string | null {
+  if (override !== undefined) return null;
+  const titles = projects
+    .filter(
+      (project) =>
+        project.selection !== null &&
+        keyProviderBlockMessage(state, project.selection.instanceId) !== null,
+    )
+    .map((project) => project.title);
+  if (titles.length === 0) return null;
+  const subject =
+    titles.length === 1
+      ? `The default model of ${titles[0]} uses`
+      : `The default models of ${listFormat.format(titles)} use`;
+  return `${subject} a provider that is not usage-billed. Turns this key starts there fail until you choose a usage-billed model override or change the project default.`;
 }

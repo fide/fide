@@ -162,10 +162,10 @@ function EnvironmentApiKeyFormFields({
   readonly error: string | null;
 }) {
   const sdkSelected = draft.protocols.includes("sdk");
-  const modelProjectIds =
+  const modelProjects =
     draft.scopeMode === "projects" && draft.projectIds.length > 0
-      ? draft.projectIds
-      : projects.map((project) => project.projectId);
+      ? projects.filter((project) => draft.projectIds.includes(project.projectId))
+      : projects;
 
   function toggleProtocol(protocol: FideExternalProtocol, checked: boolean) {
     onChange({
@@ -375,13 +375,15 @@ function EnvironmentApiKeyFormFields({
         <FieldLabel>Model</FieldLabel>
         <KeyModelPicker
           environmentId={environmentId}
-          projectIds={modelProjectIds}
+          projects={modelProjects}
           value={draft.modelSelection}
           onChange={(modelSelection) => onChange({ modelSelection })}
           disabled={disabled}
         />
         <p className="text-xs text-muted-foreground">
-          Overrides each project&apos;s default model for turns this key starts.
+          Overrides each project&apos;s default model for turns this key starts. Environment API
+          keys run turns only on usage-billed providers (API key, Amazon Bedrock, or Google Vertex
+          AI), on every environment.
         </p>
       </div>
 

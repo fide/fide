@@ -2,15 +2,22 @@ import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  ProviderDriverKind,
   type FideEnvironmentApiKey,
+  type FideProviderEligibilityResult,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { FideProviderEligibilityState } from "../providerEligibility";
 import {
+  blockedProjectDefaultsWarning,
   changedKeyAccessFields,
+  hasNoKeyEligibleProviders,
   isA2ACardDraftReady,
   keyDraftFromKey,
   keyDraftSettings,
+  keyModelOverrideWarning,
+  keyProviderBlockMessage,
   keyUpdateInput,
   newKeyDraft,
   normalizeAllowedOrigins,
@@ -189,5 +196,100 @@ describe("A2A Agent Card drafts", () => {
     expect(isA2ACardDraftReady({ ...draft, title: "   " })).toBe(false);
     expect(isA2ACardDraftReady({ ...draft, description: "  " })).toBe(false);
     expect(isA2ACardDraftReady({ ...draft, title: "x".repeat(201) })).toBe(false);
+  });
+});
+
+describe("Environment API key provider eligibility", () => {
+  const apiKeyInstance = ProviderInstanceId.make("claude-api");
+  const oauthInstance = ProviderInstanceId.make("codex-oauth");
+  const unknownInstance = ProviderInstanceId.make("cursor");
+  const oauthMessage = "Codex is signed in with ChatGPT Pro, which is not usage-billed.";
+
+  const loaded = (
+    providers: FideProviderEligibilityResult["providers"],
+  ): FideProviderEligibilityState => ({
+    status: "loaded",
+    result: { accessScope: "personal", restricted: true, hasOwner: true, providers },
+  });
+  const mixed = loaded([
+    { instanceId: apiKeyInstance, driver: ProviderDriverKind.make("claudeAgent"), allowed: true },
+    {
+      instanceId: oauthInstance,
+      driver: ProviderDriverKind.make("codex"),
+      allowed: false,
+      reason: "personal-oauth",
+      message: oauthMessage,
+    },
+    {
+      instanceId: unknownInstance,
+      driver: ProviderDriverKind.make("cursor"),
+      allowed: false,
+      reason: "unsupported-provider",
+    },
+  ]);
+  const pending: ReadonlyArray<FideProviderEligibilityState> = [
+    { status: "loading" },
+    { status: "error", message: "Connection lost" },
+  ];
+  const selection = (instanceId: ProviderInstanceId) => ({ instanceId, model: "m" });
+
+  it("disables ineligible providers with the server's reason once loaded", () => {
+    expect(keyProviderBlockMessage(mixed, apiKeyInstance)).toBeNull();
+    expect(keyProviderBlockMessage(mixed, oauthInstance)).toBe(oauthMessage);
+    expect(keyProviderBlockMessage(mixed, unknownInstance)).toMatch(/not usage-billed/);
+    for (const state of pending) {
+      expect(keyProviderBlockMessage(state, oauthInstance)).toBeNull();
+    }
+  });
+
+  it("flags an existing ineligible override and nothing else", () => {
+    expect(keyModelOverrideWarning(mixed, selection(oauthInstance))).toContain(oauthMessage);
+    expect(keyModelOverrideWarning(mixed, selection(apiKeyInstance))).toBeNull();
+    expect(keyModelOverrideWarning(mixed, undefined)).toBeNull();
+    expect(keyModelOverrideWarning({ status: "loading" }, selection(oauthInstance))).toBeNull();
+  });
+
+  it("names every in-scope project whose default model is ineligible", () => {
+    const projectDefaults = [
+      { title: "Alpha", selection: selection(apiKeyInstance) },
+      { title: "Beta", selection: selection(oauthInstance) },
+      { title: "Gamma", selection: null },
+      { title: "Delta", selection: selection(unknownInstance) },
+    ];
+    expect(blockedProjectDefaultsWarning(mixed, undefined, projectDefaults)).toMatch(
+      /^The default models of Beta and Delta use /,
+    );
+    expect(blockedProjectDefaultsWarning(mixed, undefined, projectDefaults.slice(0, 2))).toMatch(
+      /^The default model of Beta uses /,
+    );
+    expect(blockedProjectDefaultsWarning(mixed, undefined, projectDefaults.slice(0, 1))).toBeNull();
+    // An override replaces every project default, so their providers no longer matter.
+    expect(
+      blockedProjectDefaultsWarning(mixed, selection(apiKeyInstance), projectDefaults),
+    ).toBeNull();
+    for (const state of pending) {
+      expect(blockedProjectDefaultsWarning(state, undefined, projectDefaults)).toBeNull();
+    }
+  });
+
+  it("reports no usage-billed providers only once eligibility has loaded", () => {
+    expect(hasNoKeyEligibleProviders(mixed)).toBe(false);
+    expect(
+      hasNoKeyEligibleProviders(
+        loaded([
+          {
+            instanceId: oauthInstance,
+            driver: ProviderDriverKind.make("codex"),
+            allowed: false,
+            reason: "personal-oauth",
+          },
+        ]),
+      ),
+    ).toBe(true);
+    expect(hasNoKeyEligibleProviders(loaded([]))).toBe(true);
+    for (const state of pending) {
+      expect(hasNoKeyEligibleProviders(state)).toBe(false);
+    }
+    expect(hasNoKeyEligibleProviders({ status: "unrestricted" })).toBe(false);
   });
 });
