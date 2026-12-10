@@ -140,6 +140,7 @@ export function makeThreadSuggestionRpcHandlers(
           authorUserId: context.callerUserId,
           authorName: input.authorName,
           text: input.text,
+          modelSelection: input.modelSelection,
         })
         .pipe(Effect.mapError(toRpcError));
       return { suggestion };
@@ -207,6 +208,9 @@ export function makeThreadSuggestionRpcHandlers(
             messageId: MessageId.make(commandId),
             text: formatSuggestedMessagePrompt(suggestion),
             attachments: [],
+            ...(suggestion.modelSelection === undefined
+              ? {}
+              : { modelSelection: suggestion.modelSelection }),
             context: {
               version: 1,
               records: [],

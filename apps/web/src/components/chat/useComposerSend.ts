@@ -602,20 +602,30 @@ export function useComposerSend(input: ComposerSendInput) {
         !isServerThread && isLocalDraftThread
           ? scopeThreadRef(environmentId, activeThread.id)
           : null;
+      const suggestedModelSelection = sendCtx
+        ? createModelSelection(
+            sendCtx.selectedModelSelection.instanceId,
+            sendCtx.selectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
+            sendCtx.selectedModelSelection.options,
+          )
+        : undefined;
       const ok = await input.suggestMode.submitSuggestion({
         text: promptAtSend,
         hasAttachments: draftHasNonPromptContent(composerDraftTarget),
+        modelSelection: suggestedModelSelection,
         ensureServerThread:
           draftThreadRef !== null
             ? async () => {
                 if (!activeProject || !sendCtx) return null;
-                const modelSelection = createModelSelection(
-                  sendCtx.selectedModelSelection.instanceId,
-                  sendCtx.selectedModel ||
-                    activeProjectDefaultModelSelection?.model ||
-                    DEFAULT_MODEL,
-                  sendCtx.selectedModelSelection.options,
-                );
+                const modelSelection =
+                  suggestedModelSelection ??
+                  createModelSelection(
+                    sendCtx.selectedModelSelection.instanceId,
+                    sendCtx.selectedModel ||
+                      activeProjectDefaultModelSelection?.model ||
+                      DEFAULT_MODEL,
+                    sendCtx.selectedModelSelection.options,
+                  );
                 const created = await createThread({
                   environmentId,
                   input: {

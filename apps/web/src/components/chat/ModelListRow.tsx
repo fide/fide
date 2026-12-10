@@ -33,6 +33,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
+  suggestOnlyReason?: string | null;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
   const gt = useGT();
@@ -100,6 +101,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
             <T context="badge on a model that cannot be selected">Unavailable</T>
           </Badge>
         ) : null}
+        {props.suggestOnlyReason && !props.disabledReason && !props.unavailable ? (
+          <Badge variant="secondary" size="sm">
+            <T context="badge on a model that can only suggest messages">Suggest</T>
+          </Badge>
+        ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
@@ -136,11 +142,10 @@ export const ModelListRow = memo(function ModelListRow(props: {
     </ComboboxItem>
   );
 
-  if (!props.disabledReason) {
+  const tooltipLabel = props.disabledReason ?? props.suggestOnlyReason;
+  if (!tooltipLabel) {
     return row;
   }
 
-  return (
-    <SharedTooltipTrigger render={row} label={props.disabledReason} side="left" align="center" />
-  );
+  return <SharedTooltipTrigger render={row} label={tooltipLabel} side="left" align="center" />;
 });

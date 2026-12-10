@@ -9,6 +9,7 @@ import {
   isOAuthSignInDisabled,
   oauthSignInNotice,
   providerBlockMessage,
+  providerSuggestOnlyReason,
   SHARED_ENVIRONMENT_CREDENTIALS_NOTICE,
   UNRESTRICTED_ELIGIBILITY,
   withProviderBlock,
@@ -22,12 +23,13 @@ const BLOCKED = "Claude Pro login runs on the owner's personal plan. Use an API 
 const result = (
   restricted: boolean,
   providers: FideProviderEligibilityResult["providers"],
+  hasOwner = true,
 ): FideProviderEligibilityState => ({
   status: "loaded",
   result: {
     accessScope: restricted ? "shared" : "personal",
     restricted,
-    hasOwner: true,
+    hasOwner,
     providers,
   },
 });
@@ -118,16 +120,44 @@ describe("withProviderBlock", () => {
   const existing = (_: ProviderInstanceId, model: string) =>
     model === "locked" ? "Start a new thread." : null;
 
-  it("passes the existing reason through when nothing is restricted", () => {
+  it("passes the existing reason through when unrestricted or when an owner can approve suggestions", () => {
     expect(withProviderBlock(owner, existing)).toBe(existing);
     expect(withProviderBlock({ status: "loading" }, existing)).toBe(existing);
+    // Owned shared environments keep OAuth models selectable so teammates can suggest on them.
+    expect(withProviderBlock(restricted, existing)).toBe(existing);
   });
 
-  it("puts the provider block ahead of the existing reason", () => {
-    const reason = withProviderBlock(restricted, existing);
+  it("disables blocked providers on ownerless shared environments", () => {
+    const ownerless = result(
+      true,
+      [
+        {
+          instanceId: claude,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          allowed: false,
+          reason: "personal-oauth",
+          message: BLOCKED,
+        },
+        {
+          instanceId: codex,
+          driver: ProviderDriverKind.make("codex"),
+          allowed: true,
+        },
+      ],
+      false,
+    );
+    const reason = withProviderBlock(ownerless, existing);
     expect(reason(claude, "locked")).toBe(BLOCKED);
     expect(reason(claude, "sonnet")).toBe(BLOCKED);
     expect(reason(codex, "locked")).toBe("Start a new thread.");
     expect(reason(codex, "gpt")).toBeNull();
+  });
+});
+
+describe("providerSuggestOnlyReason", () => {
+  it("marks blocked providers as suggest-only on owned shared environments", () => {
+    expect(providerSuggestOnlyReason(restricted, claude)).toBe(BLOCKED);
+    expect(providerSuggestOnlyReason(restricted, codex)).toBeNull();
+    expect(providerSuggestOnlyReason(owner, claude)).toBeNull();
   });
 });

@@ -117,9 +117,12 @@ export function FidePendingSuggestions({
           userId: suggestion.authorUserId,
           name: suggestion.authorName,
         };
+        const suffix = suggestion.modelSelection
+          ? `suggested · ${suggestion.modelSelection.model}`
+          : "suggested";
         return (
           <li key={suggestion.id} className="flex flex-col items-end gap-1">
-            <FideSenderName sender={sender} suffix="suggested" />
+            <FideSenderName sender={sender} suffix={suffix} />
             <div
               className={cn(
                 "flex min-w-0 max-w-[80%] flex-col gap-2 rounded-2xl p-3 text-foreground",

@@ -9,6 +9,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
 
 export const FIDE_SUGGESTION_MAX_LENGTH = 4_000;
 export const FIDE_SUGGESTION_AUTHOR_NAME_MAX_LENGTH = 40;
@@ -20,6 +21,8 @@ export const FideThreadSuggestion = Schema.Struct({
   authorUserId: Schema.NullOr(Schema.String),
   authorName: TrimmedNonEmptyString,
   text: Schema.String,
+  /** Optional provider/model the teammate selected when suggesting the message. */
+  modelSelection: Schema.optional(ModelSelection),
   createdAt: IsoDateTime,
 });
 export type FideThreadSuggestion = typeof FideThreadSuggestion.Type;
@@ -64,6 +67,7 @@ export const FideSuggestionsSubmitInput = Schema.Struct({
   authorName: Schema.optionalKey(
     TrimmedString.check(Schema.isMaxLength(FIDE_SUGGESTION_AUTHOR_NAME_MAX_LENGTH)),
   ),
+  modelSelection: Schema.optionalKey(ModelSelection),
 });
 export type FideSuggestionsSubmitInput = typeof FideSuggestionsSubmitInput.Type;
 

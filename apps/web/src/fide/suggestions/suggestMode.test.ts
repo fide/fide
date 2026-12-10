@@ -10,7 +10,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { FideProviderEligibilityState } from "../providerEligibility";
 import { diffArrivedSuggestions, formatSuggestionToastPreview } from "./pendingSuggestionCounts";
-import { deriveDraftSuggestionTitle, shouldSuggestMessage } from "./useFideSuggestMode";
+import {
+  canSuggestOnEnvironment,
+  deriveDraftSuggestionTitle,
+  shouldSuggestMessage,
+} from "./useFideSuggestMode";
 
 const ANTIGRAVITY = ProviderInstanceId.make("antigravity");
 const CLAUDE_API = ProviderInstanceId.make("claude-api");
@@ -58,12 +62,28 @@ describe("shouldSuggestMessage", () => {
     ).toBe(true);
   });
 
-  it("stays off when the selected provider is allowed (commercial credential)", () => {
+  it("stays off when the selected provider is allowed (commercial credential), while optional suggest stays available", () => {
     expect(
       shouldSuggestMessage({
         isServerThread: true,
         isLocalDraftThread: false,
         eligibility: sharedNonOwnerState(true),
+        selectedInstanceId: CLAUDE_API,
+      }),
+    ).toBe(false);
+    expect(
+      canSuggestOnEnvironment({
+        isServerThread: true,
+        isLocalDraftThread: false,
+        eligibility: sharedNonOwnerState(true),
+        selectedInstanceId: CLAUDE_API,
+      }),
+    ).toBe(true);
+    expect(
+      canSuggestOnEnvironment({
+        isServerThread: true,
+        isLocalDraftThread: false,
+        eligibility: sharedNonOwnerState(false),
         selectedInstanceId: CLAUDE_API,
       }),
     ).toBe(false);

@@ -62,12 +62,30 @@ export function oauthSignInNotice(
   }
 }
 
-/** Layers the shared-environment block over the picker's existing reason for disabling a model. */
+/**
+ * Layers the shared-environment block over the picker's existing reason for disabling a model.
+ * Owned shared environments keep blocked OAuth models selectable so teammates can suggest
+ * messages on them; only ownerless shared environments disable them outright.
+ */
 export function withProviderBlock(
   state: FideProviderEligibilityState,
   existing: (instanceId: ProviderInstanceId, model: string) => string | null,
 ): (instanceId: ProviderInstanceId, model: string) => string | null {
-  if (state.status !== "loaded" || !state.result.restricted) return existing;
+  if (state.status !== "loaded" || !state.result.restricted || state.result.hasOwner) {
+    return existing;
+  }
   return (instanceId, model) =>
     providerBlockMessage(state, instanceId) ?? existing(instanceId, model);
+}
+
+/**
+ * Returns the reason a model is suggest-only (selectable, but submitting creates a suggestion
+ * for the environment owner instead of sending directly), or `null` when direct sends are allowed.
+ */
+export function providerSuggestOnlyReason(
+  state: FideProviderEligibilityState,
+  instanceId: ProviderInstanceId,
+): string | null {
+  if (state.status !== "loaded" || !state.result.restricted || !state.result.hasOwner) return null;
+  return providerBlockMessage(state, instanceId);
 }

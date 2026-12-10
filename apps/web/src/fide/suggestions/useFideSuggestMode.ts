@@ -3,7 +3,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ModelSelection,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { useState } from "react";
 
 import { toastManager } from "~/components/ui/toast";
@@ -14,11 +19,8 @@ import { type FideProviderEligibilityState, providerBlockMessage } from "../prov
 import { useFideProviderEligibility } from "../useFideProviderEligibility";
 import { submitThreadSuggestionCommand } from "./suggestionCommands";
 
-/**
- * Whether a connected teammate's composer should suggest a message for the environment owner
- * instead of dispatching a turn directly.
- */
-export function shouldSuggestMessage(input: {
+/** Whether this caller is a non-owner on an owned `Shared` environment where Suggest is available. */
+export function canSuggestOnEnvironment(input: {
   readonly isServerThread: boolean;
   readonly isLocalDraftThread?: boolean | undefined;
   readonly eligibility: FideProviderEligibilityState;
@@ -28,8 +30,21 @@ export function shouldSuggestMessage(input: {
     return false;
   }
   if (input.eligibility.status !== "loaded") return false;
-  if (!input.eligibility.result.restricted || !input.eligibility.result.hasOwner) return false;
-  return providerBlockMessage(input.eligibility, input.selectedInstanceId) !== null;
+  return input.eligibility.result.restricted && input.eligibility.result.hasOwner;
+}
+
+/**
+ * Whether a connected teammate's composer must suggest a message for the environment owner
+ * instead of dispatching a turn directly (because the selected provider is blocked for non-owners).
+ */
+export function shouldSuggestMessage(input: {
+  readonly isServerThread: boolean;
+  readonly isLocalDraftThread?: boolean | undefined;
+  readonly eligibility: FideProviderEligibilityState;
+  readonly selectedInstanceId: ProviderInstanceId | null;
+}): boolean {
+  if (!canSuggestOnEnvironment(input)) return false;
+  return providerBlockMessage(input.eligibility, input.selectedInstanceId!) !== null;
 }
 
 export function deriveDraftSuggestionTitle(text: string): string {
@@ -47,10 +62,13 @@ export interface FideSuggestModeHandle {
   readonly isSharedEnvironment: boolean;
   readonly callerUserId: string | null;
   readonly isSuggesting: boolean;
+  readonly canToggleSuggest: boolean;
+  readonly onToggleSuggest: () => void;
   readonly isSubmitting: boolean;
   readonly submitSuggestion: (input: {
     readonly text: string;
     readonly hasAttachments: boolean;
+    readonly modelSelection?: ModelSelection | undefined;
     readonly ensureServerThread?: (() => Promise<ThreadId | null>) | undefined;
   }) => Promise<boolean>;
 }
@@ -65,13 +83,22 @@ export function useFideSuggestMode(input: {
   const eligibility = useFideProviderEligibility(input.environmentId);
   const submit = useAtomCommand(submitThreadSuggestionCommand, { reportFailure: false });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [preferSuggest, setPreferSuggest] = useState(false);
 
   const isSharedEnvironment =
     eligibility.status === "loaded" && eligibility.result.accessScope === "shared";
   const callerUserId =
     eligibility.status === "loaded" ? (eligibility.result.callerUserId ?? null) : null;
 
-  const isSuggesting =
+  const canSuggest =
+    input.threadId !== null &&
+    canSuggestOnEnvironment({
+      isServerThread: input.isServerThread,
+      isLocalDraftThread: input.isLocalDraftThread,
+      eligibility,
+      selectedInstanceId: input.selectedInstanceId,
+    });
+  const mustSuggest =
     input.threadId !== null &&
     shouldSuggestMessage({
       isServerThread: input.isServerThread,
@@ -79,14 +106,22 @@ export function useFideSuggestMode(input: {
       eligibility,
       selectedInstanceId: input.selectedInstanceId,
     });
+  const canToggleSuggest = canSuggest && !mustSuggest;
+  const isSuggesting = mustSuggest || (canToggleSuggest && preferSuggest);
+
+  const onToggleSuggest = () => {
+    setPreferSuggest((current) => !current);
+  };
 
   const submitSuggestion = async ({
     text,
     hasAttachments,
+    modelSelection,
     ensureServerThread,
   }: {
     readonly text: string;
     readonly hasAttachments: boolean;
+    readonly modelSelection?: ModelSelection | undefined;
     readonly ensureServerThread?: (() => Promise<ThreadId | null>) | undefined;
   }): Promise<boolean> => {
     if (!isSuggesting || input.threadId === null) return false;
@@ -117,6 +152,7 @@ export function useFideSuggestMode(input: {
         threadId: targetThreadId,
         text: trimmed,
         ...(authorName ? { authorName } : {}),
+        ...(modelSelection ? { modelSelection } : {}),
       },
     });
     setIsSubmitting(false);
@@ -135,6 +171,8 @@ export function useFideSuggestMode(input: {
     isSharedEnvironment,
     callerUserId,
     isSuggesting,
+    canToggleSuggest,
+    onToggleSuggest,
     isSubmitting,
     submitSuggestion,
   };

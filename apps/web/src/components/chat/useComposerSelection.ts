@@ -30,7 +30,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
-import { withProviderBlock } from "../../fide/providerEligibility";
+import { providerSuggestOnlyReason, withProviderBlock } from "../../fide/providerEligibility";
 import { useFideProviderEligibility } from "../../fide/useFideProviderEligibility";
 import {
   getStartedThreadModelChangeBlockReason,
@@ -136,6 +136,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       messages,
     ),
   );
+  const getModelSuggestOnlyReason = (instanceId: ProviderInstanceId, _model: string) =>
+    providerSuggestOnlyReason(fideEligibility, instanceId);
 
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
@@ -291,6 +293,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   };
   return {
     getModelDisabledReason,
+    getModelSuggestOnlyReason,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,

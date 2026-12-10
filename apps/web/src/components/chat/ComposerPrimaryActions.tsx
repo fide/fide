@@ -64,6 +64,8 @@ interface ComposerPrimaryActionsProps {
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
   suggestingMessage?: boolean;
+  canToggleSuggestMessage?: boolean;
+  onToggleSuggestMessage?: (() => void) | undefined;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
   onResume?: () => void;
   onPreviousPendingQuestion: () => void;
@@ -256,6 +258,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
   suggestingMessage = false,
+  canToggleSuggestMessage = false,
+  onToggleSuggestMessage,
   onSubmitMessage,
   onResume,
   onPreviousPendingQuestion,
@@ -496,6 +500,36 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </button>
   );
 
+  const suggestToggle =
+    canToggleSuggestMessage && !showResume && !isEditingQueuedMessage && onToggleSuggestMessage ? (
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            className={cn(
+              "flex h-7 shrink-0 cursor-pointer items-center rounded-(--control-radius) px-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
+              suggestingMessage
+                ? "border border-dashed border-guest/60 bg-guest-surface text-guest-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+            {...pointerFocusProps}
+            aria-pressed={suggestingMessage}
+            disabled={isBusyOrHeld || isEnvironmentUnavailable}
+            onClick={onToggleSuggestMessage}
+          />
+        }
+        label={
+          suggestingMessage
+            ? gt`Suggest mode is on. Click to switch back to direct send.`
+            : gt`Suggest a message for the environment owner instead of sending directly.`
+        }
+      >
+        {suggestingMessage
+          ? gt({ context: "active toggle indicating composer is in suggest mode" })`Suggesting`
+          : gt({ context: "verb, toggle composer into suggest mode" })`Suggest`}
+      </SharedTooltipTrigger>
+    ) : null;
+
   const submit = (
     <Tooltip key="submit">
       <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
@@ -506,6 +540,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     return withStopButton(
       <>
         {children}
+        {suggestToggle}
         {submit}
       </>,
     );
@@ -547,6 +582,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <span className="text-muted-foreground">{compactTokens}</span>
       </SharedTooltipTrigger>
       {children}
+      {suggestToggle}
       {submit}
     </div>,
   );

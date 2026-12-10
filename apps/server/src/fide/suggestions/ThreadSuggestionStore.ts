@@ -6,6 +6,7 @@ import {
   type FidePendingSuggestionThreadSummary,
   FideThreadSuggestion,
   IsoDateTime,
+  type ModelSelection,
   NonNegativeInt,
   ThreadId,
   TrimmedNonEmptyString,
@@ -82,6 +83,7 @@ export class ThreadSuggestionStore extends Context.Service<
       readonly authorUserId: string | null;
       readonly authorName?: string | undefined;
       readonly text: string;
+      readonly modelSelection?: ModelSelection | undefined;
     }) => Effect.Effect<FideThreadSuggestion, ThreadSuggestionStoreError>;
     readonly remove: (input: {
       readonly threadId: ThreadId;
@@ -251,6 +253,9 @@ export class ThreadSuggestionStore extends Context.Service<
                 authorUserId: input.authorUserId,
                 authorName: sanitizeSuggestionAuthorName(input.authorName),
                 text,
+                ...(input.modelSelection === undefined
+                  ? {}
+                  : { modelSelection: input.modelSelection }),
                 createdAt: IsoDateTime.make(DateTime.formatIso(now)),
               };
               const next = withThreadUpdated(current, input.threadId, [...existing, suggestion]);

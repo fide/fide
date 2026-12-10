@@ -219,6 +219,8 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage: boolean;
   suggestingMessage?: boolean;
+  canToggleSuggestMessage?: boolean;
+  onToggleSuggestMessage?: (() => void) | undefined;
   onSubmitMessage: React.MouseEventHandler<HTMLButtonElement>;
   onResume: () => void;
   onPreviousPendingQuestion: () => void;
@@ -251,6 +253,8 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         preserveComposerFocusOnPointerDown={props.preserveComposerFocusOnPointerDown ?? false}
         isEditingQueuedMessage={props.isEditingQueuedMessage}
         suggestingMessage={props.suggestingMessage ?? false}
+        canToggleSuggestMessage={props.canToggleSuggestMessage ?? false}
+        onToggleSuggestMessage={props.onToggleSuggestMessage}
         onSubmitMessage={props.onSubmitMessage}
         onResume={props.onResume}
         onPreviousPendingQuestion={props.onPreviousPendingQuestion}

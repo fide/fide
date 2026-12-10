@@ -166,6 +166,7 @@ describe("makeThreadSuggestionRpcHandlers", () => {
         const dispatched: Array<{
           readonly commandId: string;
           readonly text: string;
+          readonly modelSelection?: unknown;
           readonly fideSender?: unknown;
         }> = [];
 
@@ -191,6 +192,7 @@ describe("makeThreadSuggestionRpcHandlers", () => {
                     dispatched.push({
                       commandId: command.commandId,
                       text: command.text,
+                      modelSelection: command.modelSelection,
                       fideSender: command.context?.fideSender,
                     });
                   }
@@ -214,11 +216,16 @@ describe("makeThreadSuggestionRpcHandlers", () => {
           );
           expect(Exit.isFailure(missingSub)).toBe(true);
 
-          // Alice submits a suggestion.
+          // Alice submits a suggestion targeting an OAuth model.
+          const requestedModel = {
+            instanceId: INSTANCE_ID,
+            model: "gemini-2.5-pro",
+          };
           const submitted = yield* alice["fide.suggestions.submit"]({
             threadId: THREAD_ID,
             text: "Please run the test suite",
             authorName: "Alice",
+            modelSelection: requestedModel,
           });
 
           // Owner sees pending count and latest suggestion in summary stream; non-owner sees empty.
@@ -283,6 +290,7 @@ describe("makeThreadSuggestionRpcHandlers", () => {
                 authorName: "Alice",
                 text: "Please run the test suite",
               }),
+              modelSelection: requestedModel,
               fideSender: {
                 userId: "workspace_1:user_alice",
                 name: "Alice",

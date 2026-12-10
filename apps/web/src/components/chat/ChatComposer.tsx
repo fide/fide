@@ -459,6 +459,8 @@ export interface ChatComposerProps {
   canInterrupt: boolean;
   isSendBusy: boolean;
   suggestingMessage?: boolean;
+  canToggleSuggestMessage?: boolean;
+  onToggleSuggestMessage?: (() => void) | undefined;
   canResume: boolean;
   isRevertingCheckpoint?: boolean;
   sendDisabledReason: string | null;
@@ -576,6 +578,7 @@ export interface ChatComposerProps {
   ) => void;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
+  getModelSuggestOnlyReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
 
   focusComposer: () => void;
@@ -647,6 +650,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canInterrupt,
     isSendBusy,
     suggestingMessage = false,
+    canToggleSuggestMessage = false,
+    onToggleSuggestMessage,
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
@@ -702,6 +707,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onProviderModelSelect,
     onOpenProviderSetup,
     getModelDisabledReason,
+    getModelSuggestOnlyReason,
     handleRuntimeModeChange,
     focusComposer,
     scheduleComposerFocus,
@@ -2970,6 +2976,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onModelPickerOpenChange={setIsComposerModelPickerOpen}
         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
         getModelDisabledReason={getModelDisabledReason}
+        {...(getModelSuggestOnlyReason ? { getModelSuggestOnlyReason } : {})}
       />
     </RuntimeModeLimitsTargetContext>
   );
@@ -4686,6 +4693,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
                     suggestingMessage={suggestingMessage}
+                    canToggleSuggestMessage={canToggleSuggestMessage}
+                    onToggleSuggestMessage={onToggleSuggestMessage}
                     onSubmitMessage={handleSubmitMessageStable}
                     onResume={onResume}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}

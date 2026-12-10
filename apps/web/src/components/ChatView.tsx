@@ -3396,6 +3396,7 @@ export default function ChatView(props: ChatViewProps) {
 
   const {
     getModelDisabledReason,
+    getModelSuggestOnlyReason,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
@@ -4337,6 +4338,8 @@ export default function ChatView(props: ChatViewProps) {
                                   fideSuggestMode.isSubmitting
                                 }
                                 suggestingMessage={fideSuggestMode.isSuggesting}
+                                canToggleSuggestMessage={fideSuggestMode.canToggleSuggest}
+                                onToggleSuggestMessage={fideSuggestMode.onToggleSuggest}
                                 canResume={canResume && missingWorkspace === null}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
@@ -4447,6 +4450,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onProviderModelSelect={onProviderModelSelectStable}
                                 onOpenProviderSetup={openProviderSetupStable}
                                 getModelDisabledReason={getModelDisabledReason}
+                                getModelSuggestOnlyReason={getModelSuggestOnlyReason}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}
                                 focusComposer={focusComposerStable}
                                 scheduleComposerFocus={scheduleComposerFocusStable}
