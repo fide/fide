@@ -928,6 +928,9 @@ apps/web/src/components/usage/UsageAccessDialog.tsx
 apps/web/src/components/usage/UsageAccessReads.tsx
   - "Asks Grok Build for your account's usage, using the API key you gave T3 Code."
   + "Asks Grok Build for your account's usage, using the API key you gave Fide."
+apps/web/src/components/usage/UsageLimitsPooled.tsx
+  - "\n      T3 Code cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex\n      CLI subscription login to see limits here.\n    "
+  + "\n      Fide cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex\n      CLI subscription login to see limits here.\n    "
 apps/web/src/components/workflows/WorkflowsPage.tsx
   - "a T3 Code server to pick"
   + "a Fide server to pick"

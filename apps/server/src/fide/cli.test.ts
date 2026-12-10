@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Runtime from "effect/Runtime";
+import * as References from "effect/References";
 
 import { type CliServerFlags, resolveServerConfig } from "../cli/config.ts";
 import { NoRunningServerError } from "../cli/pair.ts";
@@ -20,12 +20,7 @@ import {
   resolveDefaultPort,
   setFideCliActiveForTest,
 } from "./cli.ts";
-import {
-  fideCliBrandingLayer,
-  rebrandCliText,
-  reportFideCliFailure,
-  shouldRebrandConsoleOutput,
-} from "./cliBrand.ts";
+import { fideCliBrandingLayer, rebrandCliText, shouldRebrandConsoleOutput } from "./cliBrand.ts";
 
 const emptyServerFlags = (dir: string): CliServerFlags => ({
   mode: Option.none(),
@@ -274,7 +269,7 @@ describe("fide CLI output rebranding", () => {
     );
   });
 
-  it.effect("rebrands uncaught CLI errors logged through reportFideCliFailure", () =>
+  it.effect("rebrands uncaught CLI errors logged to stderr inside the branding layer", () =>
     Effect.gen(function* () {
       const logged: Array<string> = [];
       const capture = (...values: ReadonlyArray<unknown>) => {
@@ -296,24 +291,16 @@ describe("fide CLI output rebranding", () => {
         Layer.provide(Layer.mergeAll(NodeServices.layer, fakeConsole)),
       );
 
+      // binCli logs a fatal failure this way before providing the branding layer.
       yield* Effect.fail(new CliUpdateError({ reason: "'bad' is not an exact t3 version." })).pipe(
-        reportFideCliFailure,
+        Effect.tapCause((cause) =>
+          Effect.logError(cause).pipe(Effect.provideService(References.LogToStderr, true)),
+        ),
         Effect.exit,
         Effect.provide(layer),
       );
       expect(logged.join("\n")).toContain("'bad' is not an exact fide version.");
       expect(logged.join("\n")).not.toContain("t3 version");
-
-      logged.length = 0;
-      const alreadyReported = Object.assign(new Error("already shown"), {
-        [Runtime.errorReported]: false,
-      });
-      yield* Effect.fail(alreadyReported).pipe(
-        reportFideCliFailure,
-        Effect.exit,
-        Effect.provide(layer),
-      );
-      expect(logged).toEqual([]);
     }),
   );
 

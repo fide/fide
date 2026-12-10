@@ -1,8 +1,6 @@
-import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Runtime from "effect/Runtime";
 import * as Terminal from "effect/Terminal";
 import { CliOutput } from "effect/cli";
 import { rebrandT3CodeEnvNames } from "@t3tools/shared/fide/env";
@@ -153,15 +151,6 @@ function fideTerminalLayer(args: ReadonlyArray<string>) {
     }),
   );
 }
-
-/** Logs uncaught CLI failures inside the branding layer so `NodeRuntime.runMain` does not log them unbranded. */
-export const reportFideCliFailure = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> =>
-  Effect.tapCause(effect, (cause) => {
-    if (Cause.hasInterruptsOnly(cause)) return Effect.void;
-    return Runtime.getErrorReported(Cause.squash(cause)) ? Effect.logError(cause) : Effect.void;
-  });
 
 /** Rebrands upstream CLI help, errors, prompts, and status output to Fide without editing upstream CLI files. */
 export function fideCliBrandingLayer(args: ReadonlyArray<string>) {
