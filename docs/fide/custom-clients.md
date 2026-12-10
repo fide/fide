@@ -6,7 +6,7 @@ You can connect an externally hosted web app (such as a Vite, React, or Next.js 
 
 Custom clients use a two-tier authentication model:
 
-1. Your backend holds an **Environment API key** (`fide_proj_...` or `fide_env_...`) enabled for **Client SDK** and mints a short-lived **thread token** (`fclt_...`) bound to one project and one thread.
+1. Your backend holds an **Environment API key** (`fide_key_...`) enabled for **Client SDK** and mints a short-lived **thread token** (`fclt_...`) bound to one project and one thread.
 2. Your browser uses that thread token directly against your Fide environment's `/api/client/<projectId>` endpoint.
 
 Every thread created or resumed through the Client API is a regular Fide thread in that project, so you can open and inspect it in Fide at any time. The environment must be running and reachable at its public URL; paused cloud sandboxes do not auto-wake on incoming Client API requests.
@@ -23,7 +23,7 @@ Client SDK access is controlled per **Environment API key**—there is no per-pr
    - **Model:** Optional key-level override, limited to usage-billed providers. When left unset, turns use each project's default model (if neither is configured, turns fail with `MODEL_NOT_CONFIGURED`).
    - **Turn limit (seconds):** Per-key wall-clock limit that automatically interrupts stalled unattended turns (whole number from `30` to `3600`, default `600`).
    - **Allowed browser origins (CORS):** List each exact browser origin that will stream with this key—scheme, host, and optional port, with no path (for example `https://app.example.com` and `http://localhost:5173`).
-3. Click **Create key** (`fide_proj_...` or `fide_env_...`). The secret is shown once alongside your copyable endpoint URL (`https://<host>/api/client/<projectId>`) and `@fide-work/client/server` snippet; store the key only on your app's backend, never in browser code. You can toggle a key on/off, edit its settings, or revoke it any time under **Settings → Sharing & access → External access**.
+3. Click **Create key** (`fide_key_...`). The secret is shown once alongside your copyable endpoint URL (`https://<host>/api/client/<projectId>`) and `@fide-work/client/server` snippet; store the key only on your app's backend, never in browser code. You can toggle a key on/off, edit its settings, or revoke it any time under **Settings → Sharing & access → External access**.
 
 ### Provider requirements
 
@@ -50,7 +50,7 @@ import { mintThreadToken } from "@fide-work/client/server";
 
 const session = await mintThreadToken({
   baseUrl: process.env.FIDE_CLIENT_URL!, // https://<host>/api/client/<projectId>
-  apiKey: process.env.FIDE_CLIENT_KEY!, // fide_proj_...
+  apiKey: process.env.FIDE_CLIENT_KEY!, // fide_key_...
   threadId: existingThreadId, // optional; omit to create a new thread
   title: "Customer itinerary", // optional title when creating a new thread
   ttlSeconds: 900, // optional; clamped server-side to 60–3600s (default 900s)

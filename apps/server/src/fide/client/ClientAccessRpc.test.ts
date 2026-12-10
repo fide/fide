@@ -24,7 +24,7 @@ function harness() {
     createKey: (settings: FideCreateEnvironmentApiKeyInput) =>
       Effect.sync(() => {
         saved.push(settings);
-        return { key: { id: "key-1" }, secret: "fide_env_secret" };
+        return { key: { id: "key-1" }, secret: "fide_key_secret" };
       }),
     updateKey: (settings: FideCreateEnvironmentApiKeyInput) =>
       Effect.sync(() => {

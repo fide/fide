@@ -78,7 +78,7 @@ it.effect("verifies project, multi-project, and environment keys on matching sco
       const { key: singleKey, secret: singleSecret } = yield* store.createKey(
         projectKeyInput([projectA], "Single"),
       );
-      assert.strictEqual(singleKey.prefix, `fide_proj_${singleKey.id}_`);
+      assert.strictEqual(singleKey.prefix, `fide_key_${singleKey.id}_`);
       assert.isTrue(singleSecret.startsWith(singleKey.prefix));
       assert.isTrue(singleKey.enabled);
       assert.deepStrictEqual(singleKey.protocols, ["mcp", "sdk", "a2a"]);
@@ -111,7 +111,7 @@ it.effect("verifies project, multi-project, and environment keys on matching sco
       const { key: envKey, secret: envSecret } = yield* store.createKey(
         makeKeyInput({ name: "Env", threadVisibility: "all-threads", accessLevel: "full-access" }),
       );
-      assert.strictEqual(envKey.prefix, `fide_env_${envKey.id}_`);
+      assert.strictEqual(envKey.prefix, `fide_key_${envKey.id}_`);
       assert.isTrue((yield* verify(envSecret, projectC)).ok);
     }),
   ),
@@ -201,7 +201,7 @@ it.effect(
         const text = yield* fs.readFileString(recordFile);
         assert.notInclude(text, secret.slice(key.prefix.length));
         assert.strictEqual((yield* fs.stat(recordFile)).mode & 0o777, 0o600);
-        assert.strictEqual(JSON.parse(text).version, 2);
+        assert.strictEqual(JSON.parse(text).version, 3);
 
         const reopened = yield* makeStore(base);
         const verified = yield* reopened.store.verifyKey({

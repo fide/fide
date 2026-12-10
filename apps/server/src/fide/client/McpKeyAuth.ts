@@ -78,7 +78,7 @@ export const toMcpKeyInvocationScope = (input: {
 });
 
 /**
- * Authenticates a Fide Environment API key (`fide_proj_...` or `fide_env_...`) on `/mcp`.
+ * Authenticates a Fide Environment API key (`fide_key_...`) on `/mcp`.
  * Returns `undefined` when the request did not present a Fide Environment API key or when it is invalid.
  */
 export const authenticateMcpKeyRequest = Effect.fn("McpKeyAuth.authenticate")(function* (input: {

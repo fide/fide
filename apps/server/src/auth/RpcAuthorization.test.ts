@@ -969,11 +969,11 @@ it.effect(
                 Effect.succeed({
                   key: {
                     id: "0123456789abcdef",
-                    prefix: "fide_proj_0123456789abcdef_",
+                    prefix: "fide_key_0123456789abcdef_",
                     ...input,
                     createdAt: "2026-12-03T00:00:00.000Z",
                   },
-                  secret: "fide_proj_0123456789abcdef_secret",
+                  secret: "fide_key_0123456789abcdef_secret",
                 }),
               ),
               RpcAuthorization.layer(scopes),
@@ -1021,7 +1021,7 @@ it.effect(
               group.toLayerHandler(method, (input) =>
                 Effect.succeed({
                   id: input.keyId,
-                  prefix: "fide_proj_0123456789abcdef_",
+                  prefix: "fide_key_0123456789abcdef_",
                   ...input,
                   createdAt: "2026-12-03T00:00:00.000Z",
                 }),

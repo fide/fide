@@ -163,7 +163,7 @@ it.effect("rejects keys that are disabled, lack a2a, or do not cover the project
 
       assert.strictEqual((yield* call(mcpOnly)).status, 403);
       assert.strictEqual((yield* call(elsewhere)).status, 403);
-      assert.strictEqual((yield* call("fide_env_0123456789abcdef_bad")).status, 401);
+      assert.strictEqual((yield* call("fide_key_0123456789abcdef_bad")).status, 401);
 
       assert.strictEqual((yield* call(secret)).status, 200);
       yield* store.updateKey({ keyId: key.id, ...a2aKey(projectA), enabled: false });

@@ -155,7 +155,7 @@ it.effect(
           handler(
             new Request(`http://localhost/api/client/${projectId}/tokens`, {
               method: "POST",
-              headers: { "x-api-key": "fide_proj_bad" },
+              headers: { "x-api-key": "fide_key_bad" },
             }),
           ),
         );

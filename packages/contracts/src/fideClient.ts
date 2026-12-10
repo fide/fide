@@ -61,7 +61,7 @@ const NonEmptyFideExternalProtocols = FideExternalProtocols.check(Schema.isMinLe
 export const FideEnvironmentApiKey = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
-  /** The key's non-secret start (`fide_proj_<id>_` or `fide_env_<id>_`), so a caller's key can be matched to its entry. */
+  /** The key's non-secret start (`fide_key_<id>_`), so a caller's key can be matched to its entry. */
   prefix: TrimmedNonEmptyString,
   /** A disabled key is rejected on every protocol and ends its open streams, but is kept. */
   enabled: Schema.Boolean,

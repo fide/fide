@@ -44,7 +44,7 @@ const projects = [
 const savedKey: FideEnvironmentApiKey = {
   id: "key-1",
   name: "Backend",
-  prefix: "fide_proj_p1_",
+  prefix: "fide_key_p1_",
   enabled: true,
   scope: { kind: "projects", projectIds: [ProjectId.make("p1")] },
   threadVisibility: "own-threads",

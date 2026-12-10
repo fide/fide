@@ -34,13 +34,12 @@ import * as Semaphore from "effect/Semaphore";
 import { timingSafeEqualBase64Url } from "../../auth/utils.ts";
 import * as ServerConfig from "../../config.ts";
 
-const recordVersion = 2;
+const recordVersion = 3;
 const keyIdBytes = 8;
 const secretBytes = 32;
 const saltBytes = 16;
 
-export const FIDE_ENVIRONMENT_API_KEY_PATTERN =
-  /^fide_(proj|env)_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
+export const FIDE_ENVIRONMENT_API_KEY_PATTERN = /^fide_key_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
 
 export const isFideEnvironmentApiKey = (value: string): boolean =>
   FIDE_ENVIRONMENT_API_KEY_PATTERN.test(value);
@@ -87,17 +86,12 @@ export class ClientAccessStoreError extends Schema.TaggedError<ClientAccessStore
   }
 }
 
-const KeyPrefixKind = Schema.Literals(["env", "proj"]);
-type KeyPrefixKind = typeof KeyPrefixKind.Type;
-
 const StoredKey = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   salt: Schema.String,
   /** base64url SHA-256 of `salt || secret`; the secret itself is never written. */
   hash: Schema.String,
-  /** Minted secret prefix kind (`fide_env_` vs `fide_proj_`), preserved if `scope` is later edited. */
-  prefixKind: Schema.optionalKey(KeyPrefixKind),
   enabled: Schema.Boolean,
   scope: FideEnvironmentApiKeyScope,
   threadVisibility: FideClientThreadVisibility,
@@ -123,11 +117,7 @@ interface LoadedRecord {
   readonly a2aCards: ReadonlyArray<FideProjectA2ACard>;
 }
 
-const resolvePrefixKind = (key: Pick<StoredKey, "prefixKind" | "scope">): KeyPrefixKind =>
-  key.prefixKind ?? (key.scope.kind === "environment" ? "env" : "proj");
-
-const keyPrefix = (prefixKind: KeyPrefixKind, id: string) =>
-  prefixKind === "env" ? `fide_env_${id}_` : `fide_proj_${id}_`;
+const keyPrefix = (id: string) => `fide_key_${id}_`;
 
 const toHex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -143,7 +133,7 @@ const shouldUpdateLastUsed = (lastUsedAt: string | undefined, nowMs: number): bo
 const toKey = (key: StoredKey): FideEnvironmentApiKey => ({
   id: key.id,
   name: key.name,
-  prefix: keyPrefix(resolvePrefixKind(key), key.id),
+  prefix: keyPrefix(key.id),
   enabled: key.enabled,
   scope: key.scope,
   threadVisibility: key.threadVisibility,
@@ -428,14 +418,12 @@ export class ClientAccessStore extends Context.Service<
         createKey: Effect.fn("ClientAccessStore.createKey")(function* (input) {
           const settings = keySettings(input);
           const id = toHex(yield* random.randomBytes(keyIdBytes));
-          const prefixKind: KeyPrefixKind = settings.scope.kind === "environment" ? "env" : "proj";
-          const secret = `${keyPrefix(prefixKind, id)}${Base64Url.encode(yield* random.randomBytes(secretBytes))}`;
+          const secret = `${keyPrefix(id)}${Base64Url.encode(yield* random.randomBytes(secretBytes))}`;
           const salt = yield* random.randomBytes(saltBytes);
           const stored: StoredKey = {
             id,
             salt: Base64Url.encode(salt),
             hash: yield* hashSecret(salt, secret),
-            prefixKind,
             ...settings,
             createdAt: DateTime.formatIso(yield* DateTime.now),
           };
@@ -474,7 +462,6 @@ export class ClientAccessStore extends Context.Service<
                 id: existing.id,
                 salt: existing.salt,
                 hash: existing.hash,
-                prefixKind: resolvePrefixKind(existing),
                 createdAt: existing.createdAt,
                 ...(existing.lastUsedAt === undefined ? {} : { lastUsedAt: existing.lastUsedAt }),
                 ...settings,
@@ -517,11 +504,9 @@ export class ClientAccessStore extends Context.Service<
         }) {
           const match = FIDE_ENVIRONMENT_API_KEY_PATTERN.exec(presented);
           if (match === null) return { ok: false, reason: "invalid" } as const;
-          const [, prefixKind, keyId] = match;
+          const [, keyId] = match;
           const record = yield* locked(load);
-          const key = record.keys.find(
-            (candidate) => candidate.id === keyId && resolvePrefixKind(candidate) === prefixKind,
-          );
+          const key = record.keys.find((candidate) => candidate.id === keyId);
           if (key === undefined || !(yield* verifyKeyHash(key, presented))) {
             return { ok: false, reason: "invalid" } as const;
           }

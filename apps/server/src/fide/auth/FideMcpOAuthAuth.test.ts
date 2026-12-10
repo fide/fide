@@ -55,7 +55,7 @@ const noKeys = {
 const botKey = {
   id: "key-1",
   name: "Bot",
-  prefix: "fide_proj_abc",
+  prefix: "fide_key_abc",
   enabled: true,
   createdAt: "2026-12-07T00:00:00.000Z",
   scope: { kind: "projects" as const, projectIds: [projA, projB] },
@@ -174,7 +174,7 @@ it.effect(
           }),
       } as unknown as ClientAccessStore["Service"];
 
-      const validKeySecret = `fide_proj_${"0123456789abcdef"}_${"A".repeat(43)}`;
+      const validKeySecret = `fide_key_${"0123456789abcdef"}_${"A".repeat(43)}`;
       const scope = yield* authenticateFideMcpRequest({
         request: makeRequest({ "x-api-key": validKeySecret }),
         environmentId: envId,
@@ -231,7 +231,7 @@ it.effect(
         });
 
       const keyScope = yield* authenticate({
-        "x-api-key": `fide_proj_${"0123456789abcdef"}_${"A".repeat(43)}`,
+        "x-api-key": `fide_key_${"0123456789abcdef"}_${"A".repeat(43)}`,
       });
       assert.isDefined(keyScope);
       assert.strictEqual(gateFor(keyScope!), commercial);
@@ -253,7 +253,7 @@ it.effect("asks for the mcp protocol and refuses a key the store denies", () =>
           return Effect.succeed({ ok: false, reason });
         },
       }) as unknown as ClientAccessStore["Service"];
-    const validKeySecret = `fide_proj_${"0123456789abcdef"}_${"A".repeat(43)}`;
+    const validKeySecret = `fide_key_${"0123456789abcdef"}_${"A".repeat(43)}`;
     for (const reason of ["disabled", "protocol-not-enabled"] as const) {
       const scope = yield* authenticateFideMcpRequest({
         request: makeRequest({ "x-api-key": validKeySecret }),

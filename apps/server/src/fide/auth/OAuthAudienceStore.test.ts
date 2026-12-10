@@ -145,7 +145,7 @@ it("compares runtime modes and maps Environment API keys to McpInvocationScope",
   const multiKey: FideEnvironmentApiKey = {
     id: "0123456789abcdef",
     name: "Frontend+Backend",
-    prefix: "fide_proj_0123456789abcdef_",
+    prefix: "fide_key_0123456789abcdef_",
     enabled: true,
     scope: { kind: "projects", projectIds: [projectA, projectB] },
     threadVisibility: "own-threads",

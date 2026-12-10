@@ -67,7 +67,7 @@ const liveGrantedProjects = (
   );
 
 /**
- * Fide authentication hook for `/mcp`: handles Environment API keys (`fide_proj_` / `fide_env_`)
+ * Fide authentication hook for `/mcp`: handles Environment API keys (`fide_key_`)
  * and OAuth Bearer tokens bound via `OAuthAudienceStore`, failing closed on store errors.
  */
 export const authenticateFideMcpRequest = Effect.fn("FideMcpOAuthAuth.authenticate")(

@@ -167,7 +167,7 @@ const layerFideBoundary = (ownedByKey: ReadonlyArray<string>) =>
         Effect.succeedSome({
           id: "k1",
           name: "Key",
-          prefix: "fide_env_k1_",
+          prefix: "fide_key_k1_",
           enabled: true,
           scope: { kind: "environment" as const },
           threadVisibility: "own-threads" as const,
