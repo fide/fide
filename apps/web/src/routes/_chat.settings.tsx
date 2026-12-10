@@ -14,6 +14,7 @@ import {
   useSettingsScope,
 } from "../components/settings/SettingsScopeContext";
 import { useEnvironments } from "../state/environments";
+import { validateToolsSearch } from "../fide/tools/toolsSettings.logic";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
 import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
@@ -197,8 +198,8 @@ function SettingsRouteLayout() {
           // each click. A pending navigation's target wins over the page still on screen.
           to: router.state.location.pathname,
           search: (prev) => ({
-            ...("tab" in prev && typeof prev.tab === "string" ? { tab: prev.tab } : {}),
-            ...("plugin" in prev && typeof prev.plugin === "string" ? { plugin: prev.plugin } : {}),
+            // An open Tools detail stays open and shows the item in the new scope.
+            ...validateToolsSearch(prev),
             project: next.project,
             machine: next.machine,
             checkout: next.checkout,
