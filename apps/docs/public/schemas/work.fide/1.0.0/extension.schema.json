@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fide.work/docs/schemas/work.fide/1.0.0/extension.schema.json",
+  "title": "Fide Agent Plugins extension (extensions[\"work.fide\"])",
+  "description": "Optional Fide-specific settings, MCP server overrides, OAuth metadata, and event hooks nested under extensions[\"work.fide\"] in an Agent Plugins 1.0.0 plugin.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "inputs": {
+      "type": "object",
+      "description": "Typed settings prompted per environment when installing or configuring the plugin.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/inputSpec"
+      }
+    },
+    "mcpServers": {
+      "type": "object",
+      "description": "Per-server Fide extensions keyed by server names declared in mcp.json.",
+      "additionalProperties": {
+        "$ref": "#/$defs/mcpServerExtension"
+      }
+    },
+    "hooks": {
+      "type": "array",
+      "description": "Event hooks that call one of this plugin's MCP tools when Fide events occur (require explicit user approval before running).",
+      "items": {
+        "$ref": "#/$defs/hook"
+      }
+    }
+  },
+  "$defs": {
+    "scalarValue": {
+      "type": ["string", "number", "boolean"]
+    },
+    "inputOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "label"],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "inputWhen": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Conditional visibility rules mapping non-sensitive controlling input keys to one matching value or a non-empty list of matching values. Must be acyclic.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/scalarValue"
+          },
+          {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/scalarValue"
+            }
+          }
+        ]
+      }
+    },
+    "inputSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title", "description"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["string", "number", "boolean"]
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "$ref": "#/$defs/scalarValue"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "sensitive": {
+          "type": "boolean",
+          "description": "String inputs only; cannot be combined with options. Stored in the environment secret store and never returned to clients."
+        },
+        "min": {
+          "type": "number",
+          "description": "Minimum value for number inputs."
+        },
+        "max": {
+          "type": "number",
+          "description": "Maximum value for number inputs."
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Choice list for non-sensitive string inputs.",
+          "items": {
+            "$ref": "#/$defs/inputOption"
+          }
+        },
+        "when": {
+          "$ref": "#/$defs/inputWhen"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "const": "string" } }
+          },
+          "then": {
+            "properties": {
+              "default": { "type": "string" },
+              "min": false,
+              "max": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "number" } }
+          },
+          "then": {
+            "properties": {
+              "default": { "type": "number" },
+              "sensitive": { "const": false },
+              "options": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "boolean" } }
+          },
+          "then": {
+            "properties": {
+              "default": { "type": "boolean" },
+              "sensitive": { "const": false },
+              "options": false,
+              "min": false,
+              "max": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "sensitive": { "const": true } },
+            "required": ["sensitive"]
+          },
+          "then": {
+            "properties": {
+              "options": false
+            }
+          }
+        }
+      ]
+    },
+    "mcpServerAuth": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional OAuth overrides for remote MCP servers. Omit when standard RFC 9728/8414 discovery and dynamic client registration apply.",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientSecret": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "authServerMetadataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute https:// URL (or http:// for loopback), optionally referencing declared inputs."
+        }
+      }
+    },
+    "mcpServerExtension": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "type": "object",
+          "description": "Extra environment variables for stdio servers. Values may use ${inputs.<key>}, ${PLUGIN_ROOT}, and ${PLUGIN_DATA}.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "headers": {
+          "type": "object",
+          "description": "Extra HTTP headers for remote servers. Values may use ${inputs.<key>}; do not use ${PLUGIN_ROOT} or ${PLUGIN_DATA}.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Remote MCP server URL override. May use non-sensitive ${inputs.<key>} only; never put sensitive inputs in URLs."
+        },
+        "tools": {
+          "type": "array",
+          "description": "Allowlist of MCP tool names exposed to agents. Omit to expose all tools.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "auth": {
+          "$ref": "#/$defs/mcpServerAuth"
+        }
+      }
+    },
+    "hook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "server", "tool", "input"],
+      "properties": {
+        "event": {
+          "type": "string",
+          "enum": [
+            "turn.completed",
+            "thread.created",
+            "thread.settled",
+            "pull-request.changed",
+            "prompt.submit"
+          ]
+        },
+        "server": {
+          "type": "string",
+          "minLength": 1,
+          "description": "MCP server name declared in this plugin's mcp.json."
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "description": "MCP tool name on that server. Need not appear in mcpServers.<name>.tools."
+        },
+        "input": {
+          "type": "object",
+          "description": "JSON input template passed to the MCP tool. Strings may reference ${event} or dotted payload paths such as ${reply.text} or ${issues.linear.0.key}.",
+          "additionalProperties": true
+        },
+        "statuses": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "turn.completed only. Terminal run statuses that trigger the hook; defaults to [\"completed\"].",
+          "items": {
+            "type": "string",
+            "enum": ["completed", "failed", "interrupted", "cancelled"]
+          }
+        },
+        "includeSubagents": {
+          "type": "boolean",
+          "description": "turn.completed only. Whether delegated subagent turns trigger the hook; defaults to false."
+        },
+        "onFailure": {
+          "type": "string",
+          "enum": ["continue", "block"],
+          "description": "prompt.submit only. Whether to send or refuse the prompt if the hook fails, times out, or its server is disconnected; defaults to \"continue\"."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "properties": { "event": { "const": "turn.completed" } }
+            }
+          },
+          "then": {
+            "properties": {
+              "statuses": false,
+              "includeSubagents": false
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": { "event": { "const": "prompt.submit" } }
+            }
+          },
+          "then": {
+            "properties": {
+              "onFailure": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

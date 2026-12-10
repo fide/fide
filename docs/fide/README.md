@@ -36,6 +36,7 @@ Fide gives the coding agents running on your computers, servers, or cloud sandbo
 - [Workspaces](./workspaces.md) — Creating, switching, and renaming workspaces, inviting teammates, and managing roles.
 - [Cloud sandboxes](./environments.md) — Provisioning BYOK cloud sandboxes on Boat, Fly.io Sprites, and E2B, one-click connect, and pause/resume.
 - [Plugins](./plugins.md) — Installing cross-provider skill, MCP, and hook plugins on an environment, copying bundles across environments, and managing Tools per project or from a thread's right panel.
+- [Authoring plugins](./authoring-plugins.md) — Building Agent Plugins 1.0.0 packages with `extensions["work.fide"]` settings, secrets, OAuth, hooks, and dual-manifest Claude Code support.
 
 ### Getting started
 

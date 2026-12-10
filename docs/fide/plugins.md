@@ -61,3 +61,7 @@ Turning a plugin on or off takes effect on the next turn in that project—you d
 ## Turn a plugin off or remove it
 
 In **Settings → Tools** (on the **Plugins** tab), open the plugin and use the switch next to a project under **Overview → Projects** to turn it on or off for that project. Select **Remove** under **Overview → Source** to uninstall it from that environment and disable it for all projects there.
+
+## Build your own plugin
+
+See [Authoring plugins](./authoring-plugins.md) for the `plugin.json` and `mcp.json` package format, the `extensions["work.fide"]` schema (`inputs`, secrets, OAuth, and hooks), dual-manifest Claude Code support, and the [`plugin-author`](https://github.com/ChrisLally/fide-plugins/tree/main/plugin-author) validation skill.
