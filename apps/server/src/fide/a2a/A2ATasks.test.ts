@@ -30,13 +30,15 @@ const listOf = (body: RpcBody): ListTasksResponse => {
   return body.result as ListTasksResponse;
 };
 
-/** Sends `count` completed turns in one context, each a second after the last. */
+/** Sends completed turns in one context, a second apart unless they share an instant. */
 const seedContext = (runtime: A2ARuntime, secret: string, count: number, sameTime = false) =>
   Effect.gen(function* () {
     runtime.fake.onSend = replyAndComplete(runtime.fake);
     let second = 0;
     runtime.fake.now = () =>
-      `2026-12-03T20:00:${String(sameTime ? 0 : second).padStart(2, "0")}.000Z`;
+      sameTime
+        ? `2026-12-03T20:00:00${second % 2 === 0 ? "Z" : ".000Z"}`
+        : `2026-12-03T20:00:${String(second).padStart(2, "0")}.000Z`;
     const tasks: Task[] = [];
     for (let i = 1; i <= count; i++) {
       second += 1;
@@ -124,7 +126,7 @@ describe("GetTask and ListTasks", () => {
     ),
   );
 
-  it.live("pages stably on equal timestamps, even as new tasks arrive", () =>
+  it.live("pages stably when timestamps spell the same instant differently", () =>
     runScoped(
       Effect.gen(function* () {
         const runtime = yield* makeA2ARuntime;

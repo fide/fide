@@ -153,10 +153,10 @@ const decodePageToken = (token: string): Option.Option<PageCursor> => {
 };
 
 /** Newest update first; equal timestamps fall back to run order, so pages stay stable. */
-const compareNewestFirst = (a: PageCursor, b: PageCursor): number =>
-  a.updatedAt === b.updatedAt
-    ? b.position - a.position
-    : Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+const compareNewestFirst = (a: PageCursor, b: PageCursor): number => {
+  const timestampOrder = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+  return timestampOrder === 0 ? b.position - a.position : timestampOrder;
+};
 
 /** `ListTasks`: one context's tasks by last update, newest first, with cursor pages. */
 export const listTasks = (call: A2ACall) =>
