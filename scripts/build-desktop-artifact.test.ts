@@ -442,15 +442,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it.effect("requires Developer ID signing for the Mac app and DMG without a passkey profile", () =>
     Effect.gen(function* () {
-      const config = yield* createBuildConfig(
-        "mac",
-        "dmg",
-        "0.0.33",
-        true,
-        false,
-        undefined,
-        "/tmp/entitlements.mac.plist",
-      );
+      const config = yield* createBuildConfig("mac", "dmg", "0.0.33", true, false, undefined, {
+        entitlementsPath: "/tmp/entitlements.mac.plist",
+      });
       assert.nestedPropertyVal(config, "mac.forceCodeSigning", true);
       assert.nestedPropertyVal(config, "mac.entitlements", "/tmp/entitlements.mac.plist");
       assert.notNestedProperty(config, "mac.provisioningProfile");

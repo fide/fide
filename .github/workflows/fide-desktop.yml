@@ -73,10 +73,14 @@ jobs:
 
           # electron-builder notarizes the .app. The download also needs its own ticket.
           auth=(--key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER")
-          result="$(xcrun notarytool submit "$dmg" "${auth[@]}" --wait --timeout 20m --output-format json)"
-          if ! jq -e '.status == "Accepted"' <<< "$result" >/dev/null; then
-            submission_id="$(jq -er '.id' <<< "$result")"
-            xcrun notarytool log "$submission_id" "${auth[@]}"
+          result="$(xcrun notarytool submit "$dmg" "${auth[@]}" --wait --timeout 20m --output-format json || true)"
+          if ! jq -e '.status == "Accepted"' <<< "$result" >/dev/null 2>&1; then
+            submission_id="$(jq -r '.id // empty' <<< "$result" 2>/dev/null || true)"
+            if [[ -n "$submission_id" ]]; then
+              xcrun notarytool log "$submission_id" "${auth[@]}" || true
+            else
+              printf '%s\n' "$result"
+            fi
             echo '::error::Apple did not accept the DMG for notarization.'
             exit 1
           fi
