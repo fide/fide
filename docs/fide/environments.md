@@ -27,13 +27,15 @@ Workspace owners also see members' **Personal** sandboxes in **Settings → Envi
 
 ## Import projects from T3 Code
 
-On **Welcome** or in **Settings → Projects**, select the environment where T3 Code stores your work. Under **Import from T3 Code**, select **Choose projects**, review the selection and confirm. The option appears when the Fide server finds a local T3 Code database and your connection has permission to import. On a remote environment, this reads that environment’s history.
+On **Welcome** or under **Add project → Import existing work**, choose **T3 Code**. In **Settings → Projects**, choose **Import…** first. The option appears when the selected environment has a local T3 Code database and your connection has permission to import. On a remote environment, this reads that environment’s history. Select projects in the picker and confirm.
+
+If you used Claude Code, Codex or Pi directly, choose [Agent history](./welcome-page.md#projects-and-conversation-import) instead. After adding a local folder, you may see **Previous conversations found**. **Review** limits the import to that folder. **No thanks** leaves it alone. You can still import later.
 
 Fide copies project organization and the user and assistant messages you see in each conversation, including history inherited by forks. Attachments, plans, tool activity, side chats and subagent conversations stay behind. Anyone with access to the destination projects can read the imported conversations. Your next reply starts an independent provider session with context from the imported messages. Files and worktrees stay at their original paths, so edits to the same files are visible in both apps. Removing a shared worktree can leave both apps without its files. Restore unavailable folders and scan again to include those threads.
 
 Sign in to providers separately in Fide. If a provider is unavailable, configure it or choose another before replying. Fide reads the source database directly and closes it after each scan or import. If a selected project changes before you confirm, review it again. Unreadable conversations are skipped so other threads can still import.
 
-If Thread groups are off, you can enable them when importing grouped threads. The option starts checked on Welcome and unchecked in Settings. You can also show them later under **Settings → Labs**. This setting affects the whole environment.
+If Thread groups are off, you can enable them when importing grouped threads. The option starts checked on Welcome and unchecked everywhere else. You can also show them later under **Settings → Labs**. This setting affects the whole environment.
 
 Run the import again to add new threads or pick up busy threads after they finish. Deleting an imported thread in Fide keeps it out of future imports. Later messages in previously copied threads stay in T3 Code. For live access, pair the running T3 server using **Remote link** instead.
 

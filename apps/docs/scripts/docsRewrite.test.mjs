@@ -125,7 +125,7 @@ NodeTest.test(
       "environments.md": [
         /Fide or T3 Code/,
         /^## Import projects from T3 Code$/,
-        /Under \*\*Import from T3 Code\*\*/,
+        /choose \*\*T3 Code\*\*/,
         /Later messages in previously copied threads stay in T3 Code/,
       ],
       "custom-frontends.md": [/If you want to try Fide with an existing T3 Code server/],
