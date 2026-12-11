@@ -1,0 +1,46 @@
+name: Fide desktop preview
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  macos-arm64:
+    name: Build Apple Silicon DMG
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - name: Prepare Rust target
+        run: rustup target add aarch64-apple-darwin
+
+      - name: Build DMG
+        shell: bash
+        run: |
+          version="$(node -p 'require("./apps/server/package.json").version')"
+          date_stamp="$(date -u +%Y%m%d)"
+          pnpm dist:desktop:dmg:arm64 --verbose \
+            --build-version "$version-preview.$date_stamp.$GITHUB_RUN_NUMBER" \
+            --output-dir "$RUNNER_TEMP/fide-desktop-preview"
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: fide-macos-arm64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fide-desktop-preview/*.dmg
+          if-no-files-found: error
+          retention-days: 7
