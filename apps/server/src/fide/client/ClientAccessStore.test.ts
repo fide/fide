@@ -467,7 +467,7 @@ it.effect("fails loudly on a malformed key row", () =>
       `;
       const error = yield* Effect.flip(store.list());
       assert.include(error.message, "malformed");
-      assert.include(error.message, "fide/state.sqlite");
+      assert.include(error.message, "fide-state.sqlite");
     }),
   ),
 );

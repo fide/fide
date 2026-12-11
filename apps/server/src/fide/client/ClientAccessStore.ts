@@ -324,8 +324,8 @@ export class ClientAccessStore extends Context.Service<
       const storeError = (cause: SqlError.SqlError | Schema.SchemaError) =>
         new ClientAccessStoreError({
           problem: Schema.isSchemaError(cause)
-            ? `A client access record in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that row; deleting a key row revokes it and deleting an A2A card row turns that Agent Card off.`
-            : `Fide's database (fide/state.sqlite) could not be used for client access records (${cause.message}).`,
+            ? `A client access record in Fide's database (fide-state.sqlite) is malformed (${cause.message}). Fix or delete that row; deleting a key row revokes it and deleting an A2A card row turns that Agent Card off.`
+            : `Fide's database (fide-state.sqlite) could not be used for client access records (${cause.message}).`,
         });
 
       const db = <A, R>(
@@ -446,7 +446,7 @@ export class ClientAccessStore extends Context.Service<
         const salt = Base64Url.decode(key.salt);
         if (Result.isFailure(salt)) {
           return yield* new ClientAccessStoreError({
-            problem: `Environment API key ${key.id} has an unreadable salt in Fide's database (fide/state.sqlite). Revoke it and create a new key.`,
+            problem: `Environment API key ${key.id} has an unreadable salt in Fide's database (fide-state.sqlite). Revoke it and create a new key.`,
           });
         }
         const hash = yield* hashSecret(salt.success, presented);

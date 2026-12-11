@@ -87,8 +87,8 @@ export class ExternalThreadScopeStore extends Context.Service<
             (cause) =>
               new ExternalThreadScopeStoreError({
                 problem: Schema.isSchemaError(cause)
-                  ? `An external thread record in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that external_threads row; deleting it lifts the limits from that thread.`
-                  : `Fide's database (fide/state.sqlite) could not be used for external thread records (${cause.message}).`,
+                  ? `An external thread record in Fide's database (fide-state.sqlite) is malformed (${cause.message}). Fix or delete that external_threads row; deleting it lifts the limits from that thread.`
+                  : `Fide's database (fide-state.sqlite) could not be used for external thread records (${cause.message}).`,
               }),
           ),
         );

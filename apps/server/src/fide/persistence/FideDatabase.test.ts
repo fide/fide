@@ -66,7 +66,7 @@ const mode = (path: string) => NodeFS.statSync(path).mode & 0o777;
 it.effect("migrates a fresh file and records the manifest", () =>
   withTempDir((dir) =>
     Effect.gen(function* () {
-      const dbPath = NodePath.join(dir, "fide", "state.sqlite");
+      const dbPath = NodePath.join(dir, "fide-state.sqlite");
       yield* Effect.gen(function* () {
         const { sql } = yield* FideDatabase.FideDatabase;
         assert.deepStrictEqual(yield* tableNames, FIDE_TABLES);
@@ -80,7 +80,7 @@ it.effect("migrates a fresh file and records the manifest", () =>
 it.effect("keeps the data and ledger on a rerun that has nothing to do", () =>
   withTempDir((dir) =>
     Effect.gen(function* () {
-      const dbPath = NodePath.join(dir, "fide", "state.sqlite");
+      const dbPath = NodePath.join(dir, "fide-state.sqlite");
       yield* Effect.gen(function* () {
         const { sql } = yield* FideDatabase.FideDatabase;
         yield* sql`INSERT INTO event_cursors (consumer, last_sequence, updated_at) VALUES ('hooks', 7, 'now')`;
@@ -107,7 +107,7 @@ it.effect("keeps the data and ledger on a rerun that has nothing to do", () =>
 it.effect("leaves no schema or ledger change when a migration fails", () =>
   withTempDir((dir) =>
     Effect.gen(function* () {
-      const dbPath = NodePath.join(dir, "state.sqlite");
+      const dbPath = NodePath.join(dir, "fide-state.sqlite");
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const failing = makeRunFideMigrations([
@@ -128,7 +128,7 @@ it.effect("leaves no schema or ledger change when a migration fails", () =>
 it.effect("warns about a newer recorded id and runs nothing", () =>
   withTempDir((dir) =>
     Effect.gen(function* () {
-      const dbPath = NodePath.join(dir, "fide", "state.sqlite");
+      const dbPath = NodePath.join(dir, "fide-state.sqlite");
       yield* Effect.gen(function* () {
         const { sql } = yield* FideDatabase.FideDatabase;
         yield* sql`INSERT INTO fide_migrations (migration_id, name) VALUES (99, 'FromTheFuture')`;
@@ -155,17 +155,17 @@ it.effect("warns about a newer recorded id and runs nothing", () =>
   ),
 );
 
-it.effect("names fide/state.sqlite when the file is damaged", () =>
+it.effect("names fide-state.sqlite when the file is damaged", () =>
   withTempDir((dir) =>
     Effect.gen(function* () {
-      const dbPath = NodePath.join(dir, "fide", "state.sqlite");
+      const dbPath = NodePath.join(dir, "fide-state.sqlite");
       NodeFS.mkdirSync(NodePath.dirname(dbPath), { recursive: true });
       NodeFS.writeFileSync(dbPath, "this is not a sqlite database ".repeat(40));
       const exit = yield* Effect.exit(Effect.void.pipe(Effect.provide(open(dbPath))));
       assert.isTrue(Exit.isFailure(exit));
       const message = String(exit);
       assert.include(message, "FideDatabaseError");
-      assert.include(message, "fide/state.sqlite");
+      assert.include(message, "fide-state.sqlite");
       assert.include(message, "move that file");
     }),
   ),
@@ -174,8 +174,8 @@ it.effect("names fide/state.sqlite when the file is damaged", () =>
 it.effect("creates the folder owner-only and the database files owner-only", () =>
   withTempDir((dir) =>
     Effect.gen(function* () {
-      const folder = NodePath.join(dir, "fide");
-      const dbPath = NodePath.join(folder, "state.sqlite");
+      const folder = NodePath.join(dir, "userdata");
+      const dbPath = NodePath.join(folder, "fide-state.sqlite");
       yield* Effect.gen(function* () {
         const { sql } = yield* FideDatabase.FideDatabase;
         yield* sql`INSERT INTO event_cursors (consumer, last_sequence, updated_at) VALUES ('hooks', 1, 'now')`;
@@ -191,6 +191,9 @@ it.effect("keeps Fide and statev2 tables out of each other's database", () =>
   withTempDir((dir) =>
     Effect.gen(function* () {
       const { dbPath } = yield* ServerConfig.ServerConfig;
+      assert.isTrue(
+        NodeFS.existsSync(NodePath.join(NodePath.dirname(dbPath), "fide-state.sqlite")),
+      );
       yield* initializeV2Database(dbPath);
       const t3Tables = yield* SqlClient.SqlClient.pipe(
         Effect.flatMap(

@@ -231,7 +231,7 @@ const reopen = <A, E, R>(
 const tempDbPath = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  return path.join(yield* fs.makeTempDirectoryScoped(), "fide", "state.sqlite");
+  return path.join(yield* fs.makeTempDirectoryScoped(), "fide-state.sqlite");
 }).pipe(Effect.provide(NodeServices.layer));
 
 describe("PluginHooks dispatcher", () => {

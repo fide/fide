@@ -16,8 +16,8 @@ const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "fide-launcher-backup-" });
-  const dbPath = path.join(root, "userdata", "state.sqlite");
-  const fidePath = path.join(root, "userdata", "fide", "state.sqlite");
+  const dbPath = path.join(root, "userdata", "statev2.sqlite");
+  const fidePath = path.join(root, "userdata", "fide-state.sqlite");
   const stagingDir = path.join(root, "backup.staging");
   const backupDir = path.join(root, "backup");
   yield* fs.makeDirectory(path.dirname(fidePath), { recursive: true });
@@ -101,7 +101,7 @@ it.layer(NodeServices.layer)("Fide database in update backups", (it) => {
         ),
       );
       assert.instanceOf(error, Error);
-      assert.include((error as Error).message, "fide/state.sqlite");
+      assert.include((error as Error).message, "fide-state.sqlite");
       assert.strictEqual(yield* fs.readFileString(fidePath), "live");
     }),
   );

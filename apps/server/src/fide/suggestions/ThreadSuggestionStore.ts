@@ -145,8 +145,8 @@ export class ThreadSuggestionStore extends Context.Service<
               ? cause
               : new ThreadSuggestionStoreError({
                   problem: Schema.isSchemaError(cause)
-                    ? `A suggested message in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that thread_suggestions row to reset it.`
-                    : `Fide's database (fide/state.sqlite) could not be used for suggested messages (${cause.message}).`,
+                    ? `A suggested message in Fide's database (fide-state.sqlite) is malformed (${cause.message}). Fix or delete that thread_suggestions row to reset it.`
+                    : `Fide's database (fide-state.sqlite) could not be used for suggested messages (${cause.message}).`,
                 }),
           ),
         );

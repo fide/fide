@@ -136,8 +136,8 @@ export class OAuthAudienceStore extends Context.Service<
             (cause) =>
               new OAuthAudienceStoreError({
                 problem: Schema.isSchemaError(cause)
-                  ? `An OAuth grant in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that oauth_grants row; deleting it signs that OAuth client out.`
-                  : `Fide's database (fide/state.sqlite) could not be used for OAuth grants (${cause.message}).`,
+                  ? `An OAuth grant in Fide's database (fide-state.sqlite) is malformed (${cause.message}). Fix or delete that oauth_grants row; deleting it signs that OAuth client out.`
+                  : `Fide's database (fide-state.sqlite) could not be used for OAuth grants (${cause.message}).`,
               }),
           ),
         );

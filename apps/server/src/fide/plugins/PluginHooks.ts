@@ -103,7 +103,7 @@ export const makeHookLedger = Effect.fn("PluginHooks.makeHookLedger")(function* 
       Effect.mapError(
         (cause) =>
           new PluginHookLedgerError({
-            problem: `Fide's database (fide/state.sqlite) could not be used for the plugin hook ledger (${cause.message}), so plugin hooks are not running. Check that the file is readable and writable.`,
+            problem: `Fide's database (fide-state.sqlite) could not be used for the plugin hook ledger (${cause.message}), so plugin hooks are not running. Check that the file is readable and writable.`,
           }),
       ),
     );

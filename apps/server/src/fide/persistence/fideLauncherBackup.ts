@@ -2,15 +2,13 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import { fideDatabasePathFor } from "./fideDatabasePath.ts";
+
 // Copied after the server stops, so -shm matches the files beside it.
 const SUFFIXES = ["", "-wal", "-shm"] as const;
 const BACKUP_DIR = "fide";
 // Records that no Fide database existed, so a rollback removes one the trial created.
 const ABSENT_MARKER = "absent";
-
-/** Derived from the logical `statev2.sqlite` path, which sits beside the `fide/` folder. */
-const fideDatabasePath = (dbPath: string) =>
-  NodePath.join(NodePath.dirname(dbPath), "fide", "state.sqlite");
 
 const backupFile = (dir: string, suffix: (typeof SUFFIXES)[number]) =>
   NodePath.join(dir, `database${suffix}`);
@@ -60,7 +58,7 @@ async function syncDirectory(directory: string): Promise<void> {
 
 /** Bytes the Fide database adds to an update backup; 0 when it does not exist yet. */
 export async function fideDatabaseBytes(dbPath: string): Promise<number> {
-  const resolved = await resolvedOrUndefined(fideDatabasePath(dbPath));
+  const resolved = await resolvedOrUndefined(fideDatabasePathFor(dbPath));
   if (resolved === undefined) return 0;
   let total = 0;
   for (const suffix of SUFFIXES) {
@@ -77,7 +75,7 @@ export async function fideDatabaseBytes(dbPath: string): Promise<number> {
 export async function backupFideDatabase(dbPath: string, stagingDir: string): Promise<void> {
   const dir = NodePath.join(stagingDir, BACKUP_DIR);
   await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
-  const resolved = await resolvedOrUndefined(fideDatabasePath(dbPath));
+  const resolved = await resolvedOrUndefined(fideDatabasePathFor(dbPath));
   if (resolved === undefined) {
     const marker = NodePath.join(dir, ABSENT_MARKER);
     await NodeFSP.writeFile(marker, "", { mode: 0o600 });
@@ -105,10 +103,10 @@ export async function restoreFideDatabase(
   const recordedAbsent = await exists(NodePath.join(dir, ABSENT_MARKER));
   if (!recordedAbsent && !(await exists(backupFile(dir, "")))) {
     throw new Error(
-      `The update backup at ${backupDir} has no copy of Fide's database (fide/state.sqlite), so it cannot be rolled back with the main database. Restore fide/state.sqlite by hand, or start the build that wrote it.`,
+      `The update backup at ${backupDir} has no copy of Fide's database (fide-state.sqlite), so it cannot be rolled back with the main database. Restore fide-state.sqlite by hand, or start the build that wrote it.`,
     );
   }
-  const livePath = fideDatabasePath(dbPath);
+  const livePath = fideDatabasePathFor(dbPath);
   const liveDir = NodePath.dirname(livePath);
   await NodeFSP.mkdir(liveDir, { recursive: true, mode: 0o700 });
   const target = await restoreTarget(livePath);

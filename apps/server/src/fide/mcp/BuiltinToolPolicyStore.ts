@@ -89,8 +89,8 @@ export class BuiltinToolPolicyStore extends Context.Service<
             (cause) =>
               new BuiltinToolPolicyStoreError({
                 problem: Schema.isSchemaError(cause)
-                  ? `A built-in tool policy in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that builtin_tool_policies row; deleting it turns every built-in tool group back on and lifts that restriction.`
-                  : `Fide's database (fide/state.sqlite) could not be used for built-in tool policies (${cause.message}).`,
+                  ? `A built-in tool policy in Fide's database (fide-state.sqlite) is malformed (${cause.message}). Fix or delete that builtin_tool_policies row; deleting it turns every built-in tool group back on and lifts that restriction.`
+                  : `Fide's database (fide-state.sqlite) could not be used for built-in tool policies (${cause.message}).`,
               }),
           ),
         );

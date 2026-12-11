@@ -1207,7 +1207,7 @@ if (context.update?.status === "pending") {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-launcher-online-" });
         const statePath = path.join(root, "runtime", "service-state.json");
         const databasePath = path.join(root, "userdata", "state.sqlite");
-        const fidePath = path.join(root, "userdata", "fide", "state.sqlite");
+        const fidePath = path.join(root, "userdata", "fide-state.sqlite");
         const observationsPath = path.join(root, "observations.json");
         yield* fs.makeDirectory(path.dirname(fidePath), { recursive: true });
         // SQLite keeps -wal beside the symlink's target, so the backup must restore it there.
@@ -1372,7 +1372,7 @@ if (context.update?.status === "pending") {
       const statePath = path.join(root, "runtime", "service-state.json");
       const dbPath = path.join(root, "userdata", "state.sqlite");
       // The main file can be copied, but Fide's path is a directory instead of a file.
-      yield* fs.makeDirectory(path.join(root, "userdata", "fide", "state.sqlite"), {
+      yield* fs.makeDirectory(path.join(root, "userdata", "fide-state.sqlite"), {
         recursive: true,
       });
       yield* fs.writeFileString(dbPath, "main database");
@@ -1637,8 +1637,7 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
       assert.include(blocker ?? "", "10.8 GB needed, 8.0 GB free");
       assert.include(blocker ?? "", "The server was not stopped");
 
-      yield* fs.makeDirectory(path.join(root, "fide"));
-      yield* writeSparseFile(path.join(root, "fide", "state.sqlite"), 2 * 1024 ** 3);
+      yield* writeSparseFile(path.join(root, "fide-state.sqlite"), 2 * 1024 ** 3);
       assert.include((yield* check(2 * 1024 ** 3, true)) ?? "", "3.0 GB needed, 2.0 GB free");
       assert.isUndefined(yield* check(3 * 1024 ** 3, true));
       assert.include((yield* check(11 * 1024 ** 3, false)) ?? "", "12.9 GB needed, 11.0 GB free");

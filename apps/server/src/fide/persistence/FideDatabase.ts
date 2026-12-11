@@ -11,6 +11,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import * as ServerConfig from "../../config.ts";
 import { makeLayerSetup } from "../../persistence/Sqlite.ts";
+import { fideDatabasePathFor } from "./fideDatabasePath.ts";
 import { runFideMigrations } from "./FideMigrations.ts";
 
 export class FideDatabaseError extends Schema.TaggedError<FideDatabaseError>()(
@@ -46,7 +47,7 @@ const isDamagedDatabase = (error: SqlError.SqlError): boolean => {
 
 const damagedDatabaseError = (dbPath: string) =>
   new FideDatabaseError({
-    problem: `Fide's database at ${dbPath} (fide/state.sqlite) is damaged or is not a SQLite database, so Fide cannot start. To recover, stop Fide, then move that file and any -wal and -shm files next to it out of the folder, or replace them with a backup. Fide creates a new, empty database on the next start, which loses every key, plugin and record stored in it.`,
+    problem: `Fide's database at ${dbPath} is damaged or is not a SQLite database, so Fide cannot start. To recover, stop Fide, then move that file and any -wal and -shm files next to it out of the folder, or replace them with a backup. Fide creates a new, empty database on the next start, which loses every key, plugin and record stored in it.`,
   });
 
 const fromSqlClient = Layer.effect(
@@ -105,8 +106,7 @@ export const layerMemory = fromSqlClient.pipe(
 /** One constant: provide this same object everywhere so Effect builds a single client. */
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
-    const { stateDir } = yield* ServerConfig.ServerConfig;
-    const path = yield* Path.Path;
-    return layerFromPath(path.join(stateDir, "fide", "state.sqlite"));
+    const { dbPath } = yield* ServerConfig.ServerConfig;
+    return layerFromPath(fideDatabasePathFor(dbPath));
   }),
 );

@@ -1,13 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - read synchronously by the preflight subprocess.
 import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
+import { fideDatabasePathFor } from "./fideDatabasePath.ts";
 import { fideMigrationManifest } from "./FideMigrations.ts";
-
-/** The Fide database beside the logical (unresolved) `statev2.sqlite` path the launcher is given. */
-export const fideDatabasePathFor = (databasePath: string) =>
-  NodePath.join(NodePath.dirname(databasePath), "fide", "state.sqlite");
 
 /** Migrations the Fide database records, read-only; null when it exists but cannot be read. */
 function recordedFideMigrations(

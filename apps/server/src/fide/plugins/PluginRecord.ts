@@ -464,8 +464,8 @@ export class PluginRecord extends Context.Service<
             (cause) =>
               new PluginRecordError({
                 problem: Schema.isSchemaError(cause)
-                  ? `A plugin record in Fide's database (fide/state.sqlite) is malformed (${cause.message}). Fix or delete that plugins row; deleting it uninstalls that plugin.`
-                  : `Fide's database (fide/state.sqlite) could not be used for plugin records (${cause.message}).`,
+                  ? `A plugin record in Fide's database (fide-state.sqlite) is malformed (${cause.message}). Fix or delete that plugins row; deleting it uninstalls that plugin.`
+                  : `Fide's database (fide-state.sqlite) could not be used for plugin records (${cause.message}).`,
               }),
           ),
         );

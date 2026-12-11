@@ -71,7 +71,7 @@ it.effect("fails loudly on a malformed thread row", () =>
 
       const error = yield* Effect.flip(store.isExternal(external));
       assert.include(error.problem, "malformed");
-      assert.include(error.problem, "fide/state.sqlite");
+      assert.include(error.problem, "fide-state.sqlite");
     }),
   ),
 );

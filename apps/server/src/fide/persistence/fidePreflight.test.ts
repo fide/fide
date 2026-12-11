@@ -9,7 +9,6 @@ import * as Path from "effect/Path";
 import { runServicePreflight } from "../../cloud/servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../../cloud/serviceProtocol.ts";
 import { fideMigrationManifest } from "./FideMigrations.ts";
-import { fideDatabasePathFor } from "./fidePreflight.ts";
 
 it.layer(NodeServices.layer)("service preflight on the Fide database", (it) => {
   it.effect("blocks an unreadable, newer or renamed Fide migration history", () =>
@@ -19,9 +18,10 @@ it.layer(NodeServices.layer)("service preflight on the Fide database", (it) => {
       // statev2.sqlite is absent, so only the Fide database can block.
       const databasePath = path.join(
         yield* fs.makeTempDirectoryScoped({ prefix: "fide-preflight-" }),
-        "state.sqlite",
+        "userdata",
+        "statev2.sqlite",
       );
-      const fidePath = fideDatabasePathFor(databasePath);
+      const fidePath = path.join(path.dirname(databasePath), "fide-state.sqlite");
       const preflight = () =>
         runServicePreflight({
           databasePath,
