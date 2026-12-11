@@ -25,7 +25,21 @@ As the environment's owner, you can switch between **Personal** and **Shared** a
 
 Workspace owners also see members' **Personal** sandboxes in **Settings → Environments**, marked with the member's name, so they can pause, delete, or forget them to manage hosting costs. They can't connect to them or see their threads and files, and only the sandbox's owner can resume one.
 
+## Import projects from T3 Code
+
+On **Welcome** or in **Settings → Projects**, select the environment where T3 Code stores your work. Under **Import from T3 Code**, select **Choose projects**, review the selection and confirm. The option appears when the Fide server finds a local T3 Code database and your connection has permission to import. On a remote environment, this reads that environment’s history.
+
+Fide copies project organization and the user and assistant messages you see in each conversation, including history inherited by forks. Attachments, plans, tool activity, side chats and subagent conversations stay behind. Anyone with access to the destination projects can read the imported conversations. Your next reply starts an independent provider session with context from the imported messages. Files and worktrees stay at their original paths, so edits to the same files are visible in both apps. Removing a shared worktree can leave both apps without its files. Restore unavailable folders and scan again to include those threads.
+
+Sign in to providers separately in Fide. If a provider is unavailable, configure it or choose another before replying. Fide reads the source database directly and closes it after each scan or import. If a selected project changes before you confirm, review it again. Unreadable conversations are skipped so other threads can still import.
+
+If Thread groups are off, you can enable them when importing grouped threads. The option starts checked on Welcome and unchecked in Settings. You can also show them later under **Settings → Labs**. This setting affects the whole environment.
+
+Run the import again to add new threads or pick up busy threads after they finish. Deleting an imported thread in Fide keeps it out of future imports. Later messages in previously copied threads stay in T3 Code. For live access, pair the running T3 server using **Remote link** instead.
+
 ## Connect, hide, or disconnect environments
+
+For live access between Fide and a stock server or client, use a direct pairing URL or code. Both ends must use the same orchestration protocol version. Update the older end if they disagree. A pairing QR code contains the URL, while an app link opens the app that registered its scheme. Personal links can use either server. Shared links require Fide.
 
 - **One-click connect:** Choose **Connect** on a running sandbox you can use (your own, or a Shared one) to add it to Fide. Fide requests a one-time pairing code and pairs directly—nothing to copy.
 - **Synced across your browsers:** Environments you connect are saved to your account per workspace, so they reconnect whenever you return to that workspace in any signed-in browser. Signing out or switching workspaces disconnects them until you come back (manually paired computers stay available).

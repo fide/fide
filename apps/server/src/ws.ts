@@ -157,6 +157,12 @@ import * as ThreadManagementService from "./orchestration-v2/ThreadManagementSer
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
+import { FideDatabase } from "./fide/persistence/FideDatabase.ts";
+import {
+  importedSessionKeys,
+  T3ImportedSessions,
+  withImportLock,
+} from "./fide/t3Import/sessionIdentity.ts";
 import { captureFideRpcServices, makeFideRpcHandlers } from "./fide/rpcHandlers.ts";
 import { fideCallerFromRequest, type FideCaller } from "./fide/linkIdentity.ts";
 import { withFideLaunchMessageSender, withFideMessageSender } from "./fide/messageSender.ts";
@@ -2163,7 +2169,13 @@ export const layerWsRpc = (
       const fideTurnGuard = yield* makeConnectionProviderTurnGuard(fideCaller);
       const fideTurnGate = turnGateFor(fideTurnGuard);
       const fideThreadSuggestions = yield* ThreadSuggestionStore;
+      const fideDb = yield* FideDatabase;
+      const t3Sessions = importedSessionKeys.pipe(
+        Effect.provideService(FideDatabase, fideDb),
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
       const fideRpcHandlers = yield* makeFideRpcHandlers({
+        fideCaller,
         currentSession,
         projectStore,
         providerRegistry,
@@ -4162,9 +4174,18 @@ export const layerWsRpc = (
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-        [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
+        [WS_METHODS.agentSessionsScan]: () =>
+          t3Sessions.pipe(
+            Effect.flatMap((keys) =>
+              agentSessionScanner.scan.pipe(Effect.provideService(T3ImportedSessions, keys)),
+            ),
+          ),
         [WS_METHODS.agentSessionsImport]: (input) =>
-          agentSessionImporter.importRecentAgentThreads(input),
+          withImportLock(
+            t3Sessions.pipe(
+              Effect.flatMap((keys) => agentSessionImporter.importRecentAgentThreads(input, keys)),
+            ),
+          ),
         [WS_METHODS.assetsCreateUrl]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {

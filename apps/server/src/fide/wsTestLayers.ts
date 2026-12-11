@@ -1,3 +1,6 @@
+import { EventSinkV2 } from "../orchestration-v2/EventSink.ts";
+import { TaskFolderStore } from "../workspace/TaskFolderStore.ts";
+import * as FideDatabase from "./persistence/FideDatabase.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -14,6 +17,9 @@ import { FideProviderCredentials } from "./providerTurnGuard.ts";
  * Keeps upstream test harnesses to a single import and `Layer.provide` line.
  */
 export const layerFideWsTest = Layer.mergeAll(
+  Layer.mock(EventSinkV2)({}),
+  Layer.mock(TaskFolderStore)({}),
+  FideDatabase.layerMemory,
   Layer.mock(ClientAccessStore)({ onAccessRevoked: () => () => undefined }),
   Layer.mock(BuiltinToolPolicyStore)({}),
   Layer.mock(ThreadSuggestionStore)({ clearThread: () => Effect.void }),

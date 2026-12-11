@@ -29,6 +29,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { rawSessionKey } from "../fide/t3Import/sessionIdentity.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -156,6 +157,7 @@ const make = Effect.gen(function* () {
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
   const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
     input: AgentSessionImportInput,
+    importedT3Sessions?: ReadonlySet<string>,
   ) {
     const project = yield* projects.getById(input.projectId).pipe(
       Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-projects", cause })),
@@ -226,6 +228,10 @@ const make = Effect.gen(function* () {
           return;
         }
         const source = outcome.source;
+        if (importedT3Sessions?.has(rawSessionKey(source))) {
+          skippedCount += 1;
+          return;
+        }
         const threadId = ThreadId.make(
           `import:${source.providerInstanceId}:${source.providerSessionId}`,
         );

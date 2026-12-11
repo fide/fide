@@ -990,6 +990,8 @@ const layerMakeRoutes = Layer.mergeAll(
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer.pipe(
+      Layer.provide(RuntimeLayer.layerEventSink),
+      Layer.provide(TaskFolderStore.layer),
       Layer.provide(PluginSource.PluginSource.layer),
       Layer.provide(PluginRecord.PluginRecord.layer),
       Layer.provide(PluginToolCatalog.layer),

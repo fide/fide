@@ -1,0 +1,180 @@
+// @effect-diagnostics nodeBuiltinImport:off - read the stock database with node:sqlite.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
+
+import {
+  type FideT3ImportScanResult,
+  ProjectId,
+  ThreadGroup,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+export class T3ReadError extends Schema.TaggedError<T3ReadError>()("T3ReadError", {
+  message: Schema.String,
+}) {}
+
+const sourcePath = (home: string) => NodePath.join(home, ".t3", "userdata", "statev2.sqlite");
+function hasDatabase(path: string) {
+  return Effect.tryPromise({
+    try: async () => {
+      try {
+        if ((await NodeFSP.lstat(path)).isFile()) return true;
+        throw new Error("Not a database file");
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+        throw error;
+      }
+    },
+    catch: () =>
+      new T3ReadError({
+        message:
+          "Expected a readable T3 Code database file. Check the T3 Code home and permissions.",
+      }),
+  });
+}
+export const hasT3State = hasDatabase(sourcePath(NodeOS.homedir()));
+
+export const openT3Reader = Effect.fn("T3Import.openReader")(function* (home = NodeOS.homedir()) {
+  const file = sourcePath(home);
+  if (!(yield* hasDatabase(file))) return null;
+  const unavailable = () =>
+    new T3ReadError({
+      message:
+        "Cannot read the T3 Code database. Check permissions or retry when it is no longer busy.",
+    });
+  const db = yield* Effect.acquireRelease(
+    Effect.try({
+      try: () => new NodeSqlite.DatabaseSync(file, { readOnly: true }),
+      catch: unavailable,
+    }),
+    (db) => Effect.sync(() => db.close()),
+  );
+  // The first read pins a consistent view for this request. Normal WAL coordination
+  // is required even for a closed database, since T3 can start during the read.
+  yield* Effect.try({
+    try: () => db.exec("PRAGMA query_only=ON; BEGIN; SELECT count(*) FROM sqlite_schema"),
+    catch: unavailable,
+  });
+  return db;
+});
+
+const Project = Schema.Struct({
+  sourceProjectId: ProjectId,
+  title: TrimmedNonEmptyString,
+  workspaceRoot: TrimmedNonEmptyString,
+});
+const Thread = Schema.Struct({
+  sourceProjectId: ProjectId,
+  sourceThreadId: ThreadId,
+  group: Schema.NullOr(Schema.fromJsonString(ThreadGroup)),
+  worktreePath: Schema.NullOr(Schema.String),
+  instanceId: Schema.NullOr(Schema.String),
+  updatedAt: Schema.NullOr(Schema.String),
+  active: Schema.Literals([0, 1]),
+});
+const decodeProject = Schema.decodeUnknownSync(Project);
+const decodeThread = Schema.decodeUnknownSync(Thread);
+
+type Candidate = typeof Thread.Type;
+type SkipReason = "alreadyImported" | "ambiguous" | "unavailable";
+
+export const readT3Catalog = (db: NodeSqlite.DatabaseSync) =>
+  Effect.try({
+    try: () => {
+      // Preparing the projections checks required columns even on an empty database.
+      const projects = db
+        .prepare(`
+        SELECT project_id AS sourceProjectId, title, workspace_root AS workspaceRoot
+        FROM projection_projects WHERE deleted_at IS NULL ORDER BY title, project_id
+      `)
+        .all()
+        .map((row) => decodeProject(row));
+      const threads = db
+        .prepare(`
+        SELECT t.project_id AS sourceProjectId, t.thread_id AS sourceThreadId,
+          json_extract(t.payload_json, '$.group') AS "group",
+          json_extract(t.payload_json, '$.worktreePath') AS worktreePath,
+          json_extract(t.payload_json, '$.modelSelection.instanceId') AS instanceId,
+          json_extract(t.payload_json, '$.updatedAt') AS updatedAt,
+          EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id
+              AND (r.status IS NULL OR r.status NOT IN
+                ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back'))
+          ) AS active
+        FROM orchestration_v2_projection_threads t
+        JOIN projection_projects p ON p.project_id = t.project_id
+        WHERE p.deleted_at IS NULL AND t.deleted_at IS NULL
+          AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+          AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
+        ORDER BY t.project_id, t.thread_id
+      `)
+        .all()
+        .map((row) => decodeThread(row));
+      return { projects, threads };
+    },
+    catch: () =>
+      new T3ReadError({
+        message:
+          "Unsupported or damaged T3 Code database. Check that T3 Code can open it and update Fide before retrying.",
+      }),
+  });
+
+export function summarizeT3Projects(
+  projects: readonly (typeof Project.Type)[],
+  threads: readonly Candidate[],
+  skipped: ReadonlyMap<ThreadId, SkipReason>,
+  missing = new Set<string>(),
+): NonNullable<FideT3ImportScanResult> {
+  const byId = new Map(
+    projects.map((project) => [
+      project.sourceProjectId,
+      {
+        ...project,
+        digest: NodeCrypto.createHash("sha256").update(JSON.stringify(project)),
+        eligible: 0,
+        unavailable: 0,
+        worktrees: 0,
+        missingPaths: new Set<string>(),
+        providerIds: new Set<string>(),
+        active: 0,
+        alreadyImported: 0,
+        ambiguous: 0,
+        groups: new Map<string, ThreadGroup>(),
+      },
+    ]),
+  );
+  for (const thread of threads) {
+    const project = byId.get(thread.sourceProjectId);
+    if (!project) continue;
+    if (!thread.active) project.digest.update(JSON.stringify(thread));
+    const status = skipped.get(thread.sourceThreadId) ?? (thread.active ? "active" : "eligible");
+    project[status]++;
+    if (status === "unavailable") {
+      for (const path of [project.workspaceRoot, thread.worktreePath])
+        if (path !== null && missing.has(path)) project.missingPaths.add(path);
+    }
+    if (status === "eligible") {
+      if (thread.group) project.groups.set(thread.group.id, thread.group);
+      if (thread.worktreePath) project.worktrees++;
+      if (thread.instanceId) project.providerIds.add(thread.instanceId);
+    }
+  }
+  return {
+    projects: Array.from(
+      byId.values(),
+      ({ groups, providerIds, missingPaths, digest, ...project }) => ({
+        ...project,
+        revision: digest.digest("hex"),
+        groups: [...groups.values()],
+        providerIds: [...providerIds],
+        missingPaths: [...missingPaths],
+      }),
+    ),
+  };
+}

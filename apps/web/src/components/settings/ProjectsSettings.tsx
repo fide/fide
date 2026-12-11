@@ -1,3 +1,4 @@
+import { FideT3ImportCard } from "../../fide/FideT3ImportCard";
 import { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -42,6 +43,12 @@ export function ProjectsSettings() {
     <div className="flex min-h-0 flex-1 flex-col">
       {environment ? (
         <div className="shrink-0 border-b border-border/60 px-6 py-3">
+          <FideT3ImportCard
+            key={environment.environmentId}
+            environmentId={environment.environmentId}
+            label={environment.label}
+            welcome={false}
+          />
           <SettingsRow
             title={gt`Import projects and their threads`}
             description={environment.label}

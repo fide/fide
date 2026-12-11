@@ -13,6 +13,7 @@ export * from "./fideBuiltinTools.ts";
 export * from "./fideAuth.ts";
 export * from "./fideProviderEligibility.ts";
 export * from "./fideSuggestions.ts";
+export * from "./fideT3Import.ts";
 export * from "./environmentHttp.ts";
 export * from "./relayClient.ts";
 export * from "./desktopBootstrap.ts";

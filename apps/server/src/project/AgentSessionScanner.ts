@@ -16,6 +16,7 @@ import {
   type AgentSessionScanResult,
   type ProviderInstanceConfig,
 } from "@t3tools/contracts";
+import { T3ImportedSessions, alreadyCopied } from "../fide/t3Import/sessionIdentity.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -176,6 +177,8 @@ const selectCwdPath = createTranscriptJsonSelector(
     cwd: Schema.String,
     type: Schema.String,
     payload: Schema.Struct({
+      id: Schema.String,
+      session_id: Schema.String,
       cwd: Schema.String,
       source: Schema.Struct({ subagent: Schema.Null, subAgent: Schema.Null }),
     }),
@@ -1292,6 +1295,7 @@ export const make = Effect.gen(function* () {
     transcript: TranscriptCandidate,
     budget: MetadataReadBudget,
   ) {
+    const imported = yield* T3ImportedSessions;
     if (transcript.identity.size === 0) return null;
     if (
       budget.bytesRemaining === 0 ||
@@ -1354,6 +1358,14 @@ export const make = Effect.gen(function* () {
               decoder = new TextDecoder();
               recordStarted = false;
               selectedBytes = 0;
+              if (source === "codex" && imported.size > 0) {
+                const record = decodeTranscriptValue(value);
+                if (
+                  Option.isSome(record) &&
+                  alreadyCopied(imported, source, transcript, record.value)
+                )
+                  return false;
+              }
               return extractCwd(value, source);
             };
             const scanChunk = (chunk: Uint8Array): string | false | null | undefined => {
@@ -1883,7 +1895,9 @@ export const make = Effect.gen(function* () {
       }
     >();
 
+    const imported = yield* T3ImportedSessions;
     for (const transcript of transcripts) {
+      if (alreadyCopied(imported, source, transcript)) continue;
       // Unchanged imported transcripts keep their import cwd, so they never spend the read budget.
       // Codex is excluded: its first record carries the cwd and the subagent marker, and
       // rollouts imported before subagents were skipped must still be excluded by it.

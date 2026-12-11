@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - FIFO gates must be released with a synchronous
 // open on the main thread, because the Effect FileSystem queues behind the pinned libuv pool.
+import { T3ImportedSessions, identity as t3SessionKey } from "../fide/t3Import/sessionIdentity.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -1469,6 +1470,13 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
 
         yield* Effect.gen(function* () {
           const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          const filtered = yield* scanner.scan.pipe(
+            Effect.provideService(
+              T3ImportedSessions,
+              new Set([t3SessionKey("codex", "codex", "session-100")]),
+            ),
+          );
+          expect(filtered.candidates.map((c) => c.threadCount)).toEqual([3]);
           const scan = yield* scanner.scan;
           expect.soft(scan.candidates.map((candidate) => candidate.threadCount)).toEqual([4]);
           const outcomes = yield* Stream.runCollect(scanner.recentThreads(workspace));

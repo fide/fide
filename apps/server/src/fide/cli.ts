@@ -36,8 +36,11 @@ export function cliBinaryName(): "fide" | "t3" {
 }
 
 /** Tells clients this is a Fide server, so they compare it against Fide's CLI release feed. */
-export function fideServerCapabilities(): { readonly fideServer?: true } {
-  return fideCliActive ? { fideServer: true } : {};
+export function fideServerCapabilities(): {
+  readonly fideServer?: true;
+  readonly fideT3Import?: true;
+} {
+  return fideCliActive ? { fideServer: true, fideT3Import: true } : {};
 }
 
 export function bootServiceIdentity(): {

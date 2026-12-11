@@ -38,6 +38,11 @@ import * as PluginSource from "./plugins/PluginSource.ts";
 import { PluginToolCatalog } from "./plugins/PluginTools.ts";
 import { FideProviderCredentials, type ProviderTurnGuard } from "./providerTurnGuard.ts";
 import { makeThreadSuggestionRpcHandlers } from "./suggestions/ThreadSuggestionRpc.ts";
+import { EventSinkV2 } from "../orchestration-v2/EventSink.ts";
+import { TaskFolderStore } from "../workspace/TaskFolderStore.ts";
+import { FideDatabase } from "./persistence/FideDatabase.ts";
+import type { FideCaller } from "./linkIdentity.ts";
+import { makeT3ImportHandlers } from "./t3Import/T3ImportRpc.ts";
 import { ThreadSuggestionStore } from "./suggestions/ThreadSuggestionStore.ts";
 import type { FideTurnGateShape } from "./turnGate.ts";
 
@@ -55,6 +60,9 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const threadSuggestionStore = yield* ThreadSuggestionStore;
   const providerCredentials = yield* FideProviderCredentials;
   return Layer.mergeAll(
+    Layer.succeed(EventSinkV2, yield* EventSinkV2),
+    Layer.succeed(TaskFolderStore, yield* TaskFolderStore),
+    Layer.succeed(FideDatabase, yield* FideDatabase),
     Layer.succeed(PluginRecord.PluginRecord, pluginRecord),
     Layer.succeed(FideProviderCredentials, providerCredentials),
     Layer.succeed(PluginSource.PluginSource, pluginSource),
@@ -73,6 +81,7 @@ const registeredWorkspacesError = () =>
 
 /** Handlers for the `fide.*` RPCs; ws.ts spreads them into its map. */
 export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(function* (input: {
+  readonly fideCaller: FideCaller;
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly projectStore: ProjectStore.ProjectStoreV2["Service"];
   readonly providerRegistry: ProviderRegistry.ProviderRegistry["Service"];
@@ -103,6 +112,7 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
   const pluginHttpClient = yield* Effect.serviceOption(HttpClient.HttpClient);
 
   return {
+    ...(yield* makeT3ImportHandlers(input.fideCaller)),
     ...makePluginRpcHandlers(
       pluginRecord,
       pluginSource,

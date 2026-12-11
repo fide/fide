@@ -122,7 +122,12 @@ NodeTest.test(
       "README.md": [forkCredit],
       "install.md": [/Existing `T3CODE_\*` environment variable names still work/],
       "faq.md": [/How does Fide relate to T3 Code\?/, forkCredit],
-      "environments.md": [/Fide or T3 Code/],
+      "environments.md": [
+        /Fide or T3 Code/,
+        /^## Import projects from T3 Code$/,
+        /Under \*\*Import from T3 Code\*\*/,
+        /Later messages in previously copied threads stay in T3 Code/,
+      ],
       "custom-frontends.md": [/If you want to try Fide with an existing T3 Code server/],
       "plugins.md": [/Environments running T3 Code can’t install plugins\./],
       "tools.md": [/environments running stock T3 Code/],

@@ -1,0 +1,108 @@
+import * as Schema from "effect/Schema";
+import { FideT3ImportError, type FideT3ImportRunInput, WS_METHODS } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
+import type { ProjectService } from "../../project/ProjectService.ts";
+import type { TaskFolderStore } from "../../workspace/TaskFolderStore.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
+import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
+import { readCallerContext, type FideCaller } from "../linkIdentity.ts";
+import type { FideDatabase } from "../persistence/FideDatabase.ts";
+import { importT3, inspectT3 } from "./T3StateImporter.ts";
+import { hasT3State, openT3Reader, T3ReadError } from "./T3StateReader.ts";
+
+const isReadError = Schema.is(T3ReadError);
+const failure = (cause: unknown) =>
+  new FideT3ImportError({
+    message: isReadError(cause)
+      ? cause.message
+      : "Could not import T3 Code history. Check access to the source and destination and retry.",
+  });
+
+export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
+  caller: FideCaller,
+  open: typeof openT3Reader = openT3Reader,
+) {
+  const context = yield* Effect.context<
+    | SqlClient.SqlClient
+    | FideDatabase
+    | ProjectService
+    | TaskFolderStore
+    | EventSinkV2
+    | FileSystem.FileSystem
+    | Path.Path
+  >();
+  const secrets = yield* ServerSecretStore;
+  const settings = yield* ServerSettingsService;
+  const authorized = Effect.gen(function* () {
+    const access = yield* readCallerContext(secrets, caller);
+    if (
+      access.accessScope === "shared" &&
+      !access.isLoopback &&
+      (!access.ownerUserId || access.callerUserId !== access.ownerUserId)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  const requireOwner = Effect.gen(function* () {
+    if (!(yield* authorized))
+      return yield* new T3ReadError({
+        message: "Only the environment owner can import private T3 Code history.",
+      });
+  });
+  return {
+    [WS_METHODS.fideT3ImportAvailable]: () =>
+      authorized.pipe(
+        Effect.flatMap((allowed) => (allowed ? hasT3State : Effect.succeed(false))),
+        Effect.mapError(failure),
+      ),
+    [WS_METHODS.fideT3ImportScan]: Effect.fn("T3Import.scan")(
+      function* () {
+        yield* requireOwner;
+        const db = yield* open();
+        return db ? (yield* inspectT3(db)).summary : null;
+      },
+      Effect.scoped,
+      Effect.provide(context),
+      Effect.mapError(failure),
+    ),
+    [WS_METHODS.fideT3ImportRun]: Effect.fn("T3Import.runRpc")(
+      function* (input: FideT3ImportRunInput) {
+        yield* requireOwner;
+        const db = yield* open();
+        if (!db)
+          return yield* new T3ReadError({
+            message: "T3 Code data is no longer available. Rescan and try again.",
+          });
+        const { result, importedGroup } = yield* importT3(
+          db,
+          input,
+          settings.managedPolicy?.limits?.maxRuntimeMode,
+        );
+        if (
+          input.enableThreadGroups &&
+          importedGroup &&
+          !(yield* settings.getSettings).threadGroupsEnabled
+        ) {
+          yield* settings.updateSettings({ threadGroupsEnabled: true }).pipe(
+            Effect.mapError(
+              () =>
+                new T3ReadError({
+                  message:
+                    "Threads imported. Enable Thread groups in Settings → Labs to see their groups.",
+                }),
+            ),
+          );
+        }
+        return result;
+      },
+      Effect.scoped,
+      Effect.provide(context),
+      Effect.mapError(failure),
+    ),
+  };
+});

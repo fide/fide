@@ -1,3 +1,4 @@
+import { FideT3ImportCard } from "../../fide/FideT3ImportCard";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -319,6 +320,14 @@ export function WelcomePage({
             />
             {projectsOpen ? (
               <div id={`projects:${environmentId}`}>
+                <FideT3ImportCard
+                  key={environmentId}
+                  environmentId={environmentId}
+                  label={label}
+                  welcome={!reviewProjects}
+                  disabled={isImporting}
+                  onImported={() => scans[0]?.refresh()}
+                />
                 {scanRequested ? (
                   <ProjectsSection
                     environmentId={environmentId}

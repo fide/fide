@@ -1,0 +1,71 @@
+import { ProjectId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import { reviewedProjects, importedProviderBlock, importCounts, selection } from "./t3ImportState";
+
+const id = ProjectId.make("grouped");
+const project = {
+  sourceProjectId: id,
+  title: "Example",
+  revision: "r",
+  workspaceRoot: "/example",
+  groups: [{ id: "group", name: "Group" }],
+  eligible: 2,
+  unavailable: 0,
+  worktrees: 0,
+  providerIds: [],
+  missingPaths: [],
+  active: 1,
+  ambiguous: 0,
+  alreadyImported: 4,
+};
+const plain = { ...project, sourceProjectId: ProjectId.make("plain"), groups: [] };
+
+describe("T3 import choices", () => {
+  it("only requests a settings change with permission, consent and an eligible grouped selection", () => {
+    const projects = [project, plain];
+    expect(selection(projects, new Set([id]), true, true)).toEqual({
+      offerGroups: true,
+      count: 2,
+      input: { projects: [{ sourceProjectId: id, revision: "r" }], enableThreadGroups: true },
+    });
+    expect(selection(projects, new Set([id]), true, false).input).toEqual({
+      projects: [{ sourceProjectId: id, revision: "r" }],
+    });
+    expect(selection(projects, new Set([id]), false, true).input).toEqual({
+      projects: [{ sourceProjectId: id, revision: "r" }],
+    });
+    expect(selection(projects, new Set([plain.sourceProjectId]), true, true).offerGroups).toBe(
+      false,
+    );
+  });
+  it("drops stale selections and separates skipped counts", () => {
+    expect(selection([{ ...project, eligible: 0 }], new Set([id]), true, true)).toEqual({
+      offerGroups: false,
+      count: 0,
+      input: null,
+    });
+    expect(importCounts([project, plain])).toEqual({
+      active: 2,
+      unavailable: 0,
+      ambiguous: 0,
+      alreadyImported: 8,
+      imported: 0,
+      unreadable: 0,
+    });
+  });
+});
+
+it("requires an explicit choice before sending imported history to a different provider", () => {
+  expect(importedProviderBlock("fide:t3:one", "custom", "default", null)).toContain("custom");
+  expect(importedProviderBlock("fide:t3:one", "custom", "default", "default")).toBeNull();
+  expect(importedProviderBlock("fide:t3:one", "custom", "custom", null)).toBeNull();
+  expect(importedProviderBlock("ordinary", "custom", "default", null)).toBeNull();
+});
+
+it("hides prior counts and selections until a retry succeeds", () => {
+  const ready = { data: { projects: [project] }, isSuccess: true, isPending: false };
+  expect(reviewedProjects(ready, null)).toEqual([project]);
+  expect(reviewedProjects(ready, "failed")).toEqual([]);
+  expect(reviewedProjects({ ...ready, isPending: true }, null)).toEqual([]);
+  expect(reviewedProjects({ ...ready, isSuccess: false }, null)).toEqual([]);
+});

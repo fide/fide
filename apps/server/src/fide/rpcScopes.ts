@@ -18,6 +18,9 @@ const isMcpClientAccess = Schema.is(AuthMcpClientAccess);
 
 /** Scopes for the `fide.*` RPCs; RpcAuthorization.ts spreads them into its map. */
 export const FIDE_RPC_REQUIRED_SCOPES = {
+  [WS_METHODS.fideT3ImportAvailable]: AuthAccessWriteScope,
+  [WS_METHODS.fideT3ImportScan]: AuthAccessWriteScope,
+  [WS_METHODS.fideT3ImportRun]: AuthAccessWriteScope,
   // Installing a plugin chooses commands for the host to run, as saving a project script does.
   // The list and overlaps use the write scope too: no AuthSettingsReadScope exists, and it powers Settings > Plugins.
   [WS_METHODS.fidePluginsList]: AuthSettingsWriteScope,
@@ -83,6 +86,25 @@ export const fideRequiredScopes = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> | undefined => {
+  if (
+    method === WS_METHODS.fideT3ImportAvailable ||
+    method === WS_METHODS.fideT3ImportScan ||
+    method === WS_METHODS.fideT3ImportRun
+  ) {
+    const scopes: AuthEnvironmentScope[] = [
+      AuthAccessWriteScope,
+      AuthFilesystemReadScope,
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ];
+    return method === WS_METHODS.fideT3ImportRun &&
+      typeof payload === "object" &&
+      payload !== null &&
+      "enableThreadGroups" in payload &&
+      payload.enableThreadGroups === true
+      ? [...scopes, AuthSettingsWriteScope]
+      : scopes;
+  }
   if (method === WS_METHODS.fidePluginsMoveNativeMcpToFide) {
     const copy =
       typeof payload === "object" &&

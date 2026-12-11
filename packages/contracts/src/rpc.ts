@@ -116,6 +116,7 @@ import {
   FideProviderEligibilityRpcs,
 } from "./fideProviderEligibility.ts";
 import { FIDE_SUGGESTIONS_WS_METHODS, FideSuggestionsRpcs } from "./fideSuggestions.ts";
+import { FIDE_T3_IMPORT_WS_METHODS, FideT3ImportRpcs } from "./fideT3Import.ts";
 import { FIDE_PLUGINS_WS_METHODS, FidePluginsRpcs } from "./fidePlugins.ts";
 import {
   FilesystemGetMetadataInput,
@@ -561,6 +562,7 @@ export const WS_METHODS = {
   ...FIDE_AUTH_WS_METHODS,
   ...FIDE_PROVIDER_ELIGIBILITY_WS_METHODS,
   ...FIDE_SUGGESTIONS_WS_METHODS,
+  ...FIDE_T3_IMPORT_WS_METHODS,
 
   mcpAppsCallTool: "mcpApps.callTool",
   mcpAppsToolInfo: "mcpApps.toolInfo",
@@ -2903,6 +2905,7 @@ export const WsRpcGroup = RpcGroup.make(
   ...FideAuthRpcs,
   ...FideProviderEligibilityRpcs,
   ...FideSuggestionsRpcs,
+  ...FideT3ImportRpcs,
   WsMcpAppsCallToolRpc,
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,

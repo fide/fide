@@ -244,6 +244,7 @@ import {
   FidePendingSuggestions,
   useFideThreadSuggestions,
 } from "~/fide/suggestions/FideThreadSuggestions";
+import { importedProviderBlock } from "~/fide/t3ImportState";
 import { useFideSuggestMode } from "~/fide/suggestions/useFideSuggestMode";
 import {
   ThreadHandoffFollower,
@@ -4351,6 +4352,15 @@ export default function ChatView(props: ChatViewProps) {
                                     : ((missingWorkspace && !queuedRunEdit.isEditing
                                         ? gt`Workspace folder missing`
                                         : null) ??
+                                      importedProviderBlock(
+                                        activeThreadId,
+                                        activeRuntime?.providerInstanceId ??
+                                          activeThreadModelInstanceId,
+                                        activeProviderInstanceId,
+                                        composerModelSelectionExplicit
+                                          ? selectedProviderByThreadId
+                                          : null,
+                                      ) ??
                                       threadHandoffSendBlockReason(activeThreadShell, messages) ??
                                       (isEnvironmentChanging
                                         ? gt`Preparing machine`
