@@ -33,7 +33,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { matchesImportFolder } from "./importActions";
-import { reviewedProjects, importCounts, selection } from "./t3ImportState";
+import { groupNames, reviewedProjects, importCounts, selection } from "./t3ImportState";
 
 export const t3Available = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:t3-import:available",
@@ -68,12 +68,14 @@ export function useImportAccess(environmentId: EnvironmentId | null, supported: 
   const admin = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const files = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const canImport = useCanImport(environmentId);
-  const query = useEnvironmentQuery(
-    environmentId && supported && admin && files && canImport
-      ? t3Available({ environmentId, input: {} })
-      : null,
-  );
-  return { canImport, t3: query.isSuccess && query.data === true, query };
+  const checkT3 = environmentId !== null && supported && admin && files && canImport;
+  const query = useEnvironmentQuery(checkT3 ? t3Available({ environmentId, input: {} }) : null);
+  return {
+    canImport,
+    checkingT3: Boolean(checkT3 && !query.isSuccess && !query.error),
+    t3: query.isSuccess && query.data === true,
+    query,
+  };
 }
 
 export function FideT3Picker({
@@ -154,7 +156,8 @@ export function FideT3Picker({
             <p role="status">Reading T3 Code projects…</p>
           ) : result ? (
             <p role="status">
-              Imported {counts.imported} {counts.imported === 1 ? "thread" : "threads"}.
+              Imported {counts.imported} {counts.imported === 1 ? "thread" : "threads"}
+              {counts.settled > 0 ? ` (${counts.settled} settled)` : ""}.
             </p>
           ) : query.isSuccess && !error && eligible.length === 0 ? (
             <p>No new threads to import.</p>
@@ -229,7 +232,7 @@ export function FideT3Picker({
                           ))}
                       {p.groups.length > 0 && (
                         <span className="block truncate text-xs text-muted-foreground">
-                          Groups · {p.groups.map((g) => g.name).join(", ")}
+                          Groups · {groupNames(p.groups)}
                         </span>
                       )}
                     </span>

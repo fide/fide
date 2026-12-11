@@ -45,6 +45,7 @@ export const FideT3ImportRunResult = Schema.Struct({
     Schema.Struct({
       sourceProjectId: ProjectId,
       imported: NonNegativeInt,
+      settled: NonNegativeInt,
       unreadable: NonNegativeInt,
       ...skippedCounts,
     }),

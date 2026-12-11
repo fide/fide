@@ -21,6 +21,7 @@ describe("T3 Code import", () => {
     const project = {
       sourceProjectId: "a",
       imported: 0,
+      settled: 0,
       unreadable: 0,
       alreadyImported: 4,
       active: 1,

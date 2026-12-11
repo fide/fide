@@ -201,6 +201,18 @@ it.effect("refreshes agent session exclusions after a T3 import on the same conn
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect("counts only newly imported threads currently in Settled", () =>
+  Effect.gen(function* () {
+    const { db, add } = yield* fixture;
+    add("two");
+    db.exec(
+      `UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.settledOverride','settled') WHERE thread_id='one'`,
+    );
+    expect((yield* importFirst(db)).result.projects[0]).toMatchObject({ imported: 2, settled: 1 });
+    expect((yield* importFirst(db)).result.projects[0]).toMatchObject({ imported: 0, settled: 0 });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect("concurrent imports copy a selected thread once and keep later changes independent", () =>
   Effect.gen(function* () {
     const { db, add, message, root } = yield* fixture;
@@ -221,6 +233,7 @@ it.effect("concurrent imports copy a selected thread once and keep later changes
         active: 1,
         alreadyImported: 1,
         imported: 1,
+        settled: 0,
         unreadable: 0,
         ambiguous: 0,
         unavailable: 0,

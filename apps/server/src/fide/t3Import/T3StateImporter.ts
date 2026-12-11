@@ -176,6 +176,7 @@ const run = Effect.fn("T3Import.run")(function* (
     const { sourceProjectId, active, alreadyImported, ambiguous } = p;
     let unavailable = p.unavailable;
     let imported = 0;
+    let settled = 0;
     let unreadable = 0;
     let destination: ProjectId | undefined;
     for (const item of threads) {
@@ -288,11 +289,13 @@ const run = Effect.fn("T3Import.run")(function* (
         ],
       });
       imported++;
+      if (payload.settledOverride === "settled") settled++;
       if (thread.group) importedGroup = true;
     }
     results.push({
       sourceProjectId,
       imported,
+      settled,
       unreadable,
       active,
       alreadyImported,

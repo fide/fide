@@ -1,6 +1,12 @@
 import { ProjectId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { reviewedProjects, importedProviderBlock, importCounts, selection } from "./t3ImportState";
+import {
+  groupNames,
+  reviewedProjects,
+  importedProviderBlock,
+  importCounts,
+  selection,
+} from "./t3ImportState";
 
 const id = ProjectId.make("grouped");
 const project = {
@@ -38,6 +44,14 @@ describe("T3 import choices", () => {
       false,
     );
   });
+  it("caps unique group labels without combining group identities", () => {
+    const groups = ["Red", "Red", "Green", "Blue", "Gold", "Gold"].map((name, i) => ({
+      name,
+      id: String(i),
+    }));
+    expect(groupNames(groups)).toBe("Red, Green, Blue +1 more");
+    expect(groupNames(groups.slice(0, 2))).toBe("Red");
+  });
   it("drops stale selections and separates skipped counts", () => {
     expect(selection([{ ...project, eligible: 0 }], new Set([id]), true, true)).toEqual({
       offerGroups: false,
@@ -50,6 +64,7 @@ describe("T3 import choices", () => {
       ambiguous: 0,
       alreadyImported: 8,
       imported: 0,
+      settled: 0,
       unreadable: 0,
     });
   });

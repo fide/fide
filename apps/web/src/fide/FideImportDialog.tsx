@@ -19,7 +19,12 @@ import { useEnvironmentQuery } from "~/state/query";
 
 import { FideImportSources, useImportAvailability } from "./FideImportSources";
 import { FideT3Picker, t3Scan } from "./FideT3ImportCard";
-import { closeFideImport, importRequest, type ImportRequest } from "./importActions";
+import {
+  folderReviewSource,
+  closeFideImport,
+  importRequest,
+  type ImportRequest,
+} from "./importActions";
 
 const AgentPicker = lazy(() => import("./FideAgentPicker"));
 
@@ -32,7 +37,7 @@ function ImportDialog({ request }: { request: ImportRequest }) {
   const { environmentId, workspaceRoot } = request;
   const { environments } = useEnvironments();
   const environment = environments.find((e) => e.environmentId === environmentId);
-  const { canImport, t3, query } = useImportAvailability(environmentId);
+  const { canImport, t3, query, checkingT3 } = useImportAvailability(environmentId);
   const [source, choose] = useState(request.source);
   const [busy, setBusy] = useState(false);
   const checkFolder = canImport && source === "choose" && !!workspaceRoot;
@@ -48,8 +53,19 @@ function ImportDialog({ request }: { request: ImportRequest }) {
     (agents.data !== null &&
       agentSourcesForFolder(agents.data, workspaceRoot, Date.parse(agents.data.scannedAt)).length >
         0);
-  const loading = query.isPending || local.isPending || agents.isPending;
+  const loading = checkingT3 || query.isPending || local.isPending || agents.isPending;
   const failed = [query, local, agents].filter((q) => q.error);
+  // Pin the choice before the picker refreshes its own scan.
+  if (
+    checkFolder &&
+    !loading &&
+    failed.length === 0 &&
+    agents.isSuccess &&
+    (!t3 || local.isSuccess)
+  ) {
+    const only = folderReviewSource(showT3, showAgents);
+    if (only !== "choose") choose(only);
+  }
   const unavailable = !environment || !canImport;
   return (
     <Dialog

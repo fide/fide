@@ -6,6 +6,11 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 export type ImportSource = "t3" | "agents" | "choose";
 
+export function folderReviewSource(t3: boolean, agents: boolean): ImportSource {
+  if (t3 === agents) return "choose";
+  return t3 ? "t3" : "agents";
+}
+
 export interface ImportRequest {
   readonly environmentId: EnvironmentId;
   readonly workspaceRoot?: string;

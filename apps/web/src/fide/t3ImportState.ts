@@ -7,6 +7,13 @@ import type {
 
 type Projects = NonNullable<FideT3ImportScanResult>["projects"];
 
+export function groupNames(groups: Projects[number]["groups"]) {
+  const names = [...new Set(groups.map((group) => group.name))];
+  const limit = 3;
+  const shown = names.slice(0, limit).join(", ");
+  return names.length > limit ? `${shown} +${names.length - limit} more` : shown;
+}
+
 export function selection(
   projects: Projects,
   selected: ReadonlySet<ProjectId>,
@@ -37,6 +44,7 @@ export function importCounts(projects: Projects | FideT3ImportRunResult["project
     ambiguous: 0,
     alreadyImported: 0,
     imported: 0,
+    settled: 0,
   };
   for (const p of projects) {
     counts.unavailable += p.unavailable;
@@ -44,6 +52,7 @@ export function importCounts(projects: Projects | FideT3ImportRunResult["project
     counts.ambiguous += p.ambiguous;
     counts.alreadyImported += p.alreadyImported;
     if ("unreadable" in p) counts.unreadable += p.unreadable;
+    if ("settled" in p) counts.settled += p.settled;
     if ("imported" in p) counts.imported += p.imported;
   }
   return counts;

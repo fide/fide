@@ -3,12 +3,19 @@ import { describe, expect, it } from "vite-plus/test";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   closeFideImport,
+  folderReviewSource,
   importRequest,
   matchesImportFolder,
   openFideImport,
 } from "./importActions";
 
 describe("import requests", () => {
+  it("skips the chooser only for exactly one matching source", () => {
+    expect(folderReviewSource(true, false)).toBe("t3");
+    expect(folderReviewSource(false, true)).toBe("agents");
+    expect(folderReviewSource(true, true)).toBe("choose");
+    expect(folderReviewSource(false, false)).toBe("choose");
+  });
   it("pins Review to one environment and folder until the dialog closes", () => {
     const first = {
       environmentId: EnvironmentId.make("one"),
