@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts";
 
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
-import { saveFideLabsPatch } from "../../fide/fideLabsSync";
+import { saveFideLabsPatch } from "../../fide/fideLabsPatch";
 import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readEnvironment } from "../../state/environments";

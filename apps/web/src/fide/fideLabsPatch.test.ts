@@ -6,7 +6,7 @@ import {
   extractLabsPatch,
   saveFideLabsPatch,
   setFideLabsPatchSaver,
-} from "./fideLabsSync";
+} from "./fideLabsPatch";
 
 describe("extractLabsPatch", () => {
   it("keeps only the Labs switches", () => {

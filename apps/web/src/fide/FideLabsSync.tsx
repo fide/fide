@@ -21,7 +21,7 @@ import {
   computeServerLabsPatch,
   extractLabsPatch,
   setFideLabsPatchSaver,
-} from "./fideLabsSync";
+} from "./fideLabsPatch";
 import { useSignedInQuery } from "./useSignedInQuery";
 
 interface AppliedLabs {
