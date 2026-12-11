@@ -46,6 +46,11 @@ describe("Enriched link presentation", () => {
     }
   });
 
+  it("recognizes scoped Fide chips", () => {
+    expect(threadChipTargets("here" as EnvironmentId, "[Title](fide-thread://v2/there/t)")).toEqual(
+      [{ href: "fide-thread://v2/there/t", environmentId: "there", threadId: "t", link: true }],
+    );
+  });
   it("finds each linked thread once and resolves thread records to their own environment", () => {
     const here = "env-here" as EnvironmentId;
     const there = "env-there" as EnvironmentId;

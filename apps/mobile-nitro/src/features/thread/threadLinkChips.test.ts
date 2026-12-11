@@ -31,6 +31,17 @@ function titles(entries: Record<string, ThreadLinkTitle>) {
 }
 
 describe("thread link chips", () => {
+  it("brands scoped links only in the local display text", () => {
+    const live = liveThreadLinkMarkdown(
+      "<t3-thread://v2/env-a/t1>",
+      environmentId,
+      titles({ t1: "Title" }),
+      resolve as never,
+    );
+    expect(threadLinkEntries(live, look).map((entry) => entry.url)).toEqual([
+      "fide-thread://v2/env-a/t1",
+    ]);
+  });
   it("writes a link with its thread's current title and gives that link a chip entry", () => {
     const live = liveThreadLinkMarkdown(
       "See [old name](t3-thread://v1/t1) and <t3-thread://v1/t2>.",

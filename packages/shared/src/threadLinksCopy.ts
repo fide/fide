@@ -31,6 +31,7 @@ export function relabelThreadLinks(
   messageEnvironmentId: EnvironmentId,
   title: (ref: ScopedThreadRef, label: string | undefined) => string | undefined,
   resolve: M = mFallback,
+  audience: "shared" | "fide-display" = "shared",
 ): string {
   return replaceThreadLinks(markdown, (written, label) => {
     // A title is plain text; the written label is Markdown, read as text so it is escaped once.
@@ -41,6 +42,7 @@ export function relabelThreadLinks(
       return formatThreadLink(
         { environmentId: written.environmentId, threadId: ref.threadId },
         current.trim() || text || ref.threadId,
+        audience,
       );
     }
     if (label !== undefined && written.environmentId === null) return undefined;

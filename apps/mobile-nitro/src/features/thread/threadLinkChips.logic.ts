@@ -99,6 +99,7 @@ export function liveThreadLinkMarkdown(
       return resolve(msg({ context: "fallback title of a linked thread" })`Thread`);
     },
     resolve,
+    "fide-display",
   );
 }
 

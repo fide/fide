@@ -269,6 +269,7 @@ export function useLiveThreadLinkLabels(
       return title && resolve(msg({ context: "fallback title of a linked thread" })`Thread`);
     },
     resolve,
+    "fide-display",
   );
 }
 
