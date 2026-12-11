@@ -52,6 +52,7 @@ import { makeAltMenuTap } from "./AltMenuTap.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
+import { fideCloudHostname } from "../fide/fideCloud.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 
@@ -1172,6 +1173,7 @@ export const make = Effect.gen(function* () {
         desktopOrigin: getDesktopOrigin(environment.isDevelopment),
         mainWebContentsId: window.webContents.id,
         clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
+        fideCloudHostname,
         devServerOrigin: Option.getOrUndefined(
           Option.map(environment.devServerUrl, (url) => url.origin),
         ),

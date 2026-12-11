@@ -1,3 +1,4 @@
+import { FIDE_LINK_PROTOCOL } from "@t3tools/shared/fide/appScheme";
 import { readHostedPairingRequest } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
@@ -83,7 +84,8 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
 
   try {
     const url = new URL(trimmed);
-    if (url.protocol === "t3code:") {
+    // Fide: reads Fide links and stock T3 servers' `t3code` pairing links.
+    if (FIDE_LINK_PROTOCOL.test(url.protocol) || url.protocol === "t3code:") {
       const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
       if (pairingUrl.length > 0) {
         return pairingUrl;

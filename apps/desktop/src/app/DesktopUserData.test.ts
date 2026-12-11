@@ -6,41 +6,25 @@ import * as Path from "effect/Path";
 
 import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
 
-it.effect(
-  "preserves Windows credential keys from Fide (Alpha) without copying browser databases",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-profile-" });
-      const source = path.join(directory, "Fide (Alpha)");
-      const destination = path.join(directory, "fide-v2");
-      const state = '{"os_crypt":{"encrypted_key":"test-encrypted-key"}}';
-      yield* fs.makeDirectory(path.join(source, "IndexedDB"), { recursive: true });
-      yield* fs.writeFileString(path.join(source, "Local State"), state);
-      yield* fs.writeFileString(path.join(source, "IndexedDB", "LOCK"), "V1 owns this database");
-      yield* resolveUserDataPath({
-        appDataDirectory: directory,
-        isDevelopment: false,
-        platform: "win32",
-      });
-      assert.equal(yield* fs.readFileString(path.join(destination, "Local State")), state);
-      assert.equal(yield* fs.readFileString(path.join(source, "Local State")), state);
-      assert.isFalse(yield* fs.exists(path.join(destination, "IndexedDB")));
-      yield* fs.writeFileString(path.join(destination, "Local State"), "existing V2 state");
-      yield* resolveUserDataPath({
-        appDataDirectory: directory,
-        isDevelopment: false,
-        platform: "win32",
-      });
-      assert.equal(
-        yield* fs.readFileString(path.join(destination, "Local State")),
-        "existing V2 state",
-      );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+it.effect("does not adopt Electron's default Fide (Alpha) folder as an earlier profile", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fide-profile-" });
+    const defaultState = path.join(directory, "Fide (Alpha)", "Local State");
+    yield* fs.makeDirectory(path.dirname(defaultState), { recursive: true });
+    yield* fs.writeFileString(defaultState, '{"os_crypt":{"encrypted_key":"other-key"}}');
+    const userDataPath = yield* resolveUserDataPath({
+      appDataDirectory: directory,
+      isDevelopment: false,
+      platform: "win32",
+    });
+    assert.equal(userDataPath, path.join(directory, "fide"));
+    assert.isFalse(yield* fs.exists(path.join(userDataPath, "Local State")));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("does not copy T3 Code Windows credential keys into a fresh fide-v2 profile", () =>
+it.effect("does not copy T3 Code Windows credential keys into a fresh fide profile", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -53,7 +37,7 @@ it.effect("does not copy T3 Code Windows credential keys into a fresh fide-v2 pr
       isDevelopment: false,
       platform: "win32",
     });
-    assert.equal(userDataPath, path.join(directory, "fide-v2"));
+    assert.equal(userDataPath, path.join(directory, "fide"));
     assert.isFalse(yield* fs.exists(path.join(userDataPath, "Local State")));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

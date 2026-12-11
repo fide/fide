@@ -39,9 +39,10 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    // Fide: no earlier Fide profile exists to adopt, so each legacy name is the current folder.
     const names = input.isDevelopment
-      ? { current: "fide-dev", legacy: "Fide (Dev)" }
-      : { current: "fide-v2", legacy: "Fide (Alpha)" };
+      ? { current: "fide-dev", legacy: "fide-dev" }
+      : { current: "fide", legacy: "fide" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>

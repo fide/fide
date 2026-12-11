@@ -7,7 +7,7 @@ import { mintFideRelayToken } from "./fideRelayAccount";
 import { useFideAccountId } from "./useFideAccountId";
 import { useFideActiveWorkspace } from "./useFideActiveWorkspace";
 
-// Fide's build resolves `@clerk/react` to this file (vite.config.ts), so the Connect UI's
+// Fide's build resolves `@clerk/react` and Clerk's Electron modules to this file (vite/fide.ts), so the Connect UI's
 // Clerk hooks read the Fide session. It supplies only what apps/web/src calls. Typechecking checks
 // the callers against Clerk's types, not this file, so a missing member fails at its call site.
 
@@ -85,6 +85,9 @@ export const UserButton = Object.assign(
   },
   { UserProfilePage },
 );
+
+/** `@clerk/electron/passkeys`, which only `ClerkProvider` reads. */
+export const passkeys = undefined;
 
 export function ClerkProvider(): never {
   throw new Error(

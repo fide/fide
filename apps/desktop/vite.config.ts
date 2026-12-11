@@ -30,7 +30,12 @@ const connectConfig: DesktopBridge["connectConfig"] =
   clerkPublishableKey && clerkJwtTemplate && relayUrl
     ? { clerkPublishableKey, clerkJwtTemplate, relayUrl }
     : null;
+// Fide: the renderer signs in through the hosted app named here (apps/web/src/fide/cloudConfig.ts).
+const fideHostedAppUrl = repoEnv.VITE_CONVEX_URL?.trim() && repoEnv.VITE_HOSTED_APP_URL?.trim();
 const publicConfigDefine = {
+  __FIDE_BUILD_CLOUD_ORIGIN__: JSON.stringify(
+    fideHostedAppUrl ? new URL(fideHostedAppUrl).origin : "",
+  ),
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
 };

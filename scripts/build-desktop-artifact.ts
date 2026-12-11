@@ -18,6 +18,7 @@ import {
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
+import { FIDE_DEV_SCHEME, FIDE_SCHEME } from "@t3tools/shared/fide/appScheme";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
@@ -2935,7 +2936,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       protocols: [
         {
           name: "Fide",
-          schemes: ["t3code", "t3code-dev"],
+          schemes: [FIDE_SCHEME, FIDE_DEV_SCHEME],
         },
         {
           name: "Web site URL",
@@ -2988,7 +2989,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       protocols: [
         {
           name: "Fide",
-          schemes: ["t3code", "t3code-dev"],
+          schemes: [FIDE_SCHEME, FIDE_DEV_SCHEME],
         },
       ],
       desktop: {

@@ -3,13 +3,14 @@ import { createContext, lazy, type ReactNode, Suspense, use } from "react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { toastManager } from "~/components/ui/toast";
+import { isElectron } from "~/env";
 import { isGuestPage } from "~/guestPage";
 import type { AppRouter } from "~/router";
 import { FideCloudConnectionScope } from "./FideCloudConnectionScope";
 import { FideLabsSync } from "./FideLabsSync";
 import { FideWorkspaceConnectionSync } from "./FideWorkspaceConnectionSync";
 import { FideSuggestionsWatcher } from "./suggestions/FideSuggestionsWatcher";
-import { FIDE_CLOUD_AUTH_PATH, fideCloudConvexUrl } from "./cloudConfig";
+import { FIDE_CLOUD_AUTH_PATH, fideCloudConvexUrl, fideCloudOrigin } from "./cloudConfig";
 import { FideWorkspaceIconPicker } from "./FideWorkspaceIconPicker";
 import { FideCloudSessionTracker } from "./fideCloudSessionState";
 import { leaveCurrentWorkspace, switchToWorkspace } from "./useFideActiveWorkspace";
@@ -21,7 +22,8 @@ const FideRelayAccountBridge = lazy(() => import("./FideRelayAccountBridge"));
 export const fideCloudAuth = fideCloudConvexUrl
   ? createFideAuth({
       convexUrl: fideCloudConvexUrl,
-      authBaseUrl: `${window.location.origin}${FIDE_CLOUD_AUTH_PATH}`,
+      authBaseUrl: `${fideCloudOrigin()}${FIDE_CLOUD_AUTH_PATH}`,
+      crossDomain: isElectron,
     })
   : null;
 
@@ -42,7 +44,7 @@ export function FideCloudProvider({
   readonly children: ReactNode;
 }) {
   const invites: FideInviteOptions = {
-    origin: window.location.origin,
+    origin: fideCloudOrigin(),
     onAccepted: (workspace) => {
       switchToWorkspace(router, workspace, { keepSettingsPath: false, replace: true });
       toastManager.add({ type: "success", title: "Joined workspace" });

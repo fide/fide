@@ -9,6 +9,7 @@ export interface MainWindowRequestHeaderPolicy {
   readonly desktopOrigin: string;
   readonly mainWebContentsId: number;
   readonly clerkFrontendApiHostname?: string | undefined;
+  readonly fideCloudHostname?: string | undefined;
   readonly devServerOrigin?: string | undefined;
   readonly isDevelopment: boolean;
 }
@@ -74,6 +75,12 @@ function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: 
   if (
     policy.clerkFrontendApiHostname !== undefined &&
     hostname === normalizeHostname(policy.clerkFrontendApiHostname)
+  ) {
+    return true;
+  }
+  if (
+    policy.fideCloudHostname !== undefined &&
+    hostname === normalizeHostname(policy.fideCloudHostname)
   ) {
     return true;
   }

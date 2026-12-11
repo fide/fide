@@ -30,6 +30,11 @@ jobs:
 
       - name: Build DMG
         shell: bash
+        env:
+          # Public stable Fide Cloud addresses, the same ones the fide.work release builds with.
+          VITE_CONVEX_URL: https://tremendous-dalmatian-66.convex.cloud
+          VITE_HOSTED_APP_URL: https://fide.work
+          VITE_T3CODE_RELAY_URL: https://relay.fide.work
         run: |
           version="$(node -p 'require("./apps/server/package.json").version')"
           date_stamp="$(date -u +%Y%m%d)"

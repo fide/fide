@@ -13,12 +13,13 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "Fide (Dev)" : "Fide (Beta)";
+const APP_DISPLAY_NAME = isDevelopment ? "Fide (Dev)" : "Fide (Alpha)";
 const APP_BUNDLE_ID = isDevelopment
   ? `work.fide.desktop.dev.${devBundleIdSuffix || "local"}`
   : "work.fide.desktop";
-const APP_PROTOCOL_SCHEMES = isDevelopment ? ["t3code-dev"] : ["t3code"];
-const LAUNCHER_VERSION = 20;
+// Fide: the names in packages/shared/src/fide/appScheme.ts; this standalone script cannot import it.
+const APP_PROTOCOL_SCHEMES = isDevelopment ? ["fide-dev"] : ["fide"];
+const LAUNCHER_VERSION = 21;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",

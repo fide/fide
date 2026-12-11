@@ -2,11 +2,22 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { parseFideAuthOptions } from "./createFideAuth";
 
-const valid = { convexUrl: "https://example.convex.cloud", authBaseUrl: "https://app.example/api/auth" };
+const valid = {
+  convexUrl: "https://example.convex.cloud",
+  authBaseUrl: "https://app.example/api/auth",
+};
 
 describe("parseFideAuthOptions", () => {
   it("accepts absolute URLs", () => {
     expect(parseFideAuthOptions(valid)).toEqual(valid);
+  });
+
+  it("keeps crossDomain only when set", () => {
+    expect(parseFideAuthOptions({ ...valid, crossDomain: true })).toEqual({
+      ...valid,
+      crossDomain: true,
+    });
+    expect(parseFideAuthOptions({ ...valid, crossDomain: false })).toEqual(valid);
   });
 
   it("names a missing option", () => {

@@ -41,10 +41,11 @@ export function fideVitePlugin(): Plugin[] {
         const authProxyTarget = process.env.CONVEX_SITE_PROXY_TARGET?.trim() || "";
         return {
           resolve: {
-            // Fide has no Clerk: the Connect UI's Clerk hooks read the Fide session instead.
+            // Fide has no Clerk: the Connect UI's Clerk hooks read the Fide session instead, and
+            // desktop's Clerk shell never loads clerk-js.
             alias: [
               {
-                find: /^@clerk\/react$/,
+                find: /^@clerk\/(react|electron\/react|electron\/passkeys)$/,
                 replacement: `${import.meta.dirname}/../src/fide/clerkShim.tsx`,
               },
             ],

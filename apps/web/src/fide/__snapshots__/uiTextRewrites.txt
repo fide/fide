@@ -1066,9 +1066,6 @@ apps/desktop/src/app/DesktopCliShim.ts
 apps/desktop/src/app/DesktopCustomFrontend.ts
   - "Enter the root URL of a running T3 Code development server on this device, your LAN or your tailnet."
   + "Enter the root URL of a running Fide development server on this device, your LAN or your tailnet."
-apps/desktop/src/app/DesktopLegacyLocalStorage.ts
-  - "T3 Code (Alpha)"
-  + "Fide (Alpha)"
 apps/desktop/src/app/DesktopLinuxUrlHandler.ts
   - "# Written by T3 Code: opens links in the AppImage without mounting it again."
   + "# Written by Fide: opens links in the AppImage without mounting it again."

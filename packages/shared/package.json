@@ -524,6 +524,10 @@
       "types": "./src/fide/agentText.ts",
       "import": "./src/fide/agentText.ts"
     },
+    "./fide/appScheme": {
+      "types": "./src/fide/appScheme.ts",
+      "import": "./src/fide/appScheme.ts"
+    },
     "./fide/env": {
       "types": "./src/fide/env.ts",
       "import": "./src/fide/env.ts"

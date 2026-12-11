@@ -1,4 +1,4 @@
-import { convexClient } from "@convex-dev/better-auth/client/plugins";
+import { convexClient, crossDomainClient } from "@convex-dev/better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { ConvexReactClient } from "convex/react";
 
@@ -12,12 +12,22 @@ export interface FideAuthOptions {
    * `https://app.example/api/auth`. The host proxies it to the Fide backend.
    */
   readonly authBaseUrl: string;
+  /**
+   * Keeps the session in local storage and sends it in a header instead of a cookie. Set it when
+   * the app runs on another origin than `authBaseUrl`, such as a desktop app, where the browser
+   * would not send `authBaseUrl`'s cookies. The backend must list the app's origin in its trusted
+   * origins.
+   */
+  readonly crossDomain?: boolean;
 }
 
 function createClients(options: FideAuthOptions) {
   return {
     convex: new ConvexReactClient(options.convexUrl),
-    authClient: createAuthClient({ baseURL: options.authBaseUrl, plugins: [convexClient()] }),
+    authClient: createAuthClient({
+      baseURL: options.authBaseUrl,
+      plugins: options.crossDomain ? [convexClient(), crossDomainClient()] : [convexClient()],
+    }),
   };
 }
 
@@ -52,7 +62,12 @@ function requireAbsoluteUrl(value: unknown, name: keyof FideAuthOptions, example
 export function parseFideAuthOptions(options: FideAuthOptions): FideAuthOptions {
   return {
     convexUrl: requireAbsoluteUrl(options.convexUrl, "convexUrl", "https://example.convex.cloud"),
-    authBaseUrl: requireAbsoluteUrl(options.authBaseUrl, "authBaseUrl", "https://app.example/api/auth"),
+    authBaseUrl: requireAbsoluteUrl(
+      options.authBaseUrl,
+      "authBaseUrl",
+      "https://app.example/api/auth",
+    ),
+    ...(options.crossDomain ? { crossDomain: true } : {}),
   };
 }
 
