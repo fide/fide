@@ -4353,9 +4353,10 @@ export default function ChatView(props: ChatViewProps) {
                                         ? gt`Workspace folder missing`
                                         : null) ??
                                       importedProviderBlock(
-                                        activeThreadId,
+                                        serverProjection?.thread.historyOrigin ??
+                                          serverThreadShell?.source.historyOrigin,
                                         activeRuntime?.providerInstanceId ??
-                                          activeThreadModelInstanceId,
+                                          serverThread?.modelSelection.instanceId,
                                         activeProviderInstanceId,
                                         composerModelSelectionExplicit
                                           ? selectedProviderByThreadId

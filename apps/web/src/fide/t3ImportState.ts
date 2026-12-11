@@ -51,20 +51,20 @@ export function importCounts(projects: Projects | FideT3ImportRunResult["project
 
 // Upstream may preselect a project default when a custom instance is missing.
 export function importedProviderBlock(
-  threadId: string | null,
+  historyOrigin: string | undefined,
   original: string | undefined,
   selected: string | null,
   explicitChoice: string | null,
 ) {
   if (
-    !threadId?.startsWith("fide:t3:") ||
+    historyOrigin !== "v1_import" ||
     !original ||
     !selected ||
     original === selected ||
     selected === explicitChoice
   )
     return null;
-  return `Choose a provider before replying. This thread used ${original} in T3 Code.`;
+  return `Choose a provider before replying. This imported thread used ${original}.`;
 }
 
 export function reviewedProjects(

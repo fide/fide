@@ -138,11 +138,39 @@ const fixture = Effect.gen(function* () {
   ).run(at, JSON.stringify({ text: "Original answer", streaming: false }));
   return { db, add, message, root };
 });
+const copiedId = (source = "one") =>
+  Effect.gen(function* () {
+    const { sql } = yield* FideDatabase.FideDatabase;
+    const rows = yield* sql<{
+      thread_id: ThreadId;
+    }>`SELECT thread_id FROM t3_import_threads WHERE source_thread_id = ${source}`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.thread_id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    return rows[0]!.thread_id;
+  });
 const importFirst = (db: NodeSqlite.DatabaseSync) =>
   Effect.gen(function* () {
     const { summary } = yield* inspectT3(db);
     return yield* importT3(db, { projects: [summary.projects[0]!] });
   });
+
+it.effect("keeps early alpha copies without provider sessions out of repeat imports", () =>
+  Effect.gen(function* () {
+    const { db } = yield* fixture;
+    const main = yield* SqlClient.SqlClient;
+    const { sql } = yield* FideDatabase.FideDatabase;
+    db.exec("DELETE FROM orchestration_v2_projection_provider_threads");
+    yield* importFirst(db);
+    yield* main`UPDATE orchestration_v2_projection_threads SET thread_id='fide:t3:one' WHERE thread_id=${yield* copiedId()}`;
+    yield* sql`DELETE FROM t3_import_threads`;
+    expect((yield* importFirst(db)).result.projects[0]).toMatchObject({
+      alreadyImported: 1,
+      imported: 0,
+    });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
 
 it.effect("concurrent imports copy a selected thread once and keep later changes independent", () =>
   Effect.gen(function* () {
@@ -169,7 +197,7 @@ it.effect("concurrent imports copy a selected thread once and keep later changes
         unavailable: 0,
       },
     ]);
-    const projection = yield* projections.getThreadProjection(ThreadId.make("fide:t3:one"));
+    const projection = yield* projections.getThreadProjection(yield* copiedId());
     expect(projection.thread).toMatchObject({
       projectId: destination,
       historyOrigin: "v1_import",
@@ -218,14 +246,13 @@ it.effect(
       );
       yield* run;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const old = (yield* projections.getThreadProjection(ThreadId.make("fide:t3:one"))).thread
-        .projectId;
+      const old = (yield* projections.getThreadProjection(yield* copiedId())).thread.projectId;
       deleted.add(old);
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at='now' WHERE project_id=${old}`;
       add("later");
       expect((yield* run).result.projects[0]).toMatchObject({ imported: 1, alreadyImported: 1 });
-      const next = (yield* projections.getThreadProjection(ThreadId.make("fide:t3:later"))).thread;
+      const next = (yield* projections.getThreadProjection(yield* copiedId("later"))).thread;
       expect(next.projectId).not.toBe(old);
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
@@ -248,7 +275,7 @@ it.effect(
       const { db } = yield* fixture;
       const sql = yield* SqlClient.SqlClient;
       yield* importFirst(db);
-      yield* sql`UPDATE orchestration_v2_projection_threads SET thread_id='import:codex:session-one' WHERE thread_id='fide:t3:one'`;
+      yield* sql`UPDATE orchestration_v2_projection_threads SET thread_id='import:codex:session-one' WHERE thread_id=${yield* copiedId()}`;
       yield* sql`INSERT INTO orchestration_v2_projection_provider_threads
       (provider_thread_id,thread_id,provider,driver,provider_instance_id,status,updated_at,payload_json)
       VALUES ('pt','import:codex:session-one','codex','codex','other','idle','now','{"nativeThreadRef":{"nativeId":"session-one"}}')`;
@@ -295,7 +322,7 @@ it.live(
         message("Later T3 turn");
         const orchestrator = yield* OrchestratorV2;
         const worker = yield* OrchestrationEffectWorkerV2;
-        const threadId = ThreadId.make("fide:t3:one");
+        const threadId = yield* copiedId();
         const projections = yield* ProjectionStore.ProjectionStoreV2;
         const listed = (yield* projections.getShellSnapshot()).threads.find(
           (t) => t.id === threadId,
@@ -419,7 +446,9 @@ it.effect(
     Effect.gen(function* () {
       const { db, root, add } = yield* fixture;
       const { sql } = yield* FideDatabase.FideDatabase;
-      yield* sql`INSERT INTO t3_import_sessions VALUES ('codex','codex','session-one','fide:t3:one')`;
+      const reserved = "43d155aa-4006-4069-bac3-76d8da19d6b7";
+      yield* sql`INSERT INTO t3_import_threads VALUES ('one',${reserved})`;
+      yield* sql`INSERT INTO t3_import_sessions VALUES ('codex','codex','stale',${reserved})`;
       expect((yield* importedSessionKeys).size).toBe(0);
       add("missing");
       db.prepare("UPDATE projection_projects SET workspace_root=? WHERE project_id='q'").run(
@@ -437,7 +466,11 @@ it.effect(
         [0, 1],
       ]);
       const main = yield* SqlClient.SqlClient;
-      yield* main`UPDATE orchestration_v2_projection_threads SET deleted_at='now' WHERE thread_id='fide:t3:one'`;
+      expect(yield* copiedId()).toBe(reserved);
+      expect(yield* importedSessionKeys).toEqual(
+        new Set([JSON.stringify(["codex", "codex", "session-one"])]),
+      );
+      yield* main`UPDATE orchestration_v2_projection_threads SET deleted_at='now' WHERE thread_id=${yield* copiedId()}`;
       expect((yield* importedSessionKeys).size).toBe(1);
       expect((yield* inspectT3(db)).summary.projects[0]).toMatchObject({
         eligible: 0,

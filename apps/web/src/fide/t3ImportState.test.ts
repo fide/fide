@@ -56,10 +56,10 @@ describe("T3 import choices", () => {
 });
 
 it("requires an explicit choice before sending imported history to a different provider", () => {
-  expect(importedProviderBlock("fide:t3:one", "custom", "default", null)).toContain("custom");
-  expect(importedProviderBlock("fide:t3:one", "custom", "default", "default")).toBeNull();
-  expect(importedProviderBlock("fide:t3:one", "custom", "custom", null)).toBeNull();
-  expect(importedProviderBlock("ordinary", "custom", "default", null)).toBeNull();
+  expect(importedProviderBlock("v1_import", "custom", "default", null)).toContain("custom");
+  expect(importedProviderBlock("v1_import", "custom", "default", "default")).toBeNull();
+  expect(importedProviderBlock("v1_import", "custom", "custom", null)).toBeNull();
+  expect(importedProviderBlock(undefined, "custom", "default", null)).toBeNull();
 });
 
 it("hides prior counts and selections until a retry succeeds", () => {

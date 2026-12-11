@@ -22,7 +22,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { FideDatabase } from "../persistence/FideDatabase.ts";
-import { sessionMatches, withImportLock } from "./sessionIdentity.ts";
+import { encodeThreadIds, sessionMatches, withImportLock } from "./sessionIdentity.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
@@ -32,10 +32,9 @@ import { WorkspaceRootNotExistsError } from "../../workspace/WorkspacePaths.ts";
 import { TaskFolderStore } from "../../workspace/TaskFolderStore.ts";
 import { readT3Catalog, summarizeT3Projects, T3ReadError } from "./T3StateReader.ts";
 
-const prefix = "fide:t3:";
+const legacyPrefix = "fide:t3:";
 const isMissingRoot = Schema.is(WorkspaceRootNotExistsError);
 const isUnreadable = Schema.is(UnreadableConversation);
-const destinationId = (id: ThreadId) => ThreadId.make(prefix + id);
 
 const fields = OrchestrationV2AppThreadJson.fields;
 // Only copy conversation metadata. Native bindings, links, overrides and credentials stay in T3.
@@ -94,12 +93,23 @@ export const inspectT3 = Effect.fn("T3Import.inspect")(function* (db: NodeSqlite
   const { projects, threads } = yield* readT3Catalog(db);
   const sql = yield* SqlClient.SqlClient;
   // Keep tombstones so a later bulk import cannot resurrect deleted threads.
-  const prior = yield* sql<{
-    thread_id: string;
-  }>`SELECT thread_id FROM orchestration_v2_projection_threads WHERE thread_id GLOB 'fide:t3:*'`;
+  const fide = yield* FideDatabase;
+  const mappings = yield* fide.sql<{ source_thread_id: ThreadId; thread_id: ThreadId }>`
+    SELECT source_thread_id, thread_id FROM t3_import_threads`;
+  const destinations = new Map(mappings.map((row) => [row.thread_id, row.source_thread_id]));
+  // Early alpha copies encode their source in the ID. Keep their links and tombstones intact.
+  const prior = yield* sql<{ thread_id: ThreadId }>`
+    SELECT thread_id FROM orchestration_v2_projection_threads
+    WHERE thread_id GLOB 'fide:t3:*' OR thread_id IN (
+      SELECT value FROM json_each(${encodeThreadIds([...destinations.keys()])})
+    )`;
   const { skipped, byThread } = yield* sessionMatches(db);
-  for (const row of prior)
-    skipped.set(ThreadId.make(row.thread_id.slice(prefix.length)), "alreadyImported");
+  for (const row of prior) {
+    const source = row.thread_id.startsWith(legacyPrefix)
+      ? ThreadId.make(row.thread_id.slice(legacyPrefix.length))
+      : destinations.get(row.thread_id)!;
+    skipped.set(source, "alreadyImported");
+  }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const roots = new Map(projects.map((p) => [p.sourceProjectId, p.workspaceRoot]));
@@ -200,8 +210,8 @@ const run = Effect.fn("T3Import.run")(function* (
           return yield* new T3ReadError({ message: "T3 project has no absolute workspace path." });
         const created = yield* projects
           .bootstrap({
-            commandId: CommandId.make(prefix + NodeCrypto.randomUUID()),
-            projectId: ProjectId.make(prefix + NodeCrypto.randomUUID()),
+            commandId: CommandId.make(NodeCrypto.randomUUID()),
+            projectId: ProjectId.make(NodeCrypto.randomUUID()),
             workspaceRoot: path.normalize(p.workspaceRoot),
             title: p.title,
             createWorkspaceRootIfMissing: false,
@@ -227,7 +237,25 @@ const run = Effect.fn("T3Import.run")(function* (
         }
         if (!existing) yield* folders.put({ ...folder, projectId: destination });
       }
-      const threadId = destinationId(thread.id);
+      // Only an interrupted reservation can remain here. Replace its session keys
+      // with those of the current snapshot before making the destination visible.
+      const threadId = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const [reserved] = yield* sql<{ thread_id: ThreadId }>`
+            SELECT thread_id FROM t3_import_threads WHERE source_thread_id = ${thread.id}`;
+          const id = reserved?.thread_id ?? ThreadId.make(NodeCrypto.randomUUID());
+          if (reserved) {
+            yield* sql`DELETE FROM t3_import_sessions WHERE thread_id = ${id}`;
+          } else {
+            yield* sql`INSERT INTO t3_import_threads (source_thread_id, thread_id) VALUES (${thread.id}, ${id})`;
+          }
+          for (const ref of byThread.get(thread.id) ?? []) {
+            yield* sql`INSERT INTO t3_import_sessions (driver, instance_id, native_id, thread_id)
+            VALUES (${ref.driver},${ref.instance_id},${ref.native_id},${id})`;
+          }
+          return id;
+        }),
+      );
       const payload: OrchestrationV2AppThread = {
         ...thread,
         runtimeMode:
@@ -244,15 +272,6 @@ const run = Effect.fn("T3Import.run")(function* (
         lastVisitedAt: null,
         deletedAt: null,
       };
-      // Reservations count only once the durable destination exists. Retrying after a crash is idempotent.
-      yield* sql.withTransaction(
-        Effect.gen(function* () {
-          for (const ref of byThread.get(thread.id) ?? []) {
-            yield* sql`INSERT OR IGNORE INTO t3_import_sessions (driver, instance_id, native_id, thread_id)
-            VALUES (${ref.driver},${ref.instance_id},${ref.native_id},${threadId})`;
-          }
-        }),
-      );
       yield* sink.write({
         events: [
           {
@@ -264,7 +283,7 @@ const run = Effect.fn("T3Import.run")(function* (
             payload,
           },
           ...messages.flatMap((message, index) =>
-            importedMessageEvents({ prefix, threadId, index, message }),
+            importedMessageEvents({ prefix: "fide", threadId, index, message }),
           ),
         ],
       });

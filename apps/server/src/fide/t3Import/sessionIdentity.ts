@@ -60,6 +60,7 @@ const Ref = Schema.Struct({
   instance_id: Schema.String,
   native_id: Schema.String,
 });
+export const encodeThreadIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(ThreadId)));
 const decodeRefs = Schema.decodeUnknownSync(Schema.Array(Ref));
 const key = (r: typeof Ref.Type) => identity(r.driver, r.instance_id, r.native_id);
 
@@ -73,7 +74,8 @@ export const importedSessionKeys = Effect.gen(function* () {
   const committed = new Set(
     (yield* main<{
       thread_id: string;
-    }>`SELECT thread_id FROM orchestration_v2_projection_threads WHERE thread_id GLOB 'fide:t3:*'`).map(
+    }>`SELECT thread_id FROM orchestration_v2_projection_threads WHERE thread_id IN
+        (SELECT value FROM json_each(${encodeThreadIds(rows.map((r) => r.thread_id))}))`).map(
       (r) => r.thread_id,
     ),
   );
