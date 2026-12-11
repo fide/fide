@@ -32,6 +32,7 @@ import { isConfirmDialogActive, requestConfirmDialog } from "~/confirmDialog";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
+import { openMcpThreadViaLink } from "~/fide/openMcpThread";
 import { isElectron } from "~/env";
 import { m } from "~/i18n/messages";
 import { cn, randomUUID } from "~/lib/utils";
@@ -328,9 +329,17 @@ export function McpAppFrame(props: {
         }
         const { environmentId } = readLive().props;
         const link = parseThreadLinkHref(url);
-        if (link !== null && (link.environmentId ?? environmentId) === environmentId) {
+        if (link !== null) {
           const candidates = threadLinkCandidates(link, environmentId);
           const ref = candidates.find((ref) => readThreadShell(ref) !== null) ?? candidates[0]!;
+          if (
+            await openMcpThreadViaLink(
+              { environmentId, threadId: readLive().props.threadId },
+              ref,
+              readLive().navigate,
+            )
+          )
+            return;
           void readLive().navigate({
             to: "/$environmentId/$threadId",
             params: buildThreadRouteParams(resolveThreadOpenRoute(ref, readThreadShell(ref))),
