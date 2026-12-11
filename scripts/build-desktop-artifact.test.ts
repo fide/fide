@@ -24,6 +24,7 @@ import {
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
+  renderMacEntitlements,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
@@ -436,6 +437,29 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         enableNodeCliInspectArguments: false,
         resetAdHocDarwinSignature: false,
       });
+    }),
+  );
+
+  it.effect("requires Developer ID signing for the Mac app and DMG without a passkey profile", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.0.33",
+        true,
+        false,
+        undefined,
+        "/tmp/entitlements.mac.plist",
+      );
+      assert.nestedPropertyVal(config, "mac.forceCodeSigning", true);
+      assert.nestedPropertyVal(config, "mac.entitlements", "/tmp/entitlements.mac.plist");
+      assert.notNestedProperty(config, "mac.provisioningProfile");
+      assert.nestedPropertyVal(config, "dmg.sign", true);
+      const entitlements = renderMacEntitlements();
+      assert.include(entitlements, "com.apple.security.cs.allow-jit");
+      assert.include(entitlements, "com.apple.security.device.audio-input");
+      assert.notInclude(entitlements, "com.apple.developer.associated-domains");
+      assert.notInclude(entitlements, "com.apple.developer.web-browser.public-key-credential");
     }),
   );
 
