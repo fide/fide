@@ -2,7 +2,7 @@
 
 A cloud sandbox runs the Fide server for a Fide workspace. Workspace owners create sandboxes, rename and delete them, change pause defaults, and connect hosting accounts. Who else can see and connect to a sandbox depends on whether it is [Personal or Shared](#personal-and-shared-access).
 
-> Fide works without an account for your own computers. Cloud sandboxes require signing in with your Fide account and are currently web-only (the desktop app does not offer cloud sandboxes yet).
+> Fide works without an account for your own computers. Cloud sandboxes require signing in with your Fide account.
 
 ## Create a cloud sandbox
 
