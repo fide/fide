@@ -1,4 +1,4 @@
-import { FideT3ImportCard } from "../../fide/FideT3ImportCard";
+import { FideWelcomeImports } from "../../fide/FideImportSources";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -157,7 +157,7 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt`this computer`;
-  const { readyCount } = useWelcomeAgents(environmentId);
+  const { readyCount, serverConfig } = useWelcomeAgents(environmentId);
   const agentReady = readyCount > 0;
   // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
   const projectsOpen = agentReady || reviewProjects;
@@ -320,14 +320,6 @@ export function WelcomePage({
             />
             {projectsOpen ? (
               <div id={`projects:${environmentId}`}>
-                <FideT3ImportCard
-                  key={environmentId}
-                  environmentId={environmentId}
-                  label={label}
-                  welcome={!reviewProjects}
-                  disabled={isImporting}
-                  onImported={() => scans[0]?.refresh()}
-                />
                 {scanRequested ? (
                   <ProjectsSection
                     environmentId={environmentId}
@@ -336,6 +328,8 @@ export function WelcomePage({
                     isImporting={isImporting}
                     initiallyReviewing={reviewProjects}
                   />
+                ) : serverConfig?.environment.capabilities.fideServer ? (
+                  <FideWelcomeImports environmentId={environmentId} label={label} />
                 ) : (
                   <FindProjectsSection
                     environmentId={environmentId}
@@ -1602,7 +1596,7 @@ const IMPORT_PERMISSION_MESSAGE = msg("This connection cannot import projects or
 
 // Creates the selected projects, then imports each one's agent history. Owns retry state so a
 // second Start resumes instead of recreating projects.
-function useProjectImport({
+export function useProjectImport({
   scans,
   importSelection,
   onImportSelectionChange,
@@ -1892,7 +1886,7 @@ type ImportCandidate = AgentSessionProjectCandidate & {
   readonly key: string;
 };
 
-function ImportCandidateList({
+export function ImportCandidateList({
   candidates,
   selectedKeys,
   onSelectionChange,

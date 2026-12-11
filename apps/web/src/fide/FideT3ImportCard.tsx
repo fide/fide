@@ -20,8 +20,6 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
-  Dialog,
-  DialogPopup,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -34,14 +32,15 @@ import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { matchesImportFolder } from "./importActions";
 import { reviewedProjects, importCounts, selection } from "./t3ImportState";
 
-const available = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+export const t3Available = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:t3-import:available",
   tag: WS_METHODS.fideT3ImportAvailable,
   idleTtlMs: 0,
 });
-const scan = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+export const t3Scan = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:t3-import:scan",
   tag: WS_METHODS.fideT3ImportScan,
   idleTtlMs: 0,
@@ -55,71 +54,31 @@ interface Props {
   environmentId: EnvironmentId;
   label: string;
   welcome: boolean;
-  disabled?: boolean;
+  workspaceRoot?: string | undefined;
   onImported?: () => void;
 }
 
-export function FideT3ImportCard(props: Props) {
-  const { environmentId, label } = props;
-  const supported = useAtomValue(
-    serverEnvironment.configValueAtom(environmentId),
-    (c) => c?.environment.capabilities.fideT3Import === true,
-  );
-  const admin = useEnvironmentScope(environmentId, AuthAccessWriteScope);
-  const files = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+export function useCanImport(environmentId: EnvironmentId | null) {
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const query = useEnvironmentQuery(
-    supported && admin && files && read && operate ? available({ environmentId, input: {} }) : null,
-  );
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  if (!supported || !admin || !files || !read || !operate) return null;
-  if (query.error)
-    return (
-      <div className="my-3 text-sm text-destructive">
-        {query.error}{" "}
-        <Button variant="outline" size="xs" onClick={query.refresh}>
-          Retry
-        </Button>
-      </div>
-    );
-  if (!query.data) return null;
-  return (
-    <div className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">Import from T3 Code</div>
-        <p className="break-words text-xs text-muted-foreground">
-          Copy projects and conversations from {label}. T3 Code stays unchanged.
-        </p>
-      </div>
-      <Button size="sm" variant="outline" disabled={props.disabled} onClick={() => setOpen(true)}>
-        Choose projects
-      </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!busy) setOpen(next);
-        }}
-      >
-        <DialogPopup className="max-w-xl">
-          {open && (
-            <Picker
-              {...props}
-              key={environmentId}
-              busy={busy}
-              setBusy={setBusy}
-              close={() => setOpen(false)}
-            />
-          )}
-        </DialogPopup>
-      </Dialog>
-    </div>
-  );
+  return read && operate;
 }
 
-function Picker({
+export function useImportAccess(environmentId: EnvironmentId | null, supported: boolean) {
+  const admin = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const files = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const canImport = useCanImport(environmentId);
+  const query = useEnvironmentQuery(
+    environmentId && supported && admin && files && canImport
+      ? t3Available({ environmentId, input: {} })
+      : null,
+  );
+  return { canImport, t3: query.isSuccess && query.data === true, query };
+}
+
+export function FideT3Picker({
   environmentId,
+  workspaceRoot,
   label,
   welcome,
   busy,
@@ -127,7 +86,7 @@ function Picker({
   onImported,
   close,
 }: Props & { busy: boolean; setBusy: (value: boolean) => void; close: () => void }) {
-  const query = useEnvironmentQuery(scan({ environmentId, input: {} }));
+  const query = useEnvironmentQuery(t3Scan({ environmentId, input: {} }));
   const execute = useAtomCommand(run, { reportFailure: false, reportDefect: false });
   const [chosen, setChosen] = useState<ReadonlySet<ProjectId> | null>(null);
   const [enable, setEnable] = useState(welcome);
@@ -139,10 +98,12 @@ function Picker({
     (settings) => settings?.threadGroupsEnabled === false,
   );
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const projects = reviewedProjects(query, error);
+  const projects = reviewedProjects(query, error).filter((p) =>
+    matchesImportFolder(p.workspaceRoot, workspaceRoot),
+  );
   const eligible = projects.filter((p) => p.eligible > 0);
   const all = new Set(eligible.map((p) => p.sourceProjectId));
-  const selected = chosen ?? all;
+  const selected = chosen ?? (workspaceRoot ? all : new Set<ProjectId>());
   const { input, offerGroups, count } = selection(
     projects,
     selected,

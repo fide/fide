@@ -1,0 +1,39 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import {
+  closeFideImport,
+  importRequest,
+  matchesImportFolder,
+  openFideImport,
+} from "./importActions";
+
+describe("import requests", () => {
+  it("pins Review to one environment and folder until the dialog closes", () => {
+    const first = {
+      environmentId: EnvironmentId.make("one"),
+      workspaceRoot: "/a",
+      source: "choose",
+    } as const;
+    const next = { environmentId: EnvironmentId.make("two"), source: "agents" } as const;
+    const unsubscribe = appAtomRegistry.mount(importRequest);
+    try {
+      expect(openFideImport(first)).toBe(true);
+      expect(openFideImport(next)).toBe(false);
+      expect(appAtomRegistry.get(importRequest)).toEqual(first);
+      closeFideImport();
+      expect(openFideImport(next)).toBe(true);
+      expect(appAtomRegistry.get(importRequest)).toEqual(next);
+    } finally {
+      closeFideImport();
+      unsubscribe();
+    }
+  });
+  it("permits unscoped review but never broadens a supplied path", () => {
+    expect(matchesImportFolder("/a", undefined)).toBe(true);
+    expect(matchesImportFolder("/a", "")).toBe(false);
+    expect(matchesImportFolder("/a", "/A")).toBe(false);
+    expect(matchesImportFolder("/a", "/a/sub")).toBe(false);
+    expect(matchesImportFolder("C:/Work/APP", "c:/work/app/")).toBe(true);
+  });
+});

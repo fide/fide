@@ -1,6 +1,5 @@
-import { FideT3ImportCard } from "../../fide/FideT3ImportCard";
 import { EnvironmentId } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
+import { useProjectImportAction } from "../../fide/FideImportSources";
 import { T, useGT } from "gt-react";
 import { LayersIcon } from "lucide-react";
 
@@ -15,6 +14,7 @@ import { ALL_ENVIRONMENTS_VALUE, selectEnvironmentAxis } from "./settingsScopeAx
 export function ProjectsSettings() {
   const gt = useGT();
   const { search: value, scope, selectScope, environment } = useSettingsScope();
+  const importAction = useProjectImportAction(environment);
   const unavailable =
     scope.kind === "unavailable" ? (
       <SettingsPageContainer>
@@ -41,24 +41,14 @@ export function ProjectsSettings() {
       (scope.reason === "project-missing" || scope.reason === "checkout-missing"));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {environment ? (
+      {importAction ? (
         <div className="shrink-0 border-b border-border/60 px-6 py-3">
-          <FideT3ImportCard
-            key={environment.environmentId}
-            environmentId={environment.environmentId}
-            label={environment.label}
-            welcome={false}
-          />
           <SettingsRow
-            title={gt`Import projects and their threads`}
-            description={environment.label}
+            title={importAction.title}
+            description={importAction.description}
             control={
-              <Button
-                size="sm"
-                variant="outline"
-                render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
-              >
-                <T context="verb, opens a page">Open</T>
+              <Button size="sm" variant="outline" onClick={importAction.onClick}>
+                {importAction.label}
               </Button>
             }
           />

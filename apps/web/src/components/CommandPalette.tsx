@@ -1,3 +1,4 @@
+import { useImportGroup } from "~/fide/FideImportSources";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -1274,6 +1275,12 @@ function OpenCommandPaletteDialog(props: {
     void navigate({ to: "/settings/source-control" });
   };
 
+  const importGroups = useImportGroup(
+    currentView?.groups[0]?.value === ADD_PROJECT_ENTRY_GROUP || addProjectEnvironmentId !== null
+      ? browseEnvironmentId
+      : null,
+    browseEnvironment?.serverConfig?.environment.capabilities.fideT3Import === true,
+  );
   const buildAddProjectSourceGroups = (
     environmentId: EnvironmentId,
     readinessBySource: AddProjectRemoteSourceReadiness,
@@ -1377,7 +1384,10 @@ function OpenCommandPaletteDialog(props: {
       });
     }
 
-    return [{ value: `sources:${environmentId}`, label: gt`Sources`, items: sourceItems }];
+    return [
+      { value: `sources:${environmentId}`, label: gt`Sources`, items: sourceItems },
+      ...(browseEnvironmentId === environmentId ? importGroups : []),
+    ];
   };
 
   const startAddProjectSourceSelection = (environmentId: EnvironmentId): void => {
