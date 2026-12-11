@@ -2,7 +2,7 @@ import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as Option from "effect/Option";
 import { recordPairingIdentity } from "../linkIdentity.ts";
-import { makeT3ImportHandlers } from "./T3ImportRpc.ts";
+import { makeAgentSessionHandlers, makeT3ImportHandlers } from "./T3ImportRpc.ts";
 import { readVisibleMessages } from "./T3History.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeSqlite from "node:sqlite";
@@ -43,7 +43,7 @@ import * as FideDatabase from "../persistence/FideDatabase.ts";
 import * as Pairing from "../../auth/PairingGrantStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { stockPeer } from "./stockPeer.testkit.ts";
-import { importedSessionKeys } from "./sessionIdentity.ts";
+import { importedSessionKeys, T3ImportedSessions } from "./sessionIdentity.ts";
 import { importT3, inspectT3 } from "./T3StateImporter.ts";
 
 const at = "2026-12-10T00:00:00.000Z";
@@ -169,6 +169,35 @@ it.effect("keeps early alpha copies without provider sessions out of repeat impo
       alreadyImported: 1,
       imported: 0,
     });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("refreshes agent session exclusions after a T3 import on the same connection", () =>
+  Effect.gen(function* () {
+    const { db } = yield* fixture;
+    const scans: ReadonlySet<string>[] = [];
+    let exclusions: ReadonlySet<string> | undefined;
+    const handlers = yield* makeAgentSessionHandlers(
+      {
+        scan: Effect.gen(function* () {
+          scans.push(yield* T3ImportedSessions);
+          return { candidates: [], scannedAt: at };
+        }),
+      },
+      {
+        importRecentAgentThreads: (_input, keys) => {
+          exclusions = keys;
+          return Effect.succeed({ importedCount: 0, skippedCount: 0 });
+        },
+      },
+    );
+    yield* handlers.scan();
+    yield* importFirst(db);
+    yield* handlers.importRecentAgentThreads({ projectId: destination });
+    yield* handlers.scan();
+    const expected = new Set([JSON.stringify(["codex", "codex", "session-one"])]);
+    expect(scans).toEqual([new Set(), expected]);
+    expect(exclusions).toEqual(expected);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

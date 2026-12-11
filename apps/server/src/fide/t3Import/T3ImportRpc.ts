@@ -1,16 +1,24 @@
 import * as Schema from "effect/Schema";
-import { FideT3ImportError, type FideT3ImportRunInput, WS_METHODS } from "@t3tools/contracts";
+import {
+  type AgentSessionImportInput,
+  FideT3ImportError,
+  type FideT3ImportRunInput,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
+import type { AgentSessionScanner } from "../../project/AgentSessionScanner.ts";
+import type { AgentSessionImporter } from "../../project/AgentSessionImporter.ts";
 import type { ProjectService } from "../../project/ProjectService.ts";
 import type { TaskFolderStore } from "../../workspace/TaskFolderStore.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
 import { readCallerContext, type FideCaller } from "../linkIdentity.ts";
 import type { FideDatabase } from "../persistence/FideDatabase.ts";
+import { importedSessionKeys, T3ImportedSessions, withImportLock } from "./sessionIdentity.ts";
 import { importT3, inspectT3 } from "./T3StateImporter.ts";
 import { hasT3State, openT3Reader, T3ReadError } from "./T3StateReader.ts";
 
@@ -21,6 +29,27 @@ const failure = (cause: unknown) =>
       ? cause.message
       : "Could not import T3 Code history. Check access to the source and destination and retry.",
   });
+
+export const makeAgentSessionHandlers = Effect.fn("T3Import.agentSessionHandlers")(function* (
+  scanner: Pick<AgentSessionScanner["Service"], "scan">,
+  importer: Pick<AgentSessionImporter["Service"], "importRecentAgentThreads">,
+) {
+  // Capture the connection's databases, but read committed keys anew inside each operation.
+  const databases = yield* Effect.context<FideDatabase | SqlClient.SqlClient>();
+  const sessions = importedSessionKeys.pipe(Effect.provide(databases));
+  return {
+    scan: () =>
+      sessions.pipe(
+        Effect.flatMap((keys) =>
+          scanner.scan.pipe(Effect.provideService(T3ImportedSessions, keys)),
+        ),
+      ),
+    importRecentAgentThreads: (input: AgentSessionImportInput) =>
+      withImportLock(
+        sessions.pipe(Effect.flatMap((keys) => importer.importRecentAgentThreads(input, keys))),
+      ),
+  };
+});
 
 export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
   caller: FideCaller,
