@@ -121,4 +121,21 @@ export default Effect.gen(function* () {
   yield* sql`
     CREATE INDEX thread_suggestions_thread_idx ON thread_suggestions(thread_id)
   `;
+
+  yield* sql`
+    CREATE TABLE t3_import_sessions (
+      driver TEXT NOT NULL,
+      instance_id TEXT NOT NULL,
+      native_id TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      PRIMARY KEY (driver, instance_id, native_id, thread_id)
+    )
+  `;
+
+  yield* sql`
+    CREATE TABLE t3_import_threads (
+      source_thread_id TEXT PRIMARY KEY NOT NULL,
+      thread_id TEXT UNIQUE NOT NULL
+    )
+  `;
 });

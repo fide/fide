@@ -73,7 +73,7 @@ it.effect("migrates a fresh file and records the manifest", () =>
         const { sql } = yield* FideDatabase.FideDatabase;
         assert.deepStrictEqual(yield* tableNames, FIDE_TABLES);
         assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
-        assert.strictEqual(fideMigrationHead, 3);
+        assert.strictEqual(fideMigrationHead, 1);
       }).pipe(Effect.provide(open(dbPath)));
     }),
   ),

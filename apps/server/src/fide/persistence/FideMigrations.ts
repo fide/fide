@@ -4,16 +4,10 @@ import type * as SqlError from "effect/sql/SqlError";
 import * as Migrator from "effect/sql/Migrator";
 
 import Migration0001 from "./Migrations/001_FideInitial.ts";
-import Migration0002 from "./Migrations/002_T3ImportSessions.ts";
-import Migration0003 from "./Migrations/003_T3ImportThreads.ts";
 
 const FIDE_MIGRATIONS_TABLE = "fide_migrations";
 
-const migrationEntries = [
-  [1, "FideInitial", Migration0001],
-  [2, "T3ImportSessions", Migration0002],
-  [3, "T3ImportThreads", Migration0003],
-] as const;
+const migrationEntries = [[1, "FideInitial", Migration0001]] as const;
 
 type MigrationEntry = readonly [
   id: number,
