@@ -83,6 +83,9 @@ export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveLauncherId?: Effect.Effect<string | null>;
 }
 
+// Desktop-paired SSH CLI archives are attached to the desktop's GitHub Release.
+const DESKTOP_SSH_CLI_RELEASE_BASE_URL = "https://github.com/fide/fide/releases/download";
+
 export const resolveDesktopSshCliRunner = (
   environment: DesktopEnvironment.DesktopEnvironment["Service"],
   env: NodeJS.ProcessEnv,
@@ -94,10 +97,13 @@ export const resolveDesktopSshCliRunner = (
       nodeEngineRange: serverPackageJson.engines.node,
     };
   }
-  const releaseBaseUrl = env[CLI_RELEASE_BASE_URL_ENV]?.trim() || undefined;
+  const releaseBaseUrl =
+    env.FIDE_RELEASE_BASE_URL?.trim() ||
+    env[CLI_RELEASE_BASE_URL_ENV]?.trim() ||
+    DESKTOP_SSH_CLI_RELEASE_BASE_URL;
   return {
     archiveVersion: environment.appVersion,
-    ...(releaseBaseUrl === undefined ? {} : { releaseBaseUrl }),
+    releaseBaseUrl,
   };
 };
 

@@ -31,6 +31,7 @@ jobs:
     outputs:
       release_channel: ${{ steps.check.outputs.release_channel }}
       should_build: ${{ steps.check.outputs.should_build }}
+      release_date: ${{ steps.check.outputs.release_date }}
     steps:
       - name: Checkout release scripts
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -62,8 +63,10 @@ jobs:
               ? await shouldReleaseNightly({ github, context, core })
               : true;
 
+            const releaseDate = new Date().toISOString().slice(0, 10).replace(/-/g, '');
             core.setOutput('release_channel', releaseChannel);
             core.setOutput('should_build', String(shouldBuild));
+            core.setOutput('release_date', releaseDate);
 
   macos-arm64:
     name: Build Apple Silicon desktop
@@ -98,12 +101,12 @@ jobs:
         shell: bash
         env:
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
         run: |
           set -euo pipefail
-          nightly_date="$(date -u +%Y%m%d)"
           node scripts/resolve-nightly-release.ts \
             --channel "$RELEASE_CHANNEL" \
-            --date "$nightly_date" \
+            --date "$RELEASE_DATE" \
             --run-number "$GITHUB_RUN_NUMBER" \
             --sha "$GITHUB_SHA" \
             --github-output
@@ -253,12 +256,155 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      - name: Build and smoke-test darwin-arm64 SSH CLI archive
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          T3CODE_TELEMETRY_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_URL }}
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_DATASET }}
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: ${{ secrets.FIDE_RELAY_CLIENT_OTLP_TRACES_TOKEN }}
+          CLI_OUT_DIR: ${{ runner.temp }}/cli-darwin-arm64
+          MONITOR_DIR: ${{ runner.temp }}/resource-monitor-darwin-arm64
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml
+          mkdir -p "$MONITOR_DIR/darwin-arm64" "$CLI_OUT_DIR"
+          cp native/resource-monitor/target/release/t3-resource-monitor "$MONITOR_DIR/darwin-arm64/"
+          vp run --filter t3 build
+          node apps/server/scripts/cli.ts build-exe
+          node scripts/build-cli-archive.ts \
+            --platform mac \
+            --arch arm64 \
+            --version "$APP_VERSION" \
+            --output-dir "$CLI_OUT_DIR" \
+            --resource-monitor-dir "$MONITOR_DIR"
+          archive="$CLI_OUT_DIR/t3-$APP_VERSION-darwin-arm64.tar.gz"
+          smoke="$RUNNER_TEMP/smoke-darwin-arm64"
+          rm -rf "$smoke"
+          mkdir -p "$smoke"
+          tar -xzf "$archive" -C "$smoke" --strip-components=1
+          reported="$("$smoke/t3" --version)"
+          if [[ "$reported" != "fide v$APP_VERSION" ]]; then
+            echo "::error::Expected 'fide v$APP_VERSION', got '$reported'."
+            exit 1
+          fi
+
+      - name: Upload darwin-arm64 CLI archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fide-cli-darwin-arm64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cli-darwin-arm64/t3-*-darwin-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  cli-linux:
+    name: Build ${{ matrix.platform_key }} SSH CLI archive
+    needs: [prepare]
+    if: needs.prepare.result == 'success' && needs.prepare.outputs.should_build == 'true'
+    environment: desktop-signing
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform_key: linux-x64
+            arch: x64
+            runner: ubuntu-latest
+          - platform_key: linux-arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install patchelf
+        run: sudo apt-get update && sudo apt-get install -y patchelf
+
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - id: version
+        name: Resolve release version
+        shell: bash
+        env:
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
+        run: |
+          set -euo pipefail
+          node scripts/resolve-nightly-release.ts \
+            --channel "$RELEASE_CHANNEL" \
+            --date "$RELEASE_DATE" \
+            --run-number "$GITHUB_RUN_NUMBER" \
+            --sha "$GITHUB_SHA" \
+            --github-output
+
+      - name: Build and smoke-test ${{ matrix.platform_key }} CLI archive
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          PLATFORM_KEY: ${{ matrix.platform_key }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          T3CODE_TELEMETRY_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_URL }}
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_DATASET }}
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: ${{ secrets.FIDE_RELAY_CLIENT_OTLP_TRACES_TOKEN }}
+          CLI_OUT_DIR: ${{ runner.temp }}/cli-${{ matrix.platform_key }}
+          MONITOR_DIR: ${{ runner.temp }}/resource-monitor-${{ matrix.platform_key }}
+        run: |
+          set -euo pipefail
+          for name in T3CODE_RELAY_CLIENT_OTLP_TRACES_URL T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required secret or variable $name in desktop-signing."
+              exit 1
+            fi
+          done
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml
+          mkdir -p "$MONITOR_DIR/$PLATFORM_KEY" "$CLI_OUT_DIR"
+          cp native/resource-monitor/target/release/t3-resource-monitor "$MONITOR_DIR/$PLATFORM_KEY/"
+          vp run --filter t3 build
+          node apps/server/scripts/cli.ts build-exe
+          node scripts/build-cli-archive.ts \
+            --platform linux \
+            --arch "$TARGET_ARCH" \
+            --version "$APP_VERSION" \
+            --output-dir "$CLI_OUT_DIR" \
+            --resource-monitor-dir "$MONITOR_DIR"
+          archive="$CLI_OUT_DIR/t3-$APP_VERSION-$PLATFORM_KEY.tar.gz"
+          smoke="$RUNNER_TEMP/smoke-$PLATFORM_KEY"
+          rm -rf "$smoke"
+          mkdir -p "$smoke"
+          tar -xzf "$archive" -C "$smoke" --strip-components=1
+          reported="$("$smoke/t3" --version)"
+          if [[ "$reported" != "fide v$APP_VERSION" ]]; then
+            echo "::error::Expected 'fide v$APP_VERSION', got '$reported'."
+            exit 1
+          fi
+
+      - name: Upload ${{ matrix.platform_key }} CLI archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fide-cli-${{ matrix.platform_key }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cli-${{ matrix.platform_key }}/t3-*-${{ matrix.platform_key }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   publish:
     name: Publish GitHub release
-    needs: [prepare, macos-arm64]
-    if: needs.prepare.result == 'success' && needs.prepare.outputs.should_build == 'true' && needs.macos-arm64.result == 'success'
+    needs: [prepare, macos-arm64, cli-linux]
+    if: needs.prepare.result == 'success' && needs.prepare.outputs.should_build == 'true' && needs.macos-arm64.result == 'success' && needs.cli-linux.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -273,6 +419,32 @@ jobs:
         with:
           name: fide-macos-arm64-${{ github.run_attempt }}
           path: release-assets
+
+      - name: Download SSH CLI archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fide-cli-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: release-assets
+
+      - name: Combine and verify SSH CLI SHA256SUMS
+        shell: bash
+        env:
+          VERSION: ${{ needs.macos-arm64.outputs.version }}
+        run: |
+          set -euo pipefail
+          targets=("darwin-arm64" "linux-arm64" "linux-x64")
+          cd release-assets
+          : > SHA256SUMS
+          for target in "${targets[@]}"; do
+            archive="t3-$VERSION-$target.tar.gz"
+            if [[ ! -f "$archive" ]]; then
+              echo "::error::Missing expected SSH CLI archive $archive."
+              exit 1
+            fi
+            sha256sum "$archive" >> SHA256SUMS
+          done
+          sha256sum -c SHA256SUMS
 
       - name: Refuse updater metadata on preview releases
         if: needs.prepare.outputs.release_channel == 'preview'
@@ -327,7 +499,7 @@ jobs:
           SHORT_SHA: ${{ needs.macos-arm64.outputs.short_sha }}
         run: |
           set -euo pipefail
-          # Create as a draft so every asset uploads before updaters can see the release.
+          # Create as a draft so every asset uploads before updaters and SSH clients can see the release.
           gh release create "$RELEASE_TAG" release-assets/* \
             --draft \
             --prerelease \
@@ -336,6 +508,25 @@ jobs:
             --title "Fide Nightly $VERSION ($SHORT_SHA)" \
             --generate-notes
           gh release edit "$RELEASE_TAG" --draft=false
+
+      - name: Verify published SSH CLI downloads and digests
+        if: needs.prepare.outputs.release_channel == 'nightly'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.macos-arm64.outputs.tag }}
+          VERSION: ${{ needs.macos-arm64.outputs.version }}
+        run: |
+          set -euo pipefail
+          targets=("darwin-arm64" "linux-arm64" "linux-x64")
+          base="https://github.com/fide/fide/releases/download/$RELEASE_TAG"
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "$verify_dir"' EXIT
+          curl -fsSL "$base/SHA256SUMS" -o "$verify_dir/SHA256SUMS"
+          for target in "${targets[@]}"; do
+            archive="t3-$VERSION-$target.tar.gz"
+            curl -fsSL "$base/$archive" -o "$verify_dir/$archive"
+          done
+          (cd "$verify_dir" && sha256sum -c SHA256SUMS)
 
   # Repair the public pointer even on scheduled ticks that skip publication.
   update_feed:
