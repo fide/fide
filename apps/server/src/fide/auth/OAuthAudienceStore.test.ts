@@ -76,6 +76,20 @@ it("parses canonical /mcp and /a2a/<projectId> resource targets and rejects othe
       requested: "https://env.example.com/api/unknown",
     }),
   );
+  assert.isUndefined(
+    parseOAuthResourceTarget({
+      issuer,
+      mcpResource,
+      requested: "https://user:pass@env.example.com/mcp",
+    }),
+  );
+  assert.isUndefined(
+    parseOAuthResourceTarget({
+      issuer,
+      mcpResource,
+      requested: "https://user@env.example.com/a2a/project-a",
+    }),
+  );
 });
 
 it.effect(

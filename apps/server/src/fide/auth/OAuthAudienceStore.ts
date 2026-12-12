@@ -83,7 +83,13 @@ export const parseOAuthResourceTarget = (input: {
   } catch {
     return undefined;
   }
-  if (parsed.origin !== issuerUrl.origin || parsed.search !== "" || parsed.hash !== "") {
+  if (
+    parsed.origin !== issuerUrl.origin ||
+    parsed.search !== "" ||
+    parsed.hash !== "" ||
+    parsed.username !== "" ||
+    parsed.password !== ""
+  ) {
     return undefined;
   }
   const pathname = stripTrailingSlash(parsed.pathname);
