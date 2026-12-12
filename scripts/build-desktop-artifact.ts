@@ -2811,7 +2811,7 @@ export function resolveDesktopWebAssetBrand(version: string): WebAssetBrand {
 }
 
 export function resolveDesktopBuildIconAssets(version: string): DesktopBuildIconAssets {
-  if (resolveDesktopWebAssetBrand(version) === "nightly") {
+  if (resolveDesktopUpdateChannel(version) === "nightly") {
     return {
       macIconPng: BRAND_ASSET_PATHS.nightlyMacIconPng,
       linuxIconPng: BRAND_ASSET_PATHS.nightlyLinuxIconPng,
@@ -4144,7 +4144,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const stagePackageJson: StagePackageJson = {
     name: DESKTOP_PACKAGE_NAME,
     // Electron freezes `<appName> Safe Storage` from package.json before async app.setName() runs;
-    // build.productName still controls the .app bundle name ("Fide (Alpha)", etc.).
+    // build.productName still controls the .app bundle name ("Fide (Beta)", etc.).
     productName: "Fide",
     version: appVersion,
     buildVersion: appVersion,

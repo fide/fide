@@ -6,12 +6,12 @@ import * as Path from "effect/Path";
 
 import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
 
-it.effect("does not adopt Electron's default Fide (Alpha) folder as an earlier profile", () =>
+it.effect("does not adopt Electron's default Fide (Beta) folder as an earlier profile", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fide-profile-" });
-    const defaultState = path.join(directory, "Fide (Alpha)", "Local State");
+    const defaultState = path.join(directory, "Fide (Beta)", "Local State");
     yield* fs.makeDirectory(path.dirname(defaultState), { recursive: true });
     yield* fs.writeFileString(defaultState, '{"os_crypt":{"encrypted_key":"other-key"}}');
     const userDataPath = yield* resolveUserDataPath({

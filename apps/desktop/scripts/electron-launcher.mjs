@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "Fide (Dev)" : "Fide (Alpha)";
+const APP_DISPLAY_NAME = isDevelopment ? "Fide (Dev)" : "Fide (Beta)";
 const APP_BUNDLE_ID = isDevelopment
   ? `work.fide.desktop.dev.${devBundleIdSuffix || "local"}`
   : "work.fide.desktop";
