@@ -591,4 +591,9 @@ jobs:
         with:
           script: |
             const { readNightlyPointer } = require('./.github/scripts/check-nightly-release.cjs');
-            await readNightlyPointer({ context, expectedTag: process.env.RELEASE_TAG });
+            await readNightlyPointer({
+              context,
+              expectedTag: process.env.RELEASE_TAG,
+              // Allow up to ~60s across the 3 attempts for GitHub's edge redirect to clear after --clobber.
+              sleep: () => new Promise((resolve) => setTimeout(resolve, 30_000)),
+            });
