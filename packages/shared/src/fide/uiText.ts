@@ -43,6 +43,12 @@ const UI_TEXT_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\ba T3 tool\b/g, "a Fide tool"],
   [/\bnpx t3@latest\b/g, "npx fide@latest"],
   [/\b(sudo )?npx t3(?= )/g, "$1npx fide"],
+  [
+    /https:\/\/t3\.codes\/install\.sh \| T3CODE_VERSION=/g,
+    "https://fide.work/install.sh | FIDE_VERSION=",
+  ],
+  [new RegExp(`${BOUNDARY_BEFORE}t3@`, "g"), "fide@"],
+  [new RegExp(`${BOUNDARY_BEFORE}t3 (releases?|version)\\b`, "g"), "fide $1"],
   [/`t3(?=[ `\\])/g, "`fide"],
   [new RegExp(`(?<![\\w./@-])t3(?= (?:${CLI_SUBCOMMANDS})\\b)`, "g"), "fide"],
   [/\b(restart|Stop|Could not install|Could not remove|Could not add|Another) t3\b/g, "$1 fide"],

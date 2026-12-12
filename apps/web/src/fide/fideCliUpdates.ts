@@ -1,4 +1,8 @@
-import type { ExecutionEnvironmentPlatform, ServerConfig } from "@t3tools/contracts";
+import type {
+  ExecutionEnvironmentPlatform,
+  ServerConfig,
+  ServerSelfUpdateCapability,
+} from "@t3tools/contracts";
 import { CLI_RELEASE_DEFAULT_BASE_URL, updateFeedFileName } from "@t3tools/shared/cliRelease";
 import { parseSemver } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
@@ -125,4 +129,24 @@ export function fideServerUpdateTarget(
   return serverConfig === null || fideFeeds === undefined
     ? { status: "available", version: targetVersion }
     : resolveTargetServerVersion(serverConfig, targetVersion, fideFeeds);
+}
+
+/** Remote Fide Desktop apps switch tracks through their own updater, never upstream's npm version. */
+export function isFideDesktopServer(
+  serverConfig: Pick<ServerConfig, "environment"> | null,
+  selfUpdate: ServerSelfUpdateCapability | null,
+): boolean {
+  return (
+    serverConfig?.environment.capabilities.fideServer === true && selfUpdate === "desktop-managed"
+  );
+}
+
+/** Fide CLI servers update from Fide's own feed rather than upstream's `t3` npm tracks. */
+export function fideChannelSwitchSkipReason(
+  serverConfig: Pick<ServerConfig, "environment"> | null,
+  selfUpdate: ServerSelfUpdateCapability | null,
+): string | null {
+  if (serverConfig?.environment.capabilities.fideServer !== true) return null;
+  if (selfUpdate === "desktop-managed") return null;
+  return "Fide servers follow their own release feed";
 }

@@ -1,7 +1,9 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ServerSelfUpdateCapability } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  awaitsTrackSwitch,
+  collectChannelSwitchTargets,
   collectServerUpdateTargets,
   resolveRestoredRetry,
   type UpdateEverythingMachine,
@@ -13,7 +15,15 @@ const OLDER = "0.0.0-2026-11-28-0158-UTC";
 const NEWER = "0.0.0-2026-11-29-1200-UTC";
 const UPSTREAM = "0.1.13";
 
-function machine(id: string, serverVersion: string, fideServer: boolean): UpdateEverythingMachine {
+function machine(
+  id: string,
+  serverVersion: string,
+  fideServer: boolean,
+  options?: {
+    readonly serverSelfUpdate?: ServerSelfUpdateCapability;
+    readonly databaseMigration?: number;
+  },
+): UpdateEverythingMachine {
   return {
     environmentId: EnvironmentId.make(id),
     label: id,
@@ -23,9 +33,15 @@ function machine(id: string, serverVersion: string, fideServer: boolean): Update
         label: id,
         platform: { os: "linux", arch: "x64" },
         serverVersion,
+        ...(options?.databaseMigration === undefined
+          ? {}
+          : { databaseMigration: options.databaseMigration }),
         capabilities: {
           repositoryIdentity: true,
-          serverSelfUpdate: "boot-service",
+          serverSelfUpdate: options?.serverSelfUpdate ?? "boot-service",
+          ...(options?.serverSelfUpdate === "desktop-managed"
+            ? { desktopAppUpdate: true, desktopAppChannelSwitch: true }
+            : {}),
           ...(fideServer ? { fideServer: true } : {}),
         },
       },
@@ -108,5 +124,63 @@ describe("update targets for Fide servers", () => {
     expect(resolveRestoredRetry(failedRun, [machine("fide", OLDER, true)])).toMatchObject({
       targetVersion: NEWER,
     });
+  });
+
+  it("skips Fide CLI servers during track switches instead of sending upstream npm versions", () => {
+    const fideCli = machine("fide-cli", NEWER, true, { databaseMigration: 10 });
+    const stock = machine("stock", "0.1.16", false, { databaseMigration: 10 });
+    const upstreamNightly = {
+      channel: "nightly" as const,
+      version: "0.1.17-nightly.20261212.6120",
+      databaseMigration: 10,
+    };
+    const nightlySwitch = collectChannelSwitchTargets([fideCli, stock], upstreamNightly);
+    expect(
+      nightlySwitch.targets.map((target) => [target.serverLabel, target.targetVersion]),
+    ).toEqual([["stock", upstreamNightly.version]]);
+    expect(nightlySwitch.skipped).toEqual([
+      {
+        environmentId: EnvironmentId.make("fide-cli"),
+        label: "fide-cli",
+        reason: "Fide servers follow their own release feed",
+      },
+    ]);
+    expect(awaitsTrackSwitch(fideCli, "nightly")).toBe(false);
+    expect(awaitsTrackSwitch(stock, "nightly")).toBe(true);
+
+    const stableSwitch = collectChannelSwitchTargets([fideCli], {
+      channel: "latest",
+      version: "0.1.16",
+      databaseMigration: 10,
+    });
+    expect(stableSwitch.targets).toEqual([]);
+    expect(stableSwitch.skipped).toEqual([
+      {
+        environmentId: EnvironmentId.make("fide-cli"),
+        label: "fide-cli",
+        reason: "Fide servers follow their own release feed",
+      },
+    ]);
+  });
+
+  it("treats a remote Fide Desktop already on Nightly as track-only despite higher upstream run numbers", () => {
+    const remoteFideDesktop = machine("fide-mac", "0.1.17-nightly.20261212.8", true, {
+      serverSelfUpdate: "desktop-managed",
+      databaseMigration: 10,
+    });
+    const result = collectChannelSwitchTargets([remoteFideDesktop], {
+      channel: "nightly",
+      version: "0.1.17-nightly.20261212.6120",
+      databaseMigration: 10,
+    });
+    expect(result.skipped).toEqual([]);
+    expect(result.targets).toMatchObject([
+      {
+        serverLabel: "fide-mac",
+        selfUpdate: "desktop-managed",
+        channel: "nightly",
+        trackOnly: true,
+      },
+    ]);
   });
 });

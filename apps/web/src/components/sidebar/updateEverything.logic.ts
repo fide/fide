@@ -21,7 +21,12 @@ import {
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
-import { type FideCliFeeds, fideServerUpdateTarget } from "~/fide/fideCliUpdates";
+import {
+  type FideCliFeeds,
+  fideChannelSwitchSkipReason,
+  fideServerUpdateTarget,
+  isFideDesktopServer,
+} from "~/fide/fideCliUpdates";
 import { fideVersionComparison } from "~/fide/fideServerVersion";
 import {
   countUpdatedProviders,
@@ -371,12 +376,19 @@ export function collectChannelSwitchTargets(
         ? {}
         : { targetDatabaseMigration: release.databaseMigration }),
     });
+    const selfUpdate = config === null ? null : resolveServerSelfUpdateCapability(config);
+    const fideSkip = fideChannelSwitchSkipReason(config, selfUpdate);
+    if (fideSkip !== null) {
+      skip(fideSkip);
+      continue;
+    }
     const serverVersion = config?.environment.serverVersion;
     const sameTrack = serverVersion !== undefined && isOnTrack(serverVersion, release.channel);
     if (
       config !== null &&
       sameTrack &&
-      resolveVersionMismatch(serverVersion, release.version) === null
+      (isFideDesktopServer(config, selfUpdate) ||
+        resolveVersionMismatch(serverVersion, release.version) === null)
     ) {
       const move = trackSwitchMove(config, true, resolve);
       if (
@@ -440,6 +452,7 @@ export function awaitsTrackSwitch(
   return (
     !machine.hostedByThisApp &&
     config !== null &&
+    fideChannelSwitchSkipReason(config, resolveServerSelfUpdateCapability(config)) === null &&
     !isOnTrack(config.environment.serverVersion, channel) &&
     !("skip" in trackSwitchMove(config, false, m))
   );

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Build-time plugin, loaded only by bundler config.
+// oxlint-disable effecttsgo/node-builtin-import -- Build-time plugin, loaded only by bundler config.
 import * as NodePath from "node:path";
 
 import { TEST_FILE, forEachProseLiteral, type ProseLiteralOptions } from "./agentTextBuild.ts";
@@ -20,6 +20,8 @@ const PROSE_OPTIONS: ProseLiteralOptions = {
  * Map keys must rewrite alongside their values to keep lookups matched.
  */
 const REWRITE_MAP_KEYS_MODULES: ReadonlySet<string> = new Set([
+  // Matches `error.step.startsWith("downloading the t3 release")` against its own rewritten step text.
+  "apps/server/src/cloud/pinnedRuntime.ts",
   "apps/web/src/components/settings/ProviderSettingsForm.tsx",
   "packages/client-runtime/src/work-log/t3ToolSentences.ts",
 ]);
@@ -53,8 +55,12 @@ export const SERVER_UI_STATUS_MODULES: ReadonlyArray<string> = [
   "apps/server/src/auth/EnvironmentAuth.ts",
   "apps/server/src/auth/McpOAuth.ts",
   "apps/server/src/auth/PairingGrantStore.ts",
+  "apps/server/src/cli/update.ts",
   "apps/server/src/cloud/CliTokenManager.ts",
   "apps/server/src/cloud/cliAuthHtml.ts",
+  "apps/server/src/cloud/pinnedRuntime.ts",
+  "apps/server/src/cloud/selfUpdate.ts",
+  "apps/server/src/cloud/servicePreflight.ts",
   "apps/server/src/mcp/McpClientOAuth.ts",
   "apps/server/src/mcp/McpGatewayHttp.ts",
   "apps/server/src/mcp/McpHttpServer.ts",
