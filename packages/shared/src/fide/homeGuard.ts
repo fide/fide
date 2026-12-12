@@ -126,12 +126,16 @@ export function validateFideHome(input: {
     return { ok: true };
   }
 
-  const existingDb = findExistingStateDatabase(input.baseDir, input.dbPath);
-  if (existingDb !== null) {
-    return {
-      ok: false,
-      reason: `Refusing to use ${input.baseDir} as a Fide home because it contains an existing T3 Code database (${existingDb}) without a Fide home marker. Set FIDE_HOME (or pass --base-dir) to a separate Fide directory such as ${suggestedHome}.`,
-    };
+  // Existing Fide homes created before `.fide-home` existed still carry `fide-state.sqlite`;
+  // allow them and backfill the marker below instead of refusing upgrades.
+  if (!isFideHomeDir(input.baseDir)) {
+    const existingDb = findExistingStateDatabase(input.baseDir, input.dbPath);
+    if (existingDb !== null) {
+      return {
+        ok: false,
+        reason: `Refusing to use ${input.baseDir} as a Fide home because it contains an existing T3 Code database (${existingDb}) without a Fide home marker. Set FIDE_HOME (or pass --base-dir) to a separate Fide directory such as ${suggestedHome}.`,
+      };
+    }
   }
 
   if (input.writeMarker) {

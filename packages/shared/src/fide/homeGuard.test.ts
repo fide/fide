@@ -91,4 +91,22 @@ describe("fide home guard", () => {
     expect(afterRecovery.ok).toBe(true);
     expect(NodeFS.existsSync(NodePath.join(fideHome, FIDE_HOME_MARKER))).toBe(true);
   });
+
+  it("accepts an existing pre-marker Fide home with fide-state.sqlite and backfills the marker", () => {
+    const homeDir = makeTempHome();
+    const legacyFide = NodePath.join(homeDir, ".fide");
+    const dbPath = NodePath.join(legacyFide, "userdata", "statev2.sqlite");
+    const fideDbPath = NodePath.join(legacyFide, "userdata", "fide-state.sqlite");
+    NodeFS.mkdirSync(NodePath.dirname(dbPath), { recursive: true });
+    NodeFS.writeFileSync(dbPath, "");
+    NodeFS.writeFileSync(fideDbPath, "");
+
+    const readOnly = validateFideHome({ baseDir: legacyFide, dbPath, homeDir, writeMarker: false });
+    expect(readOnly.ok).toBe(true);
+    expect(hasFideHomeMarker(legacyFide)).toBe(false);
+
+    const writable = validateFideHome({ baseDir: legacyFide, dbPath, homeDir, writeMarker: true });
+    expect(writable.ok).toBe(true);
+    expect(hasFideHomeMarker(legacyFide)).toBe(true);
+  });
 });

@@ -99,7 +99,17 @@ if (process.argv.includes("--version")) {
 }
 
 if (!desktopHomeCheck.ok) {
-  Electron.dialog.showErrorBox("Fide cannot start", desktopHomeCheck.reason);
+  try {
+    NodeFS.writeSync(process.stderr.fd, `${desktopHomeCheck.reason}\n`);
+  } catch {
+    // Best effort when launched without a stderr handle.
+  }
+  const isHeadlessLaunch =
+    Boolean(process.env.CI) ||
+    process.argv.some((arg) => arg.startsWith("--remote-debugging-port"));
+  if (!isHeadlessLaunch) {
+    Electron.dialog.showErrorBox("Fide cannot start", desktopHomeCheck.reason);
+  }
   Electron.app.exit(1);
 }
 
