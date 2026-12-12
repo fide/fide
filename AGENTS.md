@@ -56,8 +56,8 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Verifying
 
-- Run `pnpm check:changed` for focused typecheck, lint, and unit tests on changed files. **Do not run repo-wide checks** (`vp check`, `vp run -r test`, `vp run -r typecheck`, or bare `vp run typecheck` at repo root) unless asked.
-- Iterate with scoped commands: `pnpm exec vp run t3#typecheck`, `pnpm exec vp run @t3tools/web#typecheck`, and `pnpm exec vp test run <files>` (run one Vitest command at a time; add `-t "<name>"` for large files). Run `node -e` snippets from the owning package (`effect` does not resolve from repo root).
+- Run `pnpm check:changed` for focused lint, type-check, Effect diagnostics, and unit tests on changed files. **Do not run repo-wide test runs** (`vp run -r test`) unless asked.
+- Iterate with `pnpm exec effect-tsgo vp lint --type-aware --type-check <paths>` (type errors, lint, and Effect diagnostics for specific files or directories; plain `vp lint` leaves Effect diagnostics out), `pnpm exec vp run check` (whole-workspace check when needed), and `pnpm exec vp test run <files>` (run one Vitest command at a time; add `-t "<name>"` for large files). Run `node -e` snippets from the owning package (`effect` does not resolve from repo root).
 - Do not write or run headless browser tests (`*.browser.test.*`, Vitest browser mode, Playwright, headless Chromium); they cost too much CPU. Cover logic with focused, deterministic unit tests (no fixed sleeps; see [15_testing.md](docs/internals/15_testing.md) for draining async work and the keep bar), and check interactive browser behavior in the running app.
 - **Evals:** `evals/` checks how models behave with model-facing text (agent instructions, MCP tool descriptions and schemas, and generated titles). Read [evals/README.md](evals/README.md) before changing that text.
 
