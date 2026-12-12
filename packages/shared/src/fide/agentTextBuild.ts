@@ -6,7 +6,7 @@ import { parseSync } from "vite-plus";
 import { toFideAgentText } from "./agentText.ts";
 
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../../../..");
-export const TEST_FILE = /\.(?:test|spec|testkit|fixture)\.[cm]?tsx?$/;
+export const TEST_FILE = /\.(?:test|spec|testkit|fixture|story)\.[cm]?tsx?$/;
 // Identifiers and keys have no whitespace; only text an agent reads does. The exceptions are the
 // pieces of agent text that sit beside an interpolation: an instructions tag and the MCP prefix.
 const PROSE = /\s|\\[nt]|<\/?t3_code_[a-z_]+>|mcp__t3-code__/;

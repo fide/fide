@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -390,7 +391,7 @@ it.effect("builds a completed system notice item per plugin notice", () =>
       assert.strictEqual(event.payload.status, "completed");
       assert.strictEqual(event.payload.providerThreadId, turn.providerThread.id);
     }
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect("writes pending notices once and logs instead of failing when the write fails", () =>
@@ -426,7 +427,7 @@ it.effect("writes pending notices once and logs instead of failing when the writ
       turn,
     );
     assert.deepStrictEqual(written, [2, 2]);
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect("settles the run as a failed start when a typed skill cannot load", () =>
@@ -460,7 +461,7 @@ it.effect("settles the run as a failed start when a typed skill cannot load", ()
 
 // `PluginSkills.optional` falls back to no-ops, so a runtime layer that forgets the service would
 // silently drop skills and notices. Building the whole runtime layer needs a full server, so this
-// reads its source for the two services that capture the service.
+// reads its source to confirm `layerLeaves` provides it to `layerProduction`.
 it.effect("provides PluginSkills to the production services that capture it", () =>
   run(
     Effect.gen(function* () {
@@ -468,12 +469,17 @@ it.effect("provides PluginSkills to the production services that capture it", ()
       const source = yield* fs.readFileString(
         NodeURL.fileURLToPath(new URL("../../orchestration-v2/runtimeLayer.ts", import.meta.url)),
       );
-      for (const name of ["RunExecutionService", "ProviderTurnStartService"]) {
-        const start = source.indexOf(`${name}.layer.pipe(`);
-        assert.isAbove(start, -1, `${name}.layer is wired in runtimeLayer.ts`);
-        const block = source.slice(start, source.indexOf("\n);\n", start));
-        assert.include(block, "PluginSkills.layer", `${name} gets PluginSkills.layer`);
-      }
+      const leavesStart = source.indexOf("const layerLeaves = Layer.mergeAll(");
+      assert.isAbove(leavesStart, -1, "layerLeaves is defined in runtimeLayer.ts");
+      const leavesBlock = source.slice(leavesStart, source.indexOf("\n);\n", leavesStart));
+      assert.include(leavesBlock, "PluginSkills.layer", "layerLeaves provides PluginSkills.layer");
+      const prodStart = source.indexOf("export const layerProduction =");
+      assert.isAbove(prodStart, -1, "layerProduction is exported in runtimeLayer.ts");
+      assert.include(
+        source.slice(prodStart),
+        "Layer.provideMerge(layerLeaves)",
+        "layerProduction provides layerLeaves",
+      );
     }),
   ),
 );
