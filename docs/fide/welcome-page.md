@@ -16,7 +16,7 @@ Choose **Set up** under Phone to scan the QR code. If Fide Connect is unavailabl
 
 ## Projects and conversation import
 
-Importing is optional. Under **Import existing work**, choose [a previous installation](./environments.md#import-projects-from-t3-code) to bring over organized threads and groups, or **Agent history** for sessions saved directly by Claude Code, Codex or Pi. Fide looks for history on the selected environment. Review the folders and confirm each import separately. Anyone with project access can read the copies.
+Importing is optional. Under **Import existing work**, choose [a previous installation](./environments.md#import-projects-from-t3-code) to bring over organized threads and groups, or **Agent history** for sessions saved directly by Claude Code, Codex or Pi. Fide looks for T3 Code history in `~/.t3` on the selected environment; if your T3 Code history lives on another computer, connect Fide on that machine first, or choose a custom T3 Code folder under **Settings → Projects → Import…** ([Move from T3 Code](./environments.md#move-from-t3-code)). Review the folders and confirm each import separately. Anyone with project access can read the copies.
 
 You can return to the same choices from **Add project** or **Settings → Projects → Import…**. If you used both sources, import organized threads first so Fide can exclude matching agent sessions.
 

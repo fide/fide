@@ -31,8 +31,14 @@ export const FideT3ImportScanResult = Schema.NullOr(
 );
 export type FideT3ImportScanResult = typeof FideT3ImportScanResult.Type;
 
+export const FideT3ImportSourceInput = Schema.Struct({
+  t3Home: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type FideT3ImportSourceInput = typeof FideT3ImportSourceInput.Type;
+
 // Even "Import all" selects explicit IDs so a later scan cannot add another project.
 export const FideT3ImportRunInput = Schema.Struct({
+  t3Home: Schema.optionalKey(TrimmedNonEmptyString),
   projects: Schema.NonEmptyArray(
     Schema.Struct({ sourceProjectId: ProjectId, revision: TrimmedNonEmptyString }),
   ).check(Schema.isUnique()),
@@ -69,12 +75,12 @@ export const FIDE_T3_IMPORT_WS_METHODS = {
 const error = Schema.Union([FideT3ImportError, EnvironmentAuthorizationError]);
 export const FideT3ImportRpcs = [
   Rpc.make(FIDE_T3_IMPORT_WS_METHODS.fideT3ImportAvailable, {
-    payload: Schema.Struct({}),
+    payload: FideT3ImportSourceInput,
     success: Schema.Boolean,
     error,
   }),
   Rpc.make(FIDE_T3_IMPORT_WS_METHODS.fideT3ImportScan, {
-    payload: Schema.Struct({}),
+    payload: FideT3ImportSourceInput,
     success: FideT3ImportScanResult,
     error,
   }),

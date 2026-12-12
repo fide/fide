@@ -14,11 +14,30 @@ export function groupNames(groups: Projects[number]["groups"]) {
   return names.length > limit ? `${shown} +${names.length - limit} more` : shown;
 }
 
+export const MOVE_FROM_T3_DOCS_URL = "https://fide.work/docs/environments#move-from-t3-code";
+
+export function shouldShowOtherMachineT3Hint(state: {
+  readonly checked: boolean;
+  readonly isSuccess: boolean;
+  readonly data: boolean | null;
+  readonly error: string | null;
+}): boolean {
+  return state.checked && state.isSuccess && !state.error && state.data === false;
+}
+
+export function canChooseCustomT3Home(
+  allowCustomT3Home: boolean | undefined,
+  canCheckT3: boolean,
+): boolean {
+  return Boolean(allowCustomT3Home && canCheckT3);
+}
+
 export function selection(
   projects: Projects,
   selected: ReadonlySet<ProjectId>,
   canEnable: boolean,
   enable: boolean,
+  t3Home?: string,
 ) {
   const included = projects.filter((p) => p.eligible > 0 && selected.has(p.sourceProjectId));
   const [first, ...rest] = included.map(({ sourceProjectId, revision }) => ({
@@ -30,6 +49,7 @@ export function selection(
     first === undefined
       ? null
       : {
+          ...(t3Home ? { t3Home } : {}),
           projects: [first, ...rest],
           ...(offerGroups && enable ? { enableThreadGroups: true } : {}),
         };

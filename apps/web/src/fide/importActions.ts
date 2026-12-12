@@ -16,6 +16,7 @@ export interface ImportRequest {
   readonly workspaceRoot?: string;
   readonly source: ImportSource;
   readonly welcome?: boolean;
+  readonly allowCustomT3Home?: boolean;
 }
 
 export const importRequest = Atom.make<ImportRequest | null>(null);

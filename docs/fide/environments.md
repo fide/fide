@@ -39,6 +39,11 @@ If Thread groups are off, you can enable them when importing grouped threads. Th
 
 Run the import again to add new threads or pick up busy threads after they finish. Deleting an imported thread in Fide keeps it out of future imports. Later messages in previously copied threads stay in T3 Code. For live access, pair the running T3 server using **Remote link** instead.
 
+### Move from T3 Code
+
+- **History on another computer:** Imports run on the computer that holds T3 Code’s database and workspace folders. If your T3 Code history lives on another machine (such as a server or another workstation), install the `fide` CLI there, connect it with `fide connect` (or pair it directly), select that environment in Fide, and run the import there. T3 Code does not need to be running.
+- **Custom T3 Code home (`T3CODE_HOME` or `--base-dir`):** Automatic detection checks `~/.t3`. If T3 Code stores its data in another folder, open **Settings → Projects → Import…**, select **Choose a T3 Code folder…** (or **Change folder…** inside the picker), and choose that folder or its `userdata` folder. Fide keeps its own home separate and refuses to start inside a T3 Code home.
+
 ## Connect, hide, or disconnect environments
 
 For live access between Fide and a stock server or client, use a direct pairing URL or code. Both ends must use the same orchestration protocol version. Update the older end if they disagree. A pairing QR code contains the URL, while an app link opens the app that registered its scheme. Personal links can use either server. Shared links require Fide.

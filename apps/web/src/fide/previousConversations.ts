@@ -17,6 +17,7 @@ export interface PreviousConversations {
   readonly agentSources: ReadonlyArray<AgentSessionSource>;
 }
 
+// Folder-add offers read only the default ~/.t3 home; custom T3 homes are chosen explicitly in Settings.
 export function t3ThreadsForFolder(scan: FideT3ImportScanResult, workspaceRoot: string): number {
   if (scan === null) return 0;
   return scan.projects

@@ -1,11 +1,13 @@
 import { ProjectId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  canChooseCustomT3Home,
   groupNames,
   reviewedProjects,
   importedProviderBlock,
   importCounts,
   selection,
+  shouldShowOtherMachineT3Hint,
 } from "./t3ImportState";
 
 const id = ProjectId.make("grouped");
@@ -83,4 +85,33 @@ it("hides prior counts and selections until a retry succeeds", () => {
   expect(reviewedProjects(ready, "failed")).toEqual([]);
   expect(reviewedProjects({ ...ready, isPending: true }, null)).toEqual([]);
   expect(reviewedProjects({ ...ready, isSuccess: false }, null)).toEqual([]);
+});
+
+it("carries an explicit custom T3 home into run input and gates custom-folder access", () => {
+  expect(selection([project], new Set([id]), false, false, "/custom/t3").input).toEqual({
+    t3Home: "/custom/t3",
+    projects: [{ sourceProjectId: id, revision: "r" }],
+  });
+  expect(canChooseCustomT3Home(true, true)).toBe(true);
+  expect(canChooseCustomT3Home(true, false)).toBe(false);
+  expect(canChooseCustomT3Home(false, true)).toBe(false);
+  expect(canChooseCustomT3Home(undefined, true)).toBe(false);
+});
+
+it("shows the other-machine hint only after a successful negative availability result", () => {
+  expect(
+    shouldShowOtherMachineT3Hint({ checked: true, isSuccess: true, data: false, error: null }),
+  ).toBe(true);
+  expect(
+    shouldShowOtherMachineT3Hint({ checked: true, isSuccess: true, data: true, error: null }),
+  ).toBe(false);
+  expect(
+    shouldShowOtherMachineT3Hint({ checked: true, isSuccess: false, data: null, error: null }),
+  ).toBe(false);
+  expect(
+    shouldShowOtherMachineT3Hint({ checked: true, isSuccess: false, data: false, error: "boom" }),
+  ).toBe(false);
+  expect(
+    shouldShowOtherMachineT3Hint({ checked: false, isSuccess: true, data: false, error: null }),
+  ).toBe(false);
 });

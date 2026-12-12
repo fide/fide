@@ -8,7 +8,7 @@ Bring your own: Claude Code, Codex, Grok Build, OpenCode, Google Antigravity, Ki
 
 ## How does Fide relate to T3 Code?
 
-Fide is a proud fork of [T3 Code](https://github.com/pingdotgg/t3code) and stays compatible with stock T3 Code servers. Fide adds shared [workspaces](./workspaces.md), BYOK [cloud sandboxes](./environments.md) (Boat, Fly.io Sprites, and E2B), cross-provider [plugins](./plugins.md), granular [tool controls](./tools.md), and [A2A](./a2a.md) / [Client SDK](./custom-clients.md) APIs.
+Fide is a proud fork of [T3 Code](https://github.com/pingdotgg/t3code) and stays compatible with stock T3 Code servers. Fide adds shared [workspaces](./workspaces.md), BYOK [cloud sandboxes](./environments.md) (Boat, Fly.io Sprites, and E2B), cross-provider [plugins](./plugins.md), granular [tool controls](./tools.md), and [A2A](./a2a.md) / [Client SDK](./custom-clients.md) APIs. To bring over existing projects and threads, see [Move from T3 Code](./environments.md#move-from-t3-code).
 
 ## Can I use Fide with my Claude Code or Codex subscription?
 

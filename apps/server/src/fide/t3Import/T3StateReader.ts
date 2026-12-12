@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - read the stock database with node:sqlite.
+// oxlint-disable effecttsgo/node-builtin-import -- Read the stock database with node:sqlite.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -12,6 +12,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import { isFideHomeDir, resolveCanonicalPath } from "@t3tools/shared/fide/homeGuard";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -19,18 +20,153 @@ export class T3ReadError extends Schema.TaggedError<T3ReadError>()("T3ReadError"
   message: Schema.String,
 }) {}
 
-const sourcePath = (home: string) => NodePath.join(home, ".t3", "userdata", "statev2.sqlite");
-function hasDatabase(path: string) {
-  return Effect.tryPromise({
-    try: async () => {
-      try {
-        if ((await NodeFSP.lstat(path)).isFile()) return true;
-        throw new Error("Not a database file");
-      } catch (error) {
-        if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
-        throw error;
+export interface T3SourceOptions {
+  readonly t3Home?: string | undefined;
+  readonly homeDir?: string | undefined;
+  readonly ownDbPath?: string | undefined;
+}
+
+const defaultSourcePath = (homeDir: string) =>
+  NodePath.join(homeDir, ".t3", "userdata", "statev2.sqlite");
+
+function expandHome(rawPath: string, homeDir: string): string {
+  if (rawPath === "~") return homeDir;
+  if (rawPath.startsWith("~/") || rawPath.startsWith("~\\")) {
+    return NodePath.join(homeDir, rawPath.slice(2));
+  }
+  return rawPath;
+}
+
+async function statBigIntOrNull(
+  path: string,
+): Promise<NodeFSP.FileHandle extends never ? never : import("node:fs").BigIntStats | null> {
+  try {
+    return await NodeFSP.stat(path, { bigint: true });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ENOTDIR")
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function isSameFile(candidatePath: string, ownDbPath: string | undefined): Promise<boolean> {
+  if (!ownDbPath) return false;
+  if (resolveCanonicalPath(candidatePath) === resolveCanonicalPath(ownDbPath)) return true;
+  const [candidateStat, ownStat] = await Promise.all([
+    statBigIntOrNull(candidatePath),
+    statBigIntOrNull(ownDbPath),
+  ]);
+  if (!candidateStat || !ownStat) return false;
+  return candidateStat.dev === ownStat.dev && candidateStat.ino === ownStat.ino;
+}
+
+function isCandidateFideHome(chosenDir: string, dbFile: string): boolean {
+  const dbDir = NodePath.dirname(dbFile);
+  const parentDir = NodePath.dirname(dbDir);
+  return (
+    isFideHomeDir(resolveCanonicalPath(chosenDir)) ||
+    isFideHomeDir(resolveCanonicalPath(dbDir)) ||
+    isFideHomeDir(resolveCanonicalPath(parentDir))
+  );
+}
+
+async function isReadableRegularFile(filePath: string): Promise<boolean> {
+  try {
+    const stat = await NodeFSP.stat(filePath);
+    if (stat.isFile()) return true;
+    throw new Error("Not a database file");
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ENOTDIR")
+    ) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+type ResolvedT3Source =
+  | { readonly kind: "ok"; readonly file: string }
+  | { readonly kind: "missing" }
+  | { readonly kind: "rejected"; readonly message: string };
+
+async function resolveT3Source(options: T3SourceOptions = {}): Promise<ResolvedT3Source> {
+  const homeDir = options.homeDir ?? NodeOS.homedir();
+  const explicit = options.t3Home?.trim();
+
+  if (explicit) {
+    const expanded = expandHome(explicit, homeDir);
+    if (!NodePath.isAbsolute(expanded)) {
+      return {
+        kind: "rejected",
+        message: "Choose an absolute path to a T3 Code folder.",
+      };
+    }
+    const chosen = NodePath.resolve(expanded);
+    const nestedFile = NodePath.join(chosen, "userdata", "statev2.sqlite");
+    const directFile = NodePath.join(chosen, "statev2.sqlite");
+    const file = (await isReadableRegularFile(nestedFile))
+      ? nestedFile
+      : (await isReadableRegularFile(directFile))
+        ? directFile
+        : null;
+    if (file === null) {
+      if (isFideHomeDir(resolveCanonicalPath(chosen))) {
+        return {
+          kind: "rejected",
+          message:
+            "That folder belongs to Fide, not T3 Code. Choose a T3 Code home folder instead.",
+        };
       }
-    },
+      return {
+        kind: "rejected",
+        message: `No T3 Code database (userdata/statev2.sqlite) found in ${chosen}.`,
+      };
+    }
+    if (await isSameFile(file, options.ownDbPath)) {
+      return {
+        kind: "rejected",
+        message: "Cannot import from Fide's own database. Choose a T3 Code home folder instead.",
+      };
+    }
+    if (isCandidateFideHome(chosen, file)) {
+      return {
+        kind: "rejected",
+        message: "That folder belongs to Fide, not T3 Code. Choose a T3 Code home folder instead.",
+      };
+    }
+    return { kind: "ok", file };
+  }
+
+  const file = defaultSourcePath(homeDir);
+  if (!(await isReadableRegularFile(file))) {
+    return { kind: "missing" };
+  }
+  if (await isSameFile(file, options.ownDbPath)) {
+    return {
+      kind: "rejected",
+      message: "Cannot import from Fide's own database.",
+    };
+  }
+  if (isCandidateFideHome(NodePath.join(homeDir, ".t3"), file)) {
+    return {
+      kind: "rejected",
+      message: "Cannot import from a Fide home folder.",
+    };
+  }
+  return { kind: "ok", file };
+}
+
+function resolveT3SourceEffect(options: T3SourceOptions = {}) {
+  return Effect.tryPromise({
+    try: () => resolveT3Source(options),
     catch: () =>
       new T3ReadError({
         message:
@@ -38,11 +174,21 @@ function hasDatabase(path: string) {
       }),
   });
 }
-export const hasT3State = hasDatabase(sourcePath(NodeOS.homedir()));
 
-export const openT3Reader = Effect.fn("T3Import.openReader")(function* (home = NodeOS.homedir()) {
-  const file = sourcePath(home);
-  if (!(yield* hasDatabase(file))) return null;
+export const hasT3State = (options: T3SourceOptions = {}) =>
+  resolveT3SourceEffect(options).pipe(Effect.map((result) => result.kind === "ok"));
+
+export const openT3Reader = Effect.fn("T3Import.openReader")(function* (
+  optionsOrHome: string | T3SourceOptions = {},
+) {
+  const options: T3SourceOptions =
+    typeof optionsOrHome === "string" ? { homeDir: optionsOrHome } : optionsOrHome;
+  const resolved = yield* resolveT3SourceEffect(options);
+  if (resolved.kind === "missing") return null;
+  if (resolved.kind === "rejected") {
+    return yield* new T3ReadError({ message: resolved.message });
+  }
+  const { file } = resolved;
   const unavailable = () =>
     new T3ReadError({
       message:

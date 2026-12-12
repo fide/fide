@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - inspect SQLite fixture sidecars synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- Inspect SQLite fixture sidecars synchronously.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -9,7 +9,8 @@ import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { openT3Reader, readT3Catalog, summarizeT3Projects } from "./T3StateReader.ts";
+import { FIDE_HOME_MARKER } from "@t3tools/shared/fide/homeGuard";
+import { hasT3State, openT3Reader, readT3Catalog, summarizeT3Projects } from "./T3StateReader.ts";
 
 const fixture = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem;
@@ -162,5 +163,102 @@ it.layer(NodeServices.layer)("T3 Code read transactions", (it) => {
           },
         ]);
       }),
+  );
+
+  it.effect(
+    "rejects the server's own database directly, through a symlink, and through a hard link",
+    () =>
+      Effect.gen(function* () {
+        const files = yield* FileSystem.FileSystem;
+        const home = yield* files.makeTempDirectoryScoped();
+        const stockDir = NodePath.join(home, ".t3", "userdata");
+        NodeFS.mkdirSync(stockDir, { recursive: true });
+        const stockDb = NodePath.join(stockDir, "statev2.sqlite");
+        const writer = yield* Effect.acquireRelease(
+          Effect.sync(() => new NodeSqlite.DatabaseSync(stockDb)),
+          (db) => Effect.sync(() => db.isOpen && db.close()),
+        );
+        writer.exec(
+          "CREATE TABLE projection_projects(project_id, title, workspace_root, deleted_at)",
+        );
+
+        // Direct match: server home IS ~/.t3.
+        expect(yield* hasT3State({ homeDir: home, ownDbPath: stockDb })).toBe(false);
+        expect(
+          (yield* Effect.flip(openT3Reader({ homeDir: home, ownDbPath: stockDb }))).message,
+        ).toContain("own database");
+
+        // Symlinked server DB pointing to ~/.t3/userdata/statev2.sqlite.
+        const symDir = NodePath.join(home, "sym-fide", "userdata");
+        NodeFS.mkdirSync(symDir, { recursive: true });
+        const symDb = NodePath.join(symDir, "statev2.sqlite");
+        NodeFS.symlinkSync(stockDb, symDb);
+        expect(yield* hasT3State({ homeDir: home, ownDbPath: symDb })).toBe(false);
+        expect(
+          (yield* Effect.flip(openT3Reader({ homeDir: home, ownDbPath: symDb }))).message,
+        ).toContain("own database");
+
+        // Hard-linked database (different canonical path, same dev + inode).
+        const hardDir = NodePath.join(home, "hard-fide", "userdata");
+        NodeFS.mkdirSync(hardDir, { recursive: true });
+        const hardDb = NodePath.join(hardDir, "statev2.sqlite");
+        NodeFS.linkSync(stockDb, hardDb);
+        expect(yield* hasT3State({ homeDir: home, ownDbPath: hardDb })).toBe(false);
+        expect(
+          (yield* Effect.flip(openT3Reader({ homeDir: home, ownDbPath: hardDb }))).message,
+        ).toContain("own database");
+      }),
+  );
+
+  it.effect("accepts a custom T3 home or its userdata folder and rejects empty or Fide homes", () =>
+    Effect.gen(function* () {
+      const files = yield* FileSystem.FileSystem;
+      const root = yield* files.makeTempDirectoryScoped();
+      const customHome = NodePath.join(root, "custom-t3");
+      const customUserdata = NodePath.join(customHome, "userdata");
+      NodeFS.mkdirSync(customUserdata, { recursive: true });
+      const customDb = NodePath.join(customUserdata, "statev2.sqlite");
+      const writer = yield* Effect.acquireRelease(
+        Effect.sync(() => new NodeSqlite.DatabaseSync(customDb)),
+        (db) => Effect.sync(() => db.isOpen && db.close()),
+      );
+      writer.exec(`
+        CREATE TABLE projection_projects(project_id, title, workspace_root, deleted_at);
+        CREATE TABLE orchestration_v2_projection_threads(thread_id, project_id, payload_json, deleted_at);
+        CREATE TABLE orchestration_v2_projection_runs(thread_id, status);
+        INSERT INTO projection_projects VALUES ('p','Custom','/custom',NULL);
+      `);
+
+      // Valid custom home and direct userdata folder both work.
+      expect(yield* hasT3State({ t3Home: customHome })).toBe(true);
+      expect(yield* hasT3State({ t3Home: customUserdata })).toBe(true);
+      const dbFromHome = yield* openT3Reader({ t3Home: customHome });
+      expect(dbFromHome).not.toBeNull();
+      expect((yield* readT3Catalog(dbFromHome!)).projects[0]?.title).toBe("Custom");
+      const dbFromUserdata = yield* openT3Reader({ t3Home: customUserdata });
+      expect(dbFromUserdata).not.toBeNull();
+      expect((yield* readT3Catalog(dbFromUserdata!)).projects[0]?.title).toBe("Custom");
+
+      // Empty folder with no T3 database.
+      const emptyDir = NodePath.join(root, "empty");
+      NodeFS.mkdirSync(emptyDir);
+      expect(yield* hasT3State({ t3Home: emptyDir })).toBe(false);
+      expect((yield* Effect.flip(openT3Reader({ t3Home: emptyDir }))).message).toContain(
+        "No T3 Code database",
+      );
+
+      // Marked Fide home (direct and via symlink) is rejected.
+      const fideHome = NodePath.join(root, "fide-home");
+      NodeFS.mkdirSync(NodePath.join(fideHome, "userdata"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(fideHome, FIDE_HOME_MARKER), "fide-home\n");
+      NodeFS.copyFileSync(customDb, NodePath.join(fideHome, "userdata", "statev2.sqlite"));
+      const fideLink = NodePath.join(root, "fide-link");
+      NodeFS.symlinkSync(fideHome, fideLink);
+      expect(yield* hasT3State({ t3Home: fideHome })).toBe(false);
+      expect(yield* hasT3State({ t3Home: fideLink })).toBe(false);
+      expect((yield* Effect.flip(openT3Reader({ t3Home: fideLink }))).message).toContain(
+        "belongs to Fide",
+      );
+    }),
   );
 });

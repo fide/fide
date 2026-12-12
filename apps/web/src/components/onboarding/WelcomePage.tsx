@@ -1,4 +1,4 @@
-import { FideWelcomeImports } from "../../fide/FideImportSources";
+import { FideOtherMachineT3Hint, FideWelcomeImports } from "../../fide/FideImportSources";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -331,11 +331,14 @@ export function WelcomePage({
                 ) : serverConfig?.environment.capabilities.fideServer ? (
                   <FideWelcomeImports environmentId={environmentId} label={label} />
                 ) : (
-                  <FindProjectsSection
-                    environmentId={environmentId}
-                    disabled={isImporting}
-                    onFind={() => setScanRequested(true)}
-                  />
+                  <>
+                    <FindProjectsSection
+                      environmentId={environmentId}
+                      disabled={isImporting}
+                      onFind={() => setScanRequested(true)}
+                    />
+                    <FideOtherMachineT3Hint className="mt-3" />
+                  </>
                 )}
               </div>
             ) : null}
@@ -1953,6 +1956,7 @@ export function ImportCandidateList({
                 candidate={candidate}
                 path={candidate.path}
                 nested
+                showSources
                 checked={selectedKeys.has(candidate.key)}
                 onCheckedChange={(checked) => setKeys([candidate.key], checked)}
               />
@@ -2043,6 +2047,7 @@ function ImportCandidateRow({
   label,
   path,
   nested = false,
+  showSources = !nested,
   checked,
   onCheckedChange,
 }: {
@@ -2050,6 +2055,7 @@ function ImportCandidateRow({
   readonly label?: string;
   readonly path?: string;
   readonly nested?: boolean;
+  readonly showSources?: boolean;
   readonly checked: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
@@ -2075,7 +2081,7 @@ function ImportCandidateRow({
         ) : null}
       </SharedTooltipTrigger>
       <ImportRowMeta
-        sources={nested ? null : candidate.sources}
+        sources={showSources ? candidate.sources : null}
         threadCount={candidate.threadCount}
         lastActiveAt={candidate.lastActiveAt}
       />

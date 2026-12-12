@@ -8,6 +8,7 @@ import { serverEnvironment } from "~/state/server";
 
 import { useCanImport, useImportAccess } from "./FideT3ImportCard";
 import { openFideImport, type ImportRequest } from "./importActions";
+import { MOVE_FROM_T3_DOCS_URL, shouldShowOtherMachineT3Hint } from "./t3ImportState";
 
 const sources = [
   {
@@ -35,7 +36,12 @@ export function useProjectImportAction(
     title: "Import projects and conversations",
     description: `Review available history on ${environment.label}.`,
     label: "Import…",
-    onClick: () => openFideImport({ environmentId: environment.environmentId, source: "choose" }),
+    onClick: () =>
+      openFideImport({
+        environmentId: environment.environmentId,
+        source: "choose",
+        allowCustomT3Home: true,
+      }),
   };
 }
 
@@ -108,6 +114,26 @@ export function FideImportSources({
   );
 }
 
+export function FideOtherMachineT3Hint({ className }: { readonly className?: string }) {
+  return (
+    <p
+      className={
+        className ? `text-xs text-muted-foreground ${className}` : "text-xs text-muted-foreground"
+      }
+    >
+      Moving from T3 Code on another computer? Connect Fide on that machine to import its history.{" "}
+      <a
+        href={MOVE_FROM_T3_DOCS_URL}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="underline underline-offset-2 hover:text-foreground"
+      >
+        Learn how
+      </a>
+    </p>
+  );
+}
+
 export function FideWelcomeImports({
   environmentId,
   label,
@@ -115,8 +141,14 @@ export function FideWelcomeImports({
   environmentId: EnvironmentId;
   label: string;
 }) {
-  const { canImport, t3, query } = useImportAvailability(environmentId);
+  const { canImport, canCheckT3, t3, query } = useImportAvailability(environmentId);
   if (!canImport) return null;
+  const showOtherMachineHint = shouldShowOtherMachineT3Hint({
+    checked: canCheckT3,
+    isSuccess: query.isSuccess,
+    data: query.data,
+    error: query.error,
+  });
   return (
     <section className="border-b border-border/60 py-4">
       <h2 className="text-sm font-medium">Import existing work</h2>
@@ -135,6 +167,7 @@ export function FideWelcomeImports({
         t3={t3}
         choose={(source) => openFideImport({ environmentId, source, welcome: true })}
       />
+      {showOtherMachineHint ? <FideOtherMachineT3Hint className="pt-2" /> : null}
     </section>
   );
 }

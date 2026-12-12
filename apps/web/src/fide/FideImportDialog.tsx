@@ -17,7 +17,11 @@ import { agentSessionScan } from "~/state/agentSessions";
 import { useEnvironments } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 
-import { FideImportSources, useImportAvailability } from "./FideImportSources";
+import {
+  FideImportSources,
+  FideOtherMachineT3Hint,
+  useImportAvailability,
+} from "./FideImportSources";
 import { FideT3Picker, t3Scan } from "./FideT3ImportCard";
 import {
   folderReviewSource,
@@ -25,6 +29,7 @@ import {
   importRequest,
   type ImportRequest,
 } from "./importActions";
+import { canChooseCustomT3Home, shouldShowOtherMachineT3Hint } from "./t3ImportState";
 
 const AgentPicker = lazy(() => import("./FideAgentPicker"));
 
@@ -37,9 +42,17 @@ function ImportDialog({ request }: { request: ImportRequest }) {
   const { environmentId, workspaceRoot } = request;
   const { environments } = useEnvironments();
   const environment = environments.find((e) => e.environmentId === environmentId);
-  const { canImport, t3, query, checkingT3 } = useImportAvailability(environmentId);
+  const { canImport, canCheckT3, t3, query, checkingT3 } = useImportAvailability(environmentId);
   const [source, choose] = useState(request.source);
+  const [customFolderMode, setCustomFolderMode] = useState(false);
   const [busy, setBusy] = useState(false);
+  const allowCustom = canChooseCustomT3Home(request.allowCustomT3Home, canCheckT3);
+  const showOtherMachineHint = shouldShowOtherMachineT3Hint({
+    checked: canCheckT3,
+    isSuccess: query.isSuccess,
+    data: query.data,
+    error: query.error,
+  });
   const checkFolder = canImport && source === "choose" && !!workspaceRoot;
   const local = useEnvironmentQuery(
     checkFolder && t3 ? t3Scan({ environmentId, input: {} }) : null,
@@ -90,12 +103,15 @@ function ImportDialog({ request }: { request: ImportRequest }) {
               setBusy={setBusy}
             />
           </Suspense>
-        ) : environment && canImport && source === "t3" && t3 ? (
+        ) : environment && canImport && source === "t3" && (t3 || allowCustom) ? (
           <FideT3Picker
             environmentId={environmentId}
             label={environment.label}
             workspaceRoot={workspaceRoot}
             welcome={request.welcome === true}
+            allowCustomT3Home={allowCustom}
+            initialCustomFolder={customFolderMode || !t3}
+            defaultAvailable={t3}
             busy={busy}
             setBusy={setBusy}
             close={closeFideImport}
@@ -130,9 +146,52 @@ function ImportDialog({ request }: { request: ImportRequest }) {
                     {source === "t3" ? (
                       !failed.length && <p>T3 Code history is unavailable.</p>
                     ) : showT3 || showAgents ? (
-                      <FideImportSources t3={showT3} agents={showAgents} choose={choose} />
+                      <>
+                        <FideImportSources
+                          t3={showT3}
+                          agents={showAgents}
+                          choose={(next) => {
+                            setCustomFolderMode(false);
+                            choose(next);
+                          }}
+                        />
+                        {allowCustom ? (
+                          <div className="pt-2">
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={() => {
+                                setCustomFolderMode(true);
+                                choose("t3");
+                              }}
+                            >
+                              {showT3
+                                ? "Choose a different T3 Code folder…"
+                                : "Choose a T3 Code folder…"}
+                            </Button>
+                          </div>
+                        ) : null}
+                        {showOtherMachineHint ? <FideOtherMachineT3Hint className="pt-3" /> : null}
+                      </>
                     ) : (
-                      !failed.length && <p>No matching conversations found.</p>
+                      !failed.length && (
+                        <div className="space-y-3">
+                          <p>No matching conversations found.</p>
+                          {allowCustom ? (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={() => {
+                                setCustomFolderMode(true);
+                                choose("t3");
+                              }}
+                            >
+                              Choose a T3 Code folder…
+                            </Button>
+                          ) : null}
+                          {showOtherMachineHint ? <FideOtherMachineT3Hint /> : null}
+                        </div>
+                      )
                     )}
                   </>
                 )}

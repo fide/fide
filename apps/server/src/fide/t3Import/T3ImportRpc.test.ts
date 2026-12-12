@@ -62,8 +62,11 @@ it.effect("checks access before scanning, importing or enabling groups", () =>
     } as const;
     const viewer = yield* client([AuthOrchestrationReadScope]);
     yield* Effect.flip(viewer[available]({}));
+    yield* Effect.flip(viewer[available]({ t3Home: "/custom/t3" }));
     yield* Effect.flip(viewer[scan]({}));
+    yield* Effect.flip(viewer[scan]({ t3Home: "/custom/t3" }));
     yield* Effect.flip(viewer[run](input));
+    yield* Effect.flip(viewer[run]({ ...input, t3Home: "/custom/t3" }));
     const operator = yield* client([
       AuthAccessWriteScope,
       AuthFilesystemReadScope,
@@ -74,8 +77,8 @@ it.effect("checks access before scanning, importing or enabling groups", () =>
       { requiredPermission: AuthSettingsWriteScope },
     );
     expect(calls).toBe(0);
-    yield* operator[scan]({});
-    yield* operator[run](input);
+    yield* operator[scan]({ t3Home: "/custom/t3" });
+    yield* operator[run]({ ...input, t3Home: "/custom/t3" });
     expect(calls).toBe(2);
   }),
 );
