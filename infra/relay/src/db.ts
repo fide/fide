@@ -5,9 +5,11 @@ import * as Neon from "@alchemy.run/neon";
 import * as Alchemy from "alchemy";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import { relayDatabaseMode } from "./dbConfig.ts";
 
@@ -45,6 +47,12 @@ export const RelayDatabase = Effect.gen(function* () {
 
   const migrations = { dir: schema.out, table: "relay_migrations" };
   const mode = relayDatabaseMode(stage);
+  const neonOrgId = Option.getOrUndefined(
+    Option.filter(
+      yield* Config.option(Config.String("NEON_ORG_ID")),
+      (value) => value.trim().length > 0,
+    ),
+  )?.trim();
   const project =
     mode === "shared-database"
       ? yield* Neon.Project("RelayProject", {
@@ -53,6 +61,7 @@ export const RelayDatabase = Effect.gen(function* () {
           region: "aws-us-west-2",
           // Neon's free plan allows at most 6 hours of point-in-time history.
           historyRetentionSeconds: 6 * 60 * 60,
+          ...(neonOrgId ? { orgId: neonOrgId } : {}),
           migrations,
         }).pipe(RemovalPolicy.retain())
       : yield* Neon.Project.ref("RelayProject", { stage: "prod" });

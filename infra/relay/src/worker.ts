@@ -576,7 +576,7 @@ export const layer = Api.make(
         ),
     );
 
-    yield* Cloudflare.Workers.cron("*/5 * * * *", () =>
+    yield* Cloudflare.Workers.cron("0 * * * *", () =>
       Effect.all(
         [
           Effect.partition(
