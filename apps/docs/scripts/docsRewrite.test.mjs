@@ -18,7 +18,7 @@ NodeTest.test(
       toFideDocsText(
         "[Terms](https://t3.codes/terms-of-service) and [liability](https://t3.codes/terms-of-service#liability).",
       ),
-      "[Terms](https://fide.work/terms) and [liability](https://fide.work/terms#liability-limitation).",
+      "[Terms](https://fide.work/terms) and [liability](https://fide.work/terms#liability).",
     );
     NodeAssert.equal(
       toFideDocsText("Run `t3 up`, t3 workflow list, and t3 theme set nightfall."),

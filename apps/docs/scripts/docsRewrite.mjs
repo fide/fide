@@ -41,10 +41,6 @@ const DOCS_REWRITES = [
   [/\bfrom T3 or Effect\b/g, "from Fide or Effect"],
 
   // URLs (specific before general)
-  [
-    /https:\/\/(?:app\.)?t3\.codes\/terms-of-service\/?#liability\b/g,
-    "https://fide.work/terms#liability-limitation",
-  ],
   [/https:\/\/(?:app\.)?t3\.codes\/terms-of-service\b/g, "https://fide.work/terms"],
   [/https:\/\/app\.t3\.codes/g, "https://fide.work"],
   [/\bapp\.t3\.codes\b/g, "fide.work"],
