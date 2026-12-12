@@ -540,6 +540,10 @@
       "types": "./src/fide/env.ts",
       "import": "./src/fide/env.ts"
     },
+    "./fide/homeGuard": {
+      "types": "./src/fide/homeGuard.ts",
+      "import": "./src/fide/homeGuard.ts"
+    },
     "./fide/i18nFilter": {
       "types": "./src/fide/i18nFilter.ts",
       "import": "./src/fide/i18nFilter.ts"

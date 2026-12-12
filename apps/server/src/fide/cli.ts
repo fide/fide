@@ -1,7 +1,8 @@
-// @effect-diagnostics nodeBuiltinImport:off -- CLI entrypoint boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- CLI entrypoint boundary.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { applyFideEnvOverrides } from "@t3tools/shared/fide/env";
+import { isInsideStockT3Home } from "@t3tools/shared/fide/homeGuard";
 
 // T3's CLI finds its OAuth host by decoding a Clerk-format publishable key (base64 of `<host>$`).
 const FIDE_OAUTH_HOST = "auth.fide.work";
@@ -24,6 +25,10 @@ export function enableFideIdentity(): void {
 /** Test hook to restore the upstream T3 values after `enableFideIdentity()`. */
 export function setFideCliActiveForTest(active: boolean): void {
   fideCliActive = active;
+}
+
+export function isFideCliActive(): boolean {
+  return fideCliActive;
 }
 
 /** Preferred port when neither `--port` nor `T3CODE_PORT` was explicitly set. */
@@ -107,11 +112,7 @@ export function applyFideCliDefaults(
 ): void {
   enableFideIdentity();
   const inherited = env.T3CODE_HOME?.trim();
-  const stockHome = NodePath.join(homeDir, ".t3");
-  const isStockHome =
-    inherited !== undefined &&
-    (NodePath.resolve(inherited) === stockHome ||
-      NodePath.resolve(inherited).startsWith(stockHome + NodePath.sep));
+  const isStockHome = inherited !== undefined && isInsideStockT3Home(inherited, homeDir);
   env.T3CODE_HOME =
     env.FIDE_HOME?.trim() ||
     (inherited && !isStockHome ? inherited : NodePath.join(homeDir, ".fide"));

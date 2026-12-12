@@ -21,7 +21,7 @@ import * as Electron from "electron";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { applyFideEnvOverrides } from "@t3tools/shared/fide/env";
+import { prepareDesktopFideHome } from "./fide/desktopHomeGuard.ts";
 
 import * as DesktopIpc from "./ipc/DesktopIpc.ts";
 import * as ElectronApp from "./electron/ElectronApp.ts";
@@ -85,7 +85,9 @@ import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
 
-applyFideEnvOverrides(process.env);
+const desktopHomeCheck = prepareDesktopFideHome(process.env, NodeOS.homedir(), {
+  writeMarker: !process.argv.includes("--version"),
+});
 
 if (process.argv.includes("--version")) {
   try {
@@ -94,6 +96,11 @@ if (process.argv.includes("--version")) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "EPIPE") throw error;
   }
   Electron.app.exit(0);
+}
+
+if (!desktopHomeCheck.ok) {
+  Electron.dialog.showErrorBox("Fide cannot start", desktopHomeCheck.reason);
+  Electron.app.exit(1);
 }
 
 const layerDesktopEnvironment = Layer.unwrap(

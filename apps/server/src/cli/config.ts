@@ -27,6 +27,7 @@ import { readBootstrapEnvelope } from "../bootstrap.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { resolveDefaultPort } from "../fide/cli.ts";
+import { assertFideServerHome } from "../fide/homeGuard.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
@@ -345,6 +346,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const cwd = path.resolve(yield* expandHomePath(rawCwd));
   const derivedPaths = yield* ServerConfig.deriveServerPaths(baseDir, devUrl, {
     baseDirIsExplicit: Option.isSome(explicitBaseDir),
+  });
+  yield* assertFideServerHome({
+    baseDir,
+    dbPath: derivedPaths.dbPath,
+    writeMarker: options?.prepareDirectories !== false,
   });
   // An interactive CLI must not start over a discovered server. Lifetime locking
   // and supervisor handoff are separate; this preflight cannot arbitrate two starts.

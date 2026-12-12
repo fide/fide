@@ -78,7 +78,7 @@ export const renderCliShim = (input: {
     `export T3CODE_CLI_PATH=${shellWord(input.shimPath)}`,
     `home=${shellWord(input.t3Home)}`,
     'export T3CODE_HOME="${T3CODE_HOME:-$home}"',
-    // The CLI ignores T3CODE_HOME (T3 Code exports it to its terminals) and reads FIDE_HOME.
+    // FIDE_HOME wins; T3CODE_HOME inside ~/.t3 is ignored and any unmarked T3 Code home is refused.
     'export FIDE_HOME="${FIDE_HOME:-$home}"',
     "export ELECTRON_RUN_AS_NODE=1",
     `app=${shellWord(target.kind === "appimage" ? target.appImage : target.executable)}`,
