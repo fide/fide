@@ -98,11 +98,9 @@ jobs:
         shell: bash
         env:
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
-          RUN_STARTED_AT: ${{ github.run_started_at }}
         run: |
           set -euo pipefail
-          # Parse run_started_at via Node so BSD date on macOS and UTC-midnight waits cannot drift the version.
-          nightly_date="$(node -e 'process.stdout.write(process.env.RUN_STARTED_AT.slice(0, 10).replaceAll("-", ""))')"
+          nightly_date="$(date -u +%Y%m%d)"
           node scripts/resolve-nightly-release.ts \
             --channel "$RELEASE_CHANNEL" \
             --date "$nightly_date" \
