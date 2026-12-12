@@ -27,9 +27,10 @@ This repository contains the MIT-licensed core workspace: client, server, plugin
 
 This repository is open source under the MIT license for inspection, self-hosting, and auditing. While Fide is maintained by a single contributor, we are not accepting external pull requests yet. See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-## License and trademarks
+## License, legal, and trademarks
 
 - Fide is an unofficial, independent fork of [T3 Code](https://github.com/pingdotgg/t3code). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
 - Source code is licensed under the [MIT License](./LICENSE).
 - Fide branding and trademarks are governed by [TRADEMARK.md](./TRADEMARK.md).
+- Legal and security policies: [Terms of Service](./legal/terms.md) ([fide.work/terms](https://fide.work/terms)), [Privacy Policy](./legal/privacy.md) ([fide.work/privacy](https://fide.work/privacy)), and [Security Policy](./legal/security.md) ([fide.work/security](https://fide.work/security)).
 - See the [T3 Code trademark policy](https://github.com/pingdotgg/t3code/blob/main/TRADEMARK.md) for upstream T3 marks and the [icon source notes](./assets/README.md) for how Fide uses its own artwork.

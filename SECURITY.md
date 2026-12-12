@@ -1,7 +1,7 @@
 # Security
 
 Report vulnerabilities to [security@fide.work](mailto:security@fide.work). The
-[security policy](.github/SECURITY.md) covers disclosure.
+[security policy](legal/security.md) ([fide.work/security](https://fide.work/security)) covers disclosure and safe harbor.
 
 Fide is built on T3 Code and inherits the security model below—read `fide` CLI,
 `~/.fide/userdata`, and Fide Connect where the upstream threat model names T3
