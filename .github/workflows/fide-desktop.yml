@@ -1,19 +1,83 @@
-name: Fide desktop preview
+name: Fide desktop
 
-on: workflow_dispatch
+on:
+  schedule:
+    # Daily UTC run off minute zero, when GitHub scheduled queues are busiest.
+    - cron: "17 11 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release channel"
+        required: false
+        default: preview
+        type: choice
+        options:
+          - preview
+          - nightly
+
+concurrency:
+  group: fide-desktop-${{ (github.event_name == 'schedule' || inputs.channel == 'nightly') && 'nightly' || 'preview' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  prepare:
+    name: Prepare desktop release
+    if: github.repository == 'fide/fide' && github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.PAUSE_NIGHTLY != 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release_channel: ${{ steps.check.outputs.release_channel }}
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Checkout release scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - id: check
+        name: Decide release channel and schedule gate
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          DISPATCH_CHANNEL: ${{ inputs.channel }}
+        with:
+          retries: 3
+          script: |
+            const {
+              assertReleaseSource,
+              shouldReleaseNightly,
+            } = require('./.github/scripts/check-nightly-release.cjs');
+
+            const releaseChannel = context.eventName === 'schedule'
+              ? 'nightly'
+              : (process.env.DISPATCH_CHANNEL || 'preview');
+
+            await assertReleaseSource({ github, context, releaseChannel });
+
+            // Manual runs skip the six-hour gap so back-to-back nightly tests work.
+            const shouldBuild = context.eventName === 'schedule'
+              ? await shouldReleaseNightly({ github, context, core })
+              : true;
+
+            core.setOutput('release_channel', releaseChannel);
+            core.setOutput('should_build', String(shouldBuild));
+
   macos-arm64:
-    name: Build Apple Silicon DMG
-    if: github.ref == 'refs/heads/main'
+    name: Build Apple Silicon desktop
+    needs: [prepare]
+    if: needs.prepare.result == 'success' && needs.prepare.outputs.should_build == 'true'
     environment: desktop-signing
     runs-on: macos-26
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      short_sha: ${{ steps.version.outputs.short_sha }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
@@ -29,14 +93,31 @@ jobs:
       - name: Prepare Rust target
         run: rustup target add aarch64-apple-darwin
 
-      - name: Build, sign, and notarize DMG
+      - id: version
+        name: Resolve release version
+        shell: bash
+        env:
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          RUN_STARTED_AT: ${{ github.run_started_at }}
+        run: |
+          set -euo pipefail
+          # Parse run_started_at via Node so BSD date on macOS and UTC-midnight waits cannot drift the version.
+          nightly_date="$(node -e 'process.stdout.write(process.env.RUN_STARTED_AT.slice(0, 10).replaceAll("-", ""))')"
+          node scripts/resolve-nightly-release.ts \
+            --channel "$RELEASE_CHANNEL" \
+            --date "$nightly_date" \
+            --run-number "$GITHUB_RUN_NUMBER" \
+            --sha "$GITHUB_SHA" \
+            --github-output
+
+      - name: Build, sign, and notarize desktop
         shell: bash
         env:
           # Public stable Fide Cloud addresses, the same ones the fide.work release builds with.
           VITE_CONVEX_URL: https://tremendous-dalmatian-66.convex.cloud
           VITE_HOSTED_APP_URL: https://fide.work
           VITE_T3CODE_RELAY_URL: https://relay.fide.work
-          T3CODE_TELEMETRY_CHANNEL: preview
+          T3CODE_TELEMETRY_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
           T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_URL }}
           T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_DATASET }}
           T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: ${{ secrets.FIDE_RELAY_CLIENT_OTLP_TRACES_TOKEN }}
@@ -48,7 +129,10 @@ jobs:
           APPLE_API_KEY_PEM: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+          OUTPUT_DIR: ${{ runner.temp }}/fide-desktop-${{ needs.prepare.outputs.release_channel }}
         run: |
+          set -euo pipefail
           for name in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_PEM APPLE_API_KEY_ID APPLE_API_ISSUER T3CODE_RELAY_CLIENT_OTLP_TRACES_URL T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing required secret or variable $name in desktop-signing."
@@ -62,15 +146,13 @@ jobs:
           unset APPLE_API_KEY_PEM
           export APPLE_API_KEY="$key_file"
 
-          version="$(node -p 'require("./apps/server/package.json").version')"
-          date_stamp="$(date -u +%Y%m%d)"
           pnpm dist:desktop:dmg:arm64 --signed \
-            --build-version "$version-preview.$date_stamp.$GITHUB_RUN_NUMBER" \
-            --output-dir "$RUNNER_TEMP/fide-desktop-preview"
+            --build-version "$BUILD_VERSION" \
+            --output-dir "$OUTPUT_DIR"
           unset CSC_LINK CSC_KEY_PASSWORD
 
           shopt -s nullglob
-          dmgs=("$RUNNER_TEMP/fide-desktop-preview/"*.dmg)
+          dmgs=("$OUTPUT_DIR/"*.dmg)
           if [[ ${#dmgs[@]} != 1 ]]; then
             echo '::error::Expected exactly one DMG to notarize.'
             exit 1
@@ -94,10 +176,230 @@ jobs:
           xcrun stapler staple "$dmg"
           xcrun stapler validate "$dmg"
 
-      - name: Upload DMG
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - name: Launch smoke check
+        shell: bash
+        env:
+          OUTPUT_DIR: ${{ runner.temp }}/fide-desktop-${{ needs.prepare.outputs.release_channel }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=("$OUTPUT_DIR/"*.dmg)
+          mount="$RUNNER_TEMP/desktop-launch-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmgs[0]}"
+          trap 'hdiutil detach "$mount" -force >/dev/null || true' EXIT
+          apps=("$mount/"*.app)
+          app="${apps[0]}"
+          executable="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")"
+          node scripts/smoke-desktop-app.ts \
+            --artifacts-dir "$RUNNER_TEMP/desktop-launch-check" \
+            --executable "$app/Contents/MacOS/$executable"
+
+      - name: Upload launch smoke check output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-launch-check-macos-arm64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/desktop-launch-check
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stage upload files
+        shell: bash
+        env:
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          OUTPUT_DIR: ${{ runner.temp }}/fide-desktop-${{ needs.prepare.outputs.release_channel }}
+          STAGE_DIR: ${{ runner.temp }}/release-assets
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+
+          dmgs=("$OUTPUT_DIR/"*.dmg)
+          zips=("$OUTPUT_DIR/"*.zip)
+          if [[ ${#dmgs[@]} != 1 || ${#zips[@]} != 1 ]]; then
+            echo "::error::Expected 1 DMG and 1 ZIP in $OUTPUT_DIR."
+            exit 1
+          fi
+          cp "${dmgs[0]}" "${zips[0]}" "$STAGE_DIR/"
+
+          if [[ "$RELEASE_CHANNEL" == "nightly" ]]; then
+            zip_blockmaps=("$OUTPUT_DIR/"*.zip.blockmap)
+            manifest="$OUTPUT_DIR/nightly-mac.yml"
+            if [[ ${#zip_blockmaps[@]} != 1 || ! -f "$manifest" ]]; then
+              echo "::error::Expected 1 *.zip.blockmap and nightly-mac.yml in $OUTPUT_DIR."
+              exit 1
+            fi
+            # DMG stapling invalidates *.dmg.blockmap; macOS updates install from the zip only.
+            cp "${zip_blockmaps[0]}" "$manifest" "$STAGE_DIR/"
+
+            ZIP_PATH="$STAGE_DIR/$(basename "${zips[0]}")" MANIFEST_PATH="$STAGE_DIR/nightly-mac.yml" node -e '
+              const crypto = require("node:crypto");
+              const fs = require("node:fs");
+              const sha512 = crypto.createHash("sha512").update(fs.readFileSync(process.env.ZIP_PATH)).digest("base64");
+              const manifest = fs.readFileSync(process.env.MANIFEST_PATH, "utf8");
+              if (!manifest.includes(`sha512: ${sha512}`)) {
+                console.error("nightly-mac.yml sha512 does not match the staged zip.");
+                process.exit(1);
+              }
+            '
+          fi
+          ls -la "$STAGE_DIR"
+
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fide-macos-arm64-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/fide-desktop-preview/*.dmg
+          path: ${{ runner.temp }}/release-assets/*
           if-no-files-found: error
           retention-days: 7
+          compression-level: 0
+
+  publish:
+    name: Publish GitHub release
+    needs: [prepare, macos-arm64]
+    if: needs.prepare.result == 'success' && needs.prepare.outputs.should_build == 'true' && needs.macos-arm64.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Download desktop artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fide-macos-arm64-${{ github.run_attempt }}
+          path: release-assets
+
+      - name: Refuse updater metadata on preview releases
+        if: needs.prepare.outputs.release_channel == 'preview'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob extglob
+          updater_files=(release-assets/!(builder-debug).yml release-assets/*.blockmap)
+          if [[ ${#updater_files[@]} -ne 0 ]]; then
+            printf 'Preview releases must not carry updater metadata, found: %s\n' "${updater_files[*]}" >&2
+            exit 1
+          fi
+
+      - name: Check nightly order
+        if: needs.prepare.outputs.release_channel == 'nightly'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RELEASE_TAG: ${{ needs.macos-arm64.outputs.tag }}
+        with:
+          retries: 3
+          script: |
+            const { assertNightlyOrder } = require('./.github/scripts/check-nightly-release.cjs');
+            await assertNightlyOrder({ github, context, tag: process.env.RELEASE_TAG });
+
+      - name: Create draft preview release
+        if: needs.prepare.outputs.release_channel == 'preview'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.macos-arm64.outputs.tag }}
+          VERSION: ${{ needs.macos-arm64.outputs.version }}
+          SHORT_SHA: ${{ needs.macos-arm64.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" release-assets/* \
+            --draft \
+            --prerelease \
+            --latest=false \
+            --target "$GITHUB_SHA" \
+            --title "Fide Preview $VERSION ($SHORT_SHA)" \
+            --notes "Preview test build from \`$GITHUB_SHA\`. Do not publish this draft; preview builds carry no update feed."
+
+      - name: Create and publish nightly release
+        if: needs.prepare.outputs.release_channel == 'nightly'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.macos-arm64.outputs.tag }}
+          VERSION: ${{ needs.macos-arm64.outputs.version }}
+          SHORT_SHA: ${{ needs.macos-arm64.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          # Create as a draft so every asset uploads before updaters can see the release.
+          gh release create "$RELEASE_TAG" release-assets/* \
+            --draft \
+            --prerelease \
+            --latest=false \
+            --target "$GITHUB_SHA" \
+            --title "Fide Nightly $VERSION ($SHORT_SHA)" \
+            --generate-notes
+          gh release edit "$RELEASE_TAG" --draft=false
+
+  # Repair the public pointer even on scheduled ticks that skip publication.
+  update_feed:
+    name: Check the update feed
+    needs: [prepare, publish]
+    if: ${{ !cancelled() && github.repository == 'fide/fide' && github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && vars.PAUSE_NIGHTLY != 'true') || needs.prepare.outputs.release_channel == 'nightly') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - id: feed
+        name: Read the update feed
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          retries: 3
+          script: |
+            const { readNightlyUpdateFeed } = require('./.github/scripts/check-nightly-release.cjs');
+            const { tag, pointerTag, feedNightly, feedTags } = await readNightlyUpdateFeed({ github, context });
+            if (!tag) return;
+            core.info(`Newest nightly: ${tag}. Pointer: ${pointerTag}. Feed: ${feedTags?.join(', ')}.`);
+            core.setOutput('tag', tag);
+            core.setOutput('pointer_stale', String(pointerTag !== tag));
+            if (!feedTags) {
+              core.warning('Could not read releases.atom.');
+            } else if (feedNightly !== tag) {
+              core.warning(`Older updaters see ${feedNightly ?? 'no nightly'} first in releases.atom. Expected ${tag}.`);
+            }
+
+      - name: Point the update feed at the newest nightly
+        if: steps.feed.outputs.pointer_stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.feed.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq '{tag_name, name, body}' > nightly.json
+          gh release view update-feed > /dev/null 2>&1 ||
+            gh release create update-feed --prerelease --latest=false --title "Update feed" \
+              --notes "The desktop updater reads this release to find the newest nightly. Do not delete it."
+          gh release upload update-feed nightly.json --clobber
+
+      - name: Keep the update feed release public and never latest
+        if: steps.feed.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit update-feed --draft=false --prerelease --latest=false
+
+      - name: Verify the public nightly pointer after repair
+        if: steps.feed.outputs.pointer_stale == 'true'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RELEASE_TAG: ${{ steps.feed.outputs.tag }}
+        with:
+          script: |
+            const { readNightlyPointer } = require('./.github/scripts/check-nightly-release.cjs');
+            await readNightlyPointer({ context, expectedTag: process.env.RELEASE_TAG });
