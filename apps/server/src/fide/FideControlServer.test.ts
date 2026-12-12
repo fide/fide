@@ -18,7 +18,7 @@ import { createRequestHandler, maxRequestBodyBytes } from "./requestServer.ts";
 import { generateSigningKey, signMessage, verifyMessage } from "./signatures.ts";
 
 describe("FideControlServer", () => {
-  it("defaults `fide` to Fide's home, relay, sign-in and no upstream telemetry", () => {
+  it("defaults `fide` to Fide's home, relay, sign-in and telemetry ingest", () => {
     const env: Record<string, string | undefined> = {};
     applyFideCliDefaults(env, "/home/tester");
     expect(env).toEqual({
@@ -27,7 +27,8 @@ describe("FideControlServer", () => {
       T3CODE_HOSTED_APP_URL: "https://fide.work",
       T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "fide-cli",
       T3CODE_CLERK_PUBLISHABLE_KEY: expect.stringMatching(/^pk_live_/),
-      T3CODE_TELEMETRY_ENABLED: "false",
+      T3CODE_TELEMETRY_HOST: "https://ingest.fide.work",
+      T3CODE_TELEMETRY_KEY: "phc_qD86Dd44vXksciza88PRpJTF5CtQoVgF9H3Rk8jMGqrr",
     });
     expect(clerkFrontendApiUrlFromPublishableKey(env.T3CODE_CLERK_PUBLISHABLE_KEY!)).toMatch(
       /^https:\/\/[^/]+$/,

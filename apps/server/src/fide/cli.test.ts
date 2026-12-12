@@ -68,10 +68,29 @@ describe("fide CLI defaults", () => {
     expect(env.T3CODE_HOME).toBe("/home/tester/.fide");
     expect(env.T3CODE_RELAY_URL).toBe("https://relay.fide.work");
     expect(env.T3CODE_HOSTED_APP_URL).toBe("https://fide.work");
-    expect(env.T3CODE_TELEMETRY_ENABLED).toBe("false");
+    expect(env.T3CODE_TELEMETRY_HOST).toBe("https://ingest.fide.work");
+    expect(env.T3CODE_TELEMETRY_KEY).toBe("phc_qD86Dd44vXksciza88PRpJTF5CtQoVgF9H3Rk8jMGqrr");
+    expect(env.T3CODE_TELEMETRY_ENABLED).toBeUndefined();
     expect(env.T3CODE_PORT).toBeUndefined();
     expect(resolveDefaultPort(3773)).toBe(FIDE_DEFAULT_PORT);
     expect(cliBinaryName()).toBe("fide");
+  });
+
+  it("keeps Fide ingest defaults active when telemetry is opted in or out without touching upstream ingest", () => {
+    const optedIn: Record<string, string | undefined> = { FIDE_TELEMETRY_ENABLED: "true" };
+    applyFideCliDefaults(optedIn, "/home/tester");
+    expect(optedIn.T3CODE_TELEMETRY_ENABLED).toBe("true");
+    expect(optedIn.T3CODE_TELEMETRY_HOST).toBe("https://ingest.fide.work");
+    expect(optedIn.T3CODE_TELEMETRY_KEY).toBe("phc_qD86Dd44vXksciza88PRpJTF5CtQoVgF9H3Rk8jMGqrr");
+
+    const optedOutFide: Record<string, string | undefined> = { FIDE_TELEMETRY_ENABLED: "false" };
+    applyFideCliDefaults(optedOutFide, "/home/tester");
+    expect(optedOutFide.T3CODE_TELEMETRY_ENABLED).toBe("false");
+    expect(optedOutFide.T3CODE_TELEMETRY_HOST).toBe("https://ingest.fide.work");
+
+    const optedOutT3: Record<string, string | undefined> = { T3CODE_TELEMETRY_ENABLED: "false" };
+    applyFideCliDefaults(optedOutT3, "/home/tester");
+    expect(optedOutT3.T3CODE_TELEMETRY_ENABLED).toBe("false");
   });
 
   it("ignores ambient T3CODE_HOME so fide never accidentally touches ~/.t3, while honoring FIDE_HOME", () => {
@@ -116,28 +135,49 @@ describe("fide CLI defaults", () => {
       FIDE_GROK_PROBE_TIMEOUT_MS: "15000",
       FIDE_WORKFLOWS: "true",
       FIDE_OTLP_TRACES_URL: "http://collector:4318/v1/traces",
+      FIDE_TELEMETRY_HOST: "https://ingest.fide.work",
+      FIDE_TELEMETRY_KEY: "phc_fide_test_key",
+      FIDE_TELEMETRY_FLUSH_BATCH_SIZE: "50",
+      FIDE_TRACE_MIN_LEVEL: "Debug",
+      FIDE_RELAY_CLIENT_OTLP_TRACES_URL: "https://api.axiom.co/v1/traces",
+      FIDE_RELAY_CLIENT_OTLP_TRACES_DATASET: "fide-relay-traces",
+      FIDE_RELAY_CLIENT_OTLP_TRACES_TOKEN: "xaat-test",
     };
     applyFideCliDefaults(fideOnly, "/home/tester");
     expect(fideOnly.T3CODE_CURSOR_PROBE_TIMEOUT_MS).toBe("15000");
     expect(fideOnly.T3CODE_WORKFLOWS).toBe("true");
     expect(fideOnly.T3CODE_OTLP_TRACES_URL).toBe("http://collector:4318/v1/traces");
+    expect(fideOnly.T3CODE_TELEMETRY_HOST).toBe("https://ingest.fide.work");
+    expect(fideOnly.T3CODE_TELEMETRY_KEY).toBe("phc_fide_test_key");
+    expect(fideOnly.T3CODE_TELEMETRY_FLUSH_BATCH_SIZE).toBe("50");
+    expect(fideOnly.T3CODE_TRACE_MIN_LEVEL).toBe("Debug");
+    expect(fideOnly.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL).toBe("https://api.axiom.co/v1/traces");
+    expect(fideOnly.T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET).toBe("fide-relay-traces");
+    expect(fideOnly.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN).toBe("xaat-test");
 
     const t3Only: Record<string, string | undefined> = {
       T3CODE_CURSOR_PROBE_TIMEOUT_MS: "9000",
       T3CODE_PORT_DISCOVERY: "false",
+      T3CODE_TELEMETRY_HOST: "https://t3-compat.example",
+      T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: "compat-dataset",
     };
     applyFideCliDefaults(t3Only, "/home/tester");
     expect(t3Only.T3CODE_CURSOR_PROBE_TIMEOUT_MS).toBe("9000");
     expect(t3Only.T3CODE_PORT_DISCOVERY).toBe("false");
+    expect(t3Only.T3CODE_TELEMETRY_HOST).toBe("https://t3-compat.example");
+    expect(t3Only.T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET).toBe("compat-dataset");
 
     const both: Record<string, string | undefined> = {
       FIDE_GROK_PROBE_TIMEOUT_MS: "20000",
       T3CODE_CURSOR_PROBE_TIMEOUT_MS: "5000",
+      FIDE_TELEMETRY_HOST: "https://ingest.fide.work",
+      T3CODE_TELEMETRY_HOST: "https://ingest.t3.codes",
       FIDE_BOOTSTRAP_FD: "99",
       FIDE_MODE: "desktop",
       FIDE_DESKTOP_WS_URL: "ws://bad",
     };
     applyFideCliDefaults(both, "/home/tester");
+    expect(both.T3CODE_TELEMETRY_HOST).toBe("https://ingest.fide.work");
     expect(both.T3CODE_CURSOR_PROBE_TIMEOUT_MS).toBe("20000");
     expect(both.T3CODE_BOOTSTRAP_FD).toBeUndefined();
     expect(both.T3CODE_MODE).toBeUndefined();

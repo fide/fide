@@ -36,15 +36,22 @@ jobs:
           VITE_CONVEX_URL: https://tremendous-dalmatian-66.convex.cloud
           VITE_HOSTED_APP_URL: https://fide.work
           VITE_T3CODE_RELAY_URL: https://relay.fide.work
+          T3CODE_TELEMETRY_CHANNEL: preview
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_URL }}
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_DATASET }}
+          T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: ${{ secrets.FIDE_RELAY_CLIENT_OTLP_TRACES_TOKEN }}
+          VITE_RELAY_OTLP_TRACES_URL: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_URL }}
+          VITE_RELAY_OTLP_TRACES_DATASET: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_DATASET }}
+          VITE_RELAY_OTLP_TRACES_TOKEN: ${{ secrets.FIDE_RELAY_CLIENT_OTLP_TRACES_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_API_KEY_PEM: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_PEM APPLE_API_KEY_ID APPLE_API_ISSUER; do
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_PEM APPLE_API_KEY_ID APPLE_API_ISSUER T3CODE_RELAY_CLIENT_OTLP_TRACES_URL T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing signing credential $name in desktop-signing."
+              echo "::error::Missing required secret or variable $name in desktop-signing."
               exit 1
             fi
           done

@@ -91,12 +91,13 @@ const FIDE_ENV_DEFAULTS: Readonly<Record<string, string>> = {
   T3CODE_HOSTED_APP_URL: "https://fide.work",
   T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "fide-cli",
   T3CODE_CLERK_PUBLISHABLE_KEY: `pk_live_${Buffer.from(`${FIDE_OAUTH_HOST}$`).toString("base64")}`,
-  T3CODE_TELEMETRY_ENABLED: "false",
+  T3CODE_TELEMETRY_HOST: "https://ingest.fide.work",
+  T3CODE_TELEMETRY_KEY: "phc_qD86Dd44vXksciza88PRpJTF5CtQoVgF9H3Rk8jMGqrr",
 };
 
 /**
- * Points every invocation at Fide instead of stock T3 Code: `~/.fide` state, the Fide relay and
- * sign-in, and no upstream telemetry. `FIDE_HOME` wins. A `T3CODE_HOME` inside `~/.t3` is ignored,
+ * Points every invocation at Fide instead of stock T3 Code: `~/.fide` state, the Fide relay,
+ * sign-in, and telemetry ingest. `FIDE_HOME` wins. A `T3CODE_HOME` inside `~/.t3` is ignored,
  * because T3 Code exports its home to child shells and `fide` must never write there; any other
  * `T3CODE_HOME` is a home Fide's own launchers, services or tests chose, so it is kept.
  */
