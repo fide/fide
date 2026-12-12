@@ -15,6 +15,7 @@ Change **Settings → About → Update track** to switch connected machines toge
 
 - Moving a background service to an older Stable release requires running `fide update --channel stable --allow-downgrade` on that host.
 - A switch is blocked if the machine's database has schema changes the target track doesn't support yet.
+- The desktop app receives updates from the **Nightly** track until the first Stable desktop release ships.
 
 ## Continue threads after restarts
 
@@ -25,9 +26,9 @@ Change **Settings → About → Update track** to switch connected machines toge
 
 ## Update a connected server manually
 
-| Situation                          | Action                                                                                                     |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Cloud sandbox / background service | Click **Update server** in **Settings → Environments**.                                                    |
+| Situation                          | Action                                                                                                                      |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Cloud sandbox / background service | Click **Update server** in **Settings → Environments**.                                                                     |
 | Installed `fide` CLI               | Run `fide update` (or `fide update <version>`) on the host, then `fide service restart` if you declined the restart prompt. |
 
 The `fide` CLI checks Fide's release feed (`https://releases.fide.work/cli`) directly, and cloud sandboxes support one-click remote updates from **Settings → Environments**.
