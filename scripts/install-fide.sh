@@ -201,7 +201,7 @@ fi
 case "$version" in *[!0-9a-zA-Z.-]*) fail "invalid Fide version" ;; esac
 printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(nightly|preview)\.[0-9]{8}\.[0-9]+)?$' || fail "invalid Fide version: $version"
 
-stem="t3-${version}-${platform}-${arch}"
+stem="fide-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"
 versions_dir="${t3_home}/runtime/versions"
 target_dir="${versions_dir}/${version}"

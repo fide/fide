@@ -323,14 +323,14 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.version }}
           CLI_OUT_DIR: ${{ runner.temp }}/cli-darwin-arm64
         run: |
-          archive="$CLI_OUT_DIR/t3-$APP_VERSION-darwin-arm64.tar.gz"
+          archive="$CLI_OUT_DIR/fide-$APP_VERSION-darwin-arm64.tar.gz"
           node scripts/smoke-cli-archive.ts --archive "$archive" --expect-version "$APP_VERSION"
 
       - name: Upload darwin-arm64 CLI archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fide-cli-darwin-arm64-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/cli-darwin-arm64/t3-*-darwin-arm64.tar.gz
+          path: ${{ runner.temp }}/cli-darwin-arm64/fide-*-darwin-arm64.tar.gz
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -415,14 +415,14 @@ jobs:
             --version "$APP_VERSION" \
             --output-dir "$CLI_OUT_DIR" \
             --resource-monitor-dir "$MONITOR_DIR"
-          archive="$CLI_OUT_DIR/t3-$APP_VERSION-$PLATFORM_KEY.tar.gz"
+          archive="$CLI_OUT_DIR/fide-$APP_VERSION-$PLATFORM_KEY.tar.gz"
           node scripts/smoke-cli-archive.ts --archive "$archive" --expect-version "$APP_VERSION"
 
       - name: Upload ${{ matrix.platform_key }} CLI archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fide-cli-${{ matrix.platform_key }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/cli-${{ matrix.platform_key }}/t3-*-${{ matrix.platform_key }}.tar.gz
+          path: ${{ runner.temp }}/cli-${{ matrix.platform_key }}/fide-*-${{ matrix.platform_key }}.tar.gz
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -467,7 +467,7 @@ jobs:
           cd release-assets
           : > SHA256SUMS
           for target in "${targets[@]}"; do
-            archive="t3-$VERSION-$target.tar.gz"
+            archive="fide-$VERSION-$target.tar.gz"
             if [[ ! -f "$archive" ]]; then
               echo "::error::Missing expected CLI archive $archive."
               exit 1
@@ -557,7 +557,7 @@ jobs:
           trap 'rm -rf "$verify_dir"' EXIT
           curl -fsSL "$base/SHA256SUMS" -o "$verify_dir/SHA256SUMS"
           for target in "${targets[@]}"; do
-            archive="t3-$VERSION-$target.tar.gz"
+            archive="fide-$VERSION-$target.tar.gz"
             curl -fsSL "$base/$archive" -o "$verify_dir/$archive"
           done
           (cd "$verify_dir" && sha256sum -c SHA256SUMS)

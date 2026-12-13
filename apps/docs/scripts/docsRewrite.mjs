@@ -61,6 +61,7 @@ const DOCS_REWRITES = [
   [/\bT3CODE_OTLP_\*_URL\b/g, "FIDE_OTLP_*_URL"],
   [/\bt3_(thread|worktree|project)_([a-z_]+)\b/g, "fide_$1_$2"],
   [/\bt3-workflows\b/g, "fide-workflows"],
+  [/`t3-\*` archives/g, "`fide-*` archives"],
   [/\(\.\/t3-connect-troubleshooting\.md\b/g, "(./fide-connect-troubleshooting.md"],
   [/https:\/\/it\.example\.com\/t3\b/g, "https://it.example.com/fide"],
   [/https:\/\/updates\.example\.com\/t3code\//g, "https://updates.example.com/fide/"],

@@ -52,9 +52,9 @@ NodeTest.test(
     );
     NodeAssert.equal(
       toFideDocsText(
-        "Use `t3_thread_launch`, `t3_worktree_handoff`, `t3_project_list`, `t3-workflows`, and [troubleshooting](./t3-connect-troubleshooting.md).",
+        "Use `t3_thread_launch`, `t3_worktree_handoff`, `t3_project_list`, `t3-workflows`, `t3-*` archives, and [troubleshooting](./t3-connect-troubleshooting.md).",
       ),
-      "Use `fide_thread_launch`, `fide_worktree_handoff`, `fide_project_list`, `fide-workflows`, and [troubleshooting](./fide-connect-troubleshooting.md).",
+      "Use `fide_thread_launch`, `fide_worktree_handoff`, `fide_project_list`, `fide-workflows`, `fide-*` archives, and [troubleshooting](./fide-connect-troubleshooting.md).",
     );
     NodeAssert.equal(
       toFideDocsText('Schema: "https://t3.codes/schema/t3.json"'),
