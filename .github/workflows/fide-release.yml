@@ -108,10 +108,11 @@ jobs:
           RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
         run: |
           set -euo pipefail
+          # fide-desktop.yml reached run 12 before renaming to fide-release.yml; keep run numbers monotonic.
           node scripts/resolve-nightly-release.ts \
             --channel "$RELEASE_CHANNEL" \
             --date "$RELEASE_DATE" \
-            --run-number "$GITHUB_RUN_NUMBER" \
+            --run-number "$((GITHUB_RUN_NUMBER + 12))" \
             --sha "$GITHUB_SHA" \
             --github-output
 
@@ -378,10 +379,11 @@ jobs:
           RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
         run: |
           set -euo pipefail
+          # fide-desktop.yml reached run 12 before renaming to fide-release.yml; keep run numbers monotonic.
           node scripts/resolve-nightly-release.ts \
             --channel "$RELEASE_CHANNEL" \
             --date "$RELEASE_DATE" \
-            --run-number "$GITHUB_RUN_NUMBER" \
+            --run-number "$((GITHUB_RUN_NUMBER + 12))" \
             --sha "$GITHUB_SHA" \
             --github-output
 
