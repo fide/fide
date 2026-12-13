@@ -20,7 +20,11 @@ const isMcpClientAccess = Schema.is(AuthMcpClientAccess);
 export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fideT3ImportAvailable]: AuthAccessWriteScope,
   [WS_METHODS.fideT3ImportScan]: AuthAccessWriteScope,
+  [WS_METHODS.fideT3ImportCounts]: AuthAccessWriteScope,
+  [WS_METHODS.fideT3ImportListThreads]: AuthAccessWriteScope,
   [WS_METHODS.fideT3ImportRun]: AuthAccessWriteScope,
+  // Provenance of a thread the caller can already read, so it needs no import permission.
+  [WS_METHODS.fideT3ImportThreadOrigin]: AuthOrchestrationReadScope,
   // Installing a plugin chooses commands for the host to run, as saving a project script does.
   // The list and overlaps use the write scope too: no AuthSettingsReadScope exists, and it powers Settings > Plugins.
   [WS_METHODS.fidePluginsList]: AuthSettingsWriteScope,
@@ -89,6 +93,8 @@ export const fideRequiredScopes = (
   if (
     method === WS_METHODS.fideT3ImportAvailable ||
     method === WS_METHODS.fideT3ImportScan ||
+    method === WS_METHODS.fideT3ImportCounts ||
+    method === WS_METHODS.fideT3ImportListThreads ||
     method === WS_METHODS.fideT3ImportRun
   ) {
     const scopes: AuthEnvironmentScope[] = [
@@ -97,13 +103,15 @@ export const fideRequiredScopes = (
       AuthOrchestrationReadScope,
       AuthOrchestrationOperateScope,
     ];
-    return method === WS_METHODS.fideT3ImportRun &&
+    if (
+      method === WS_METHODS.fideT3ImportRun &&
       typeof payload === "object" &&
       payload !== null &&
-      "enableThreadGroups" in payload &&
-      payload.enableThreadGroups === true
-      ? [...scopes, AuthSettingsWriteScope]
-      : scopes;
+      "settings" in payload &&
+      payload.settings !== undefined
+    )
+      return [...scopes, AuthSettingsWriteScope, AuthProvidersManageScope];
+    return scopes;
   }
   if (method === WS_METHODS.fidePluginsMoveNativeMcpToFide) {
     const copy =

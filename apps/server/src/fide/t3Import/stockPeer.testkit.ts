@@ -4,6 +4,7 @@ import { expect } from "@effect/vitest";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   OrchestrationV2Command,
+  OrchestrationV2ThreadStreamItem,
   OrchestrationV2ThreadShellJson,
   OrchestrationV2TurnItemJson,
 } from "@t3tools/contracts";
@@ -36,6 +37,7 @@ function loadPeer(root: string) {
         ).toBe(true);
       }
     },
+    streamItem: roundTrip(OrchestrationV2ThreadStreamItem, stock.OrchestrationV2ThreadStreamItem),
     command: roundTrip(OrchestrationV2Command, stock.OrchestrationV2Command),
     thread: roundTrip(OrchestrationV2ThreadShellJson, stock.OrchestrationV2ThreadShellJson),
     message: roundTrip(OrchestrationV2TurnItemJson, stock.OrchestrationV2TurnItemJson),

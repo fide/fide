@@ -3,14 +3,14 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import * as Option from "effect/Option";
 import { recordPairingIdentity } from "../linkIdentity.ts";
 import { makeAgentSessionHandlers, makeT3ImportHandlers } from "./T3ImportRpc.ts";
-import { readVisibleMessages } from "./T3History.ts";
+import { countVisibleHistory, readVisibleHistory } from "./T3History.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  ServerSettingsError,
+  DEFAULT_FIDE_T3_IMPORT_CONTENT_OPTIONS,
   WS_METHODS,
   ProjectId,
   ThreadId,
@@ -33,55 +33,65 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import * as RuntimeLayer from "../../orchestration-v2/runtimeLayer.ts";
 import * as EventStore from "../../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as Persistence from "../../persistence/Sqlite.ts";
+import * as ProjectEnrichmentService from "../../project/ProjectEnrichmentService.ts";
+import * as ProjectFaviconResolver from "../../project/ProjectFaviconResolver.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as TaskFolders from "../../workspace/TaskFolderStore.ts";
+import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
 import * as FideDatabase from "../persistence/FideDatabase.ts";
 import * as Pairing from "../../auth/PairingGrantStore.ts";
 import * as ServerConfig from "../../config.ts";
+import { createDeterministicAttachmentId } from "../../attachmentStore.ts";
+import { subscribeOrchestrationV2Thread } from "../../ws.ts";
+import * as ApplicationEvents from "../../persistence/OrchestrationEventStore.ts";
 import { stockPeer } from "./stockPeer.testkit.ts";
 import { importedSessionKeys, T3ImportedSessions } from "./sessionIdentity.ts";
-import { importT3, inspectT3 } from "./T3StateImporter.ts";
+import { countT3Content, importT3, inspectT3, listT3Threads } from "./T3StateImporter.ts";
 
 const at = "2026-12-10T00:00:00.000Z";
 const destination = ProjectId.make("existing");
-const stores = Layer.mergeAll(EventStore.layer, ProjectionStore.layer, TaskFolders.layer).pipe(
-  Layer.provideMerge(Persistence.layerMemory),
-  Layer.provide(NodeServices.layer),
-);
-const layer = EventSink.layer.pipe(
-  Layer.provideMerge(stores),
-  Layer.provide(NodeCrypto.layer),
-  Layer.merge(FideDatabase.layerMemory),
-  Layer.merge(NodeServices.layer),
-  Layer.merge(
-    Layer.mock(ProjectService)({
-      bootstrap: ({ title, workspaceRoot }) =>
-        Effect.succeed({
-          created: false,
-          project: {
-            id: destination,
-            title,
-            workspaceRoot,
-            scripts: [],
-            defaultModelSelection: null,
-            createdAt: at,
-            updatedAt: at,
-            deletedAt: null,
-          },
-        }),
-    }),
+const layerEnrichment = ProjectEnrichmentService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        resolve: () => Effect.succeed(null),
+      }),
+      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
+        invalidate: () => Effect.void,
+        resolvePath: () => Effect.succeed(null),
+      }),
+    ),
   ),
 );
+const makeLayer = (settings?: Parameters<typeof ServerSettingsService.layerTest>[0]) =>
+  Layer.mergeAll(
+    RuntimeLayer.layerProjectService,
+    RuntimeLayer.layerEventSink,
+    EventStore.layer,
+    ApplicationEvents.layer,
+    ProjectionStore.layer,
+    TaskFolders.layer,
+  ).pipe(
+    Layer.provideMerge(layerEnrichment),
+    Layer.provideMerge(WorkspacePaths.layer),
+    Layer.provideMerge(Persistence.layerMemory),
+    Layer.provideMerge(ServerSettingsService.layerTest(settings)),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "fide-t3-import-" })),
+    Layer.provideMerge(FideDatabase.layerMemory),
+    Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
+  );
+const layer = makeLayer();
 const fixture = Effect.gen(function* () {
+  const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
   const db = yield* Effect.acquireRelease(
-    Effect.sync(() => new NodeSqlite.DatabaseSync(":memory:")),
+    Effect.sync(() => new NodeSqlite.DatabaseSync(root + "/statev2.sqlite")),
     (db) => Effect.sync(() => db.close()),
   );
-  const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
   db.exec(`
     CREATE TABLE projection_projects(project_id, title, workspace_root, deleted_at);
     CREATE TABLE orchestration_v2_projection_threads(thread_id, project_id, payload_json, deleted_at,fork_run_ids_json);
@@ -129,7 +139,7 @@ const fixture = Effect.gen(function* () {
   const message = (text: string) =>
     db
       .prepare(
-        "INSERT INTO orchestration_v2_projection_turn_items VALUES ('one','user_message',1,?,?,NULL,NULL)",
+        "INSERT INTO orchestration_v2_projection_turn_items VALUES ('one','user_message',(SELECT coalesce(max(ordinal),0)+1 FROM orchestration_v2_projection_turn_items),?,?,NULL,NULL)",
       )
       .run(at, JSON.stringify({ role: "user", text, createdAt: at }));
   message("First question");
@@ -145,9 +155,6 @@ const copiedId = (source = "one") =>
       thread_id: ThreadId;
     }>`SELECT thread_id FROM t3_import_threads WHERE source_thread_id = ${source}`;
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.thread_id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-    );
     return rows[0]!.thread_id;
   });
 const importFirst = (db: NodeSqlite.DatabaseSync) =>
@@ -155,6 +162,28 @@ const importFirst = (db: NodeSqlite.DatabaseSync) =>
     const { summary } = yield* inspectT3(db);
     return yield* importT3(db, { projects: [summary.projects[0]!] });
   });
+
+it.effect("stops the preview inside a long thread without limiting its history", () =>
+  Effect.gen(function* () {
+    const { db } = yield* fixture;
+    db.exec(`WITH RECURSIVE seq(n) AS (SELECT 3 UNION ALL SELECT n+1 FROM seq WHERE n<1200)
+    INSERT INTO orchestration_v2_projection_turn_items(thread_id,type,ordinal,updated_at,payload_json)
+    SELECT 'one','user_message',n,'2026-12-10T00:00:00.000Z',json_object('text','test') FROM seq`);
+    const project = (yield* inspectT3(db)).summary.projects[0]!;
+    const counts = yield* countT3Content(db, { projects: [project], threadCount: 1 });
+    expect(counts).toMatchObject({ partial: true, plans: 0 });
+    expect(counts.messages).toBeLessThanOrEqual(1000);
+    // The time budget may expire before the row limit on a busy host. Exercise both independently.
+    const preview = (deadline: number) =>
+      countVisibleHistory(db, ThreadId.make("one"), DEFAULT_FIDE_T3_IMPORT_CONTENT_OPTIONS, {
+        remaining: 1000,
+        deadline,
+      });
+    expect(preview(Number.POSITIVE_INFINITY)).toHaveLength(1000);
+    expect(preview(0)).toHaveLength(0);
+    expect(readVisibleHistory(db, ThreadId.make("one"))).toHaveLength(1200);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
 
 it.effect("keeps early alpha copies without provider sessions out of repeat imports", () =>
   Effect.gen(function* () {
@@ -213,17 +242,30 @@ it.effect("counts only newly imported threads currently in Settled", () =>
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("concurrent imports copy a selected thread once and keep later changes independent", () =>
+it.effect("concurrent imports copy a selected thread once and append later T3 messages once", () =>
   Effect.gen(function* () {
     const { db, add, message, root } = yield* fixture;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const run = importFirst(db);
-    const results = yield* Effect.all([run, run], { concurrency: 2 });
-    expect(results.map((r) => r.result.projects[0]?.imported).sort()).toEqual([0, 1]);
-    expect(results.map((r) => r.importedGroup).sort()).toEqual([false, true]);
+    const review = (yield* inspectT3(db)).summary.projects[0]!;
+    const confirm = importT3(db, { projects: [review] }).pipe(
+      Effect.map((r) => r.result.projects[0]?.imported),
+      Effect.catchTags({ T3ReadError: (error) => Effect.succeed(error.message) }),
+    );
+    const results = yield* Effect.all([confirm, confirm], { concurrency: 2 });
+    expect(results).toContain(1);
+    expect(results).toContain(
+      "The selected T3 projects changed. Rescan and select projects again.",
+    );
     expect(yield* importedSessionKeys).toEqual(
       new Set([JSON.stringify(["codex", "codex", "session-one"])]),
     );
+    const { sql } = yield* FideDatabase.FideDatabase;
+    yield* sql`UPDATE t3_import_threads SET source_revision=NULL`;
+    expect((yield* run).result.projects[0]?.imported).toBe(0);
+    expect(
+      yield* sql`SELECT thread_id FROM t3_import_threads WHERE source_revision IS NULL`,
+    ).toHaveLength(0);
     message("Later T3 turn");
     add("two");
     const next = yield* run;
@@ -231,17 +273,19 @@ it.effect("concurrent imports copy a selected thread once and keep later changes
       {
         sourceProjectId: "p",
         active: 1,
-        alreadyImported: 1,
-        imported: 1,
+        alreadyImported: 0,
+        imported: 2,
+        upToDate: 0,
         settled: 0,
         unreadable: 0,
         ambiguous: 0,
         unavailable: 0,
       },
     ]);
+    const project = Option.getOrThrow(yield* (yield* ProjectService).getByWorkspaceRoot(root));
     const projection = yield* projections.getThreadProjection(yield* copiedId());
     expect(projection.thread).toMatchObject({
-      projectId: destination,
+      projectId: project.id,
       historyOrigin: "v1_import",
       activeProviderThreadId: null,
       title: "Original",
@@ -257,7 +301,9 @@ it.effect("concurrent imports copy a selected thread once and keep later changes
     expect(projection.messages.map((m) => [m.text, m.runId])).toEqual([
       ["First question", null],
       ["Original answer", null],
+      ["Later T3 turn", null],
     ]);
+    expect((yield* run).result.projects[0]?.imported).toBe(0);
     expect((yield* inspectT3(db)).summary.projects.map((p) => p.eligible)).toEqual([0, 1]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
@@ -268,35 +314,332 @@ it.effect(
     Effect.gen(function* () {
       const { db, add } = yield* fixture;
       const service = yield* ProjectService;
-      const deleted = new Set<ProjectId>();
-      const receipts = new Map<CommandId, ProjectId>();
-      const run = importFirst(db).pipe(
-        Effect.provide(
-          Layer.mock(ProjectService)({
-            bootstrap: (input) =>
-              Effect.gen(function* () {
-                const { project } = yield* service.bootstrap(input);
-                const id = receipts.get(input.commandId) ?? input.projectId;
-                receipts.set(input.commandId, id);
-                return {
-                  created: true,
-                  project: { ...project, id, deletedAt: deleted.has(id) ? at : null },
-                };
-              }),
-          }),
-        ),
-      );
-      yield* run;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* importFirst(db);
       const old = (yield* projections.getThreadProjection(yield* copiedId())).thread.projectId;
-      deleted.add(old);
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at='now' WHERE project_id=${old}`;
+      yield* service.delete({
+        commandId: CommandId.make("delete-project"),
+        projectId: old,
+        force: true,
+      });
       add("later");
-      expect((yield* run).result.projects[0]).toMatchObject({ imported: 1, alreadyImported: 1 });
+      expect((yield* inspectT3(db)).summary.projects[0]?.deleted).toBe(1);
+      expect((yield* importFirst(db)).result.projects[0]).toMatchObject({
+        imported: 1,
+        alreadyImported: 0,
+      });
       const next = (yield* projections.getThreadProjection(yield* copiedId("later"))).thread;
       expect(next.projectId).not.toBe(old);
     }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect.each(["new", "legacy", "filtered"] as const)(
+  "copies files and inert plan and tool history in order (restore: %s)",
+  (restore) =>
+    Effect.gen(function* () {
+      const { db, root, message, add: addThread } = yield* fixture;
+      const fs = yield* FileSystem.FileSystem;
+      const destination = root + "/copies";
+      yield* fs.makeDirectory(destination);
+      yield* fs.makeDirectory(root + "/attachments");
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      if (restore === "legacy") {
+        yield* importFirst(db);
+        const { sql } = yield* FideDatabase.FideDatabase;
+        yield* sql`UPDATE t3_import_threads SET source_revision=NULL`;
+      }
+      let before =
+        restore === "legacy" ? yield* projections.getThreadProjection(yield* copiedId()) : null;
+      addThread("unaffected");
+      yield* fs.writeFileString(root + "/attachments/good.txt", "good");
+      db.exec(`UPDATE orchestration_v2_projection_turn_items SET payload_json = json_set(payload_json,'$.attachments',
+      json('[{"id":"example","type":"file","name":"example.txt","mimeType":"text/plain","sizeBytes":4},
+      {"id":"good","type":"file","name":"good.txt","mimeType":"text/plain","sizeBytes":4}]')) WHERE ordinal=1`);
+      const add = db.prepare(
+        "INSERT INTO orchestration_v2_projection_turn_items VALUES ('one',?,?,?,?,NULL,NULL)",
+      );
+      for (const [index, extra] of [
+        { type: "proposed_plan", markdown: "The plan", planId: "plan", streaming: false },
+        {
+          type: "todo_list",
+          planId: "steps",
+          steps: [{ id: "one", text: "Test", status: "completed" }],
+        },
+        { type: "command_execution", input: "example", output: "result" },
+        { type: "dynamic_tool", toolName: "example", input: {}, output: { ok: true } },
+        { type: "file_change", fileName: "a.ts", diffStr: "+one" },
+        {
+          type: "file_search",
+          pattern: "*.ts",
+          results: [{ fileName: "a.ts", line: 3, preview: "const value = 1" }],
+        },
+        {
+          type: "web_search",
+          patterns: ["Effect streams"],
+          results: [{ title: "Streams", url: "https://example.com/streams", snippet: "A guide" }],
+        },
+        { type: "approval_request" },
+      ].entries()) {
+        add.run(
+          extra.type,
+          index + 3,
+          at,
+          JSON.stringify({
+            ...extra,
+            id: "item" + index,
+            threadId: "one",
+            runId: null,
+            nodeId: null,
+            parentItemId: null,
+            providerThreadId: "private",
+            providerTurnId: null,
+            nativeItemRef: null,
+            ordinal: index + 3,
+            title: null,
+            status: "completed",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+          }),
+        );
+      }
+      const project = (yield* inspectT3(db)).summary.projects[0]!;
+      expect(
+        yield* countT3Content(db, {
+          threadCount: 1,
+          projects: [{ ...project, includeThreadIds: [ThreadId.make("one")] }],
+        }),
+      ).toEqual({
+        partial: false,
+        messages: 2,
+        attachments: 2,
+        plans: 2,
+        toolHistory: 4,
+        fileChanges: 1,
+      });
+      expect(project.restorable).toBe(restore === "legacy" ? 1 : 0);
+      if (restore === "filtered") {
+        const selection = {
+          projects: [{ ...project, includeThreadIds: [ThreadId.make("one")] }],
+          content: { attachments: false, plans: false, toolHistory: false, fileChanges: false },
+        } as const;
+        expect(yield* countT3Content(db, { ...selection, threadCount: 1 })).toEqual({
+          partial: false,
+          messages: 2,
+          attachments: 0,
+          plans: 0,
+          toolHistory: 0,
+          fileChanges: 0,
+        });
+        yield* importT3(db, selection, undefined, destination);
+        before = yield* projections.getThreadProjection(yield* copiedId());
+        expect(before.turnItems.map((item) => item.type)).toEqual([
+          "user_message",
+          "assistant_message",
+        ]);
+        expect(before.messages[0]?.attachments).toEqual([]);
+        expect(
+          (yield* importT3(
+            db,
+            {
+              ...selection,
+              projects: [
+                {
+                  ...selection.projects[0],
+                  revision: (yield* inspectT3(db, selection)).summary.projects[0]!.revision,
+                },
+              ],
+            },
+            undefined,
+            destination,
+          )).result.projects[0],
+        ).toMatchObject({ imported: 0, upToDate: 0, unreadable: 0 });
+        expect((yield* inspectT3(db)).summary.projects[0]?.updated).toBe(1);
+        expect(yield* fs.readDirectory(destination)).toEqual([]);
+        const tools = { ...selection, content: { ...selection.content, toolHistory: true } };
+        yield* importT3(db, tools);
+        const withTools = yield* projections.getThreadProjection(yield* copiedId());
+        expect(withTools.turnItems.map((item) => item.type)).toEqual([
+          "user_message",
+          "assistant_message",
+          "command_execution",
+          "dynamic_tool",
+          "file_search",
+          "web_search",
+        ]);
+        yield* importT3(db, { ...selection, content: { ...selection.content, plans: true } });
+        expect(
+          (yield* importT3(db, {
+            ...tools,
+            projects: [
+              {
+                ...tools.projects[0],
+                revision: (yield* inspectT3(db, tools)).summary.projects[0]!.revision,
+              },
+            ],
+          })).result.projects[0],
+        ).toMatchObject({
+          imported: 0,
+          upToDate: 0,
+          unreadable: 0,
+        });
+        expect(
+          (yield* projections.getThreadProjection(yield* copiedId())).turnItems.map(
+            (item) => item.type,
+          ),
+        ).toEqual([
+          "user_message",
+          "assistant_message",
+          "proposed_plan",
+          "todo_list",
+          "command_execution",
+          "dynamic_tool",
+          "file_search",
+          "web_search",
+        ]);
+      }
+      const partial = yield* importT3(db, { projects: [project] }, undefined, destination);
+      expect(partial.result.projects[0]).toMatchObject({ unreadable: 0, imported: 2 });
+      expect(partial.result.missingAttachments).toEqual([
+        { threadTitle: "Original", fileName: "example.txt" },
+      ]);
+      expect(partial.result.remainingThreads).toEqual([]);
+      const firstCopy = yield* projections.getThreadProjection(yield* copiedId());
+      expect(firstCopy.messages).toHaveLength(2);
+      expect(firstCopy.turnItems).toHaveLength(9);
+      expect(firstCopy.messages[0]?.attachments).toMatchObject([{ name: "good.txt" }]);
+      expect((yield* inspectT3(db)).summary.projects[0]?.restorable).toBe(1);
+      yield* fs.writeFileString(root + "/attachments/example.txt", "truncated");
+      const retry = yield* importT3(
+        db,
+        { projects: [(yield* inspectT3(db)).summary.projects[0]!] },
+        undefined,
+        destination,
+      );
+      expect(retry.result.projects[0]).toMatchObject({ imported: 0, upToDate: 1 });
+      expect(retry.result.missingAttachments).toEqual(partial.result.missingAttachments);
+      expect(yield* fs.readDirectory(destination)).toHaveLength(1);
+      yield* fs.writeFileString(root + "/attachments/example.txt", "data");
+      const result = yield* importT3(
+        db,
+        { projects: [(yield* inspectT3(db)).summary.projects[0]!] },
+        undefined,
+        destination,
+      );
+      expect(result.result.projects[0]?.imported).toBe(1);
+      const id = yield* copiedId();
+      const copy = yield* projections.getThreadProjection(id);
+      if (before) {
+        expect(copy.messages.map((m) => m.id)).toEqual(before.messages.map((m) => m.id));
+        expect(copy.turnItems.slice(0, 2).map((m) => m.id)).toEqual(
+          before.turnItems.map((m) => m.id),
+        );
+      }
+      expect(copy.turnItems.map((item) => item.type)).toEqual([
+        "user_message",
+        "assistant_message",
+        "proposed_plan",
+        "todo_list",
+        "command_execution",
+        "dynamic_tool",
+        "file_change",
+        "file_search",
+        "web_search",
+      ]);
+      expect(copy.turnItems.every((item) => item.providerThreadId === null)).toBe(true);
+      expect(copy.messages[0]?.attachments).toHaveLength(2);
+      expect(copy.messages[0]?.attachments[0]).toEqual(firstCopy.messages[0]?.attachments[0]);
+      const file = copy.messages[0]?.attachments[1];
+      expect(file?.id).toBe(createDeterministicAttachmentId(id, "t3-import:example", ".txt"));
+      expect(file?.id).toMatch(new RegExp(`^${id}-[0-9a-f-]{36}-txt$`));
+      expect(yield* fs.readFileString(destination + "/" + file?.id + ".txt")).toBe("data");
+      expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(0);
+      expect(yield* fs.readDirectory(destination)).toHaveLength(2);
+      if (restore === "new") {
+        db.exec(`UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.markdown','Replaced') WHERE type='proposed_plan';
+       UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.output','finished') WHERE type='command_execution';
+       UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.diffStr','+two') WHERE type='file_change';
+       UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.updatedAt','2026-12-11T00:00:00Z') WHERE thread_id='one'`);
+        expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(1);
+        const refreshed = yield* projections.getThreadProjection(id);
+        expect(refreshed.turnItems.map((t) => t.id)).toEqual(copy.turnItems.map((t) => t.id));
+        expect(refreshed.plans.find((p) => p.kind === "proposed_plan")).toMatchObject({
+          markdown: "Replaced",
+        });
+        expect(refreshed.turnItems[2]).toMatchObject({ markdown: "Replaced" });
+        expect(refreshed.turnItems[4]).toMatchObject({ output: "finished" });
+        expect(refreshed.turnItems[6]).toMatchObject({ diffStr: "+two" });
+        expect(refreshed.turnItems.slice(7)).toEqual(copy.turnItems.slice(7));
+        // Force a full comparison even though all content, including both searches, is unchanged.
+        db.exec(
+          "UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.updatedAt','2026-12-12T00:00:00Z') WHERE thread_id='one'",
+        );
+        expect((yield* importFirst(db)).result.projects[0]?.upToDate).toBe(1);
+      }
+      message("Another question");
+      expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(1);
+      expect(yield* copiedId()).toBe(id);
+      expect((yield* projections.getThreadProjection(id)).turnItems).toHaveLength(10);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("matches older message-only copies without duplicating history", () =>
+  Effect.gen(function* () {
+    const { db, message } = yield* fixture;
+    const { sql } = yield* FideDatabase.FideDatabase;
+    yield* importFirst(db);
+    const id = yield* copiedId();
+    yield* sql`UPDATE t3_import_threads SET source_revision=NULL`;
+    db.prepare(
+      "INSERT INTO orchestration_v2_projection_turn_items VALUES ('one','command_execution',1,?,?,NULL,NULL)",
+    ).run(
+      at,
+      JSON.stringify({
+        type: "command_execution",
+        input: "earlier",
+        id: "cmd",
+        threadId: "one",
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        title: null,
+        status: "completed",
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+      }),
+    );
+    message("Also new");
+    expect((yield* inspectT3(db)).summary.projects[0]).toMatchObject({
+      restorable: 1,
+      eligible: 1,
+      updated: 0,
+    });
+    yield* importFirst(db);
+    expect((yield* inspectT3(db)).summary.projects[0]?.eligible).toBe(0);
+    const restored = yield* (yield* ProjectionStore.ProjectionStoreV2).getThreadProjection(id);
+    expect(restored.turnItems.map((m) => m.type)).toEqual([
+      "user_message",
+      "command_execution",
+      "assistant_message",
+      "user_message",
+    ]);
+    message("Next");
+    expect((yield* inspectT3(db)).summary.projects[0]?.updated).toBe(1);
+    yield* importFirst(db);
+    expect(yield* copiedId()).toBe(id);
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    expect((yield* projections.getThreadProjection(id)).messages.map((m) => m.text)).toEqual([
+      "First question",
+      "Original answer",
+      "Also new",
+      "Next",
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("rejects a stale selection before creating threads", () =>
@@ -331,37 +674,74 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+const replayLayer = (turns: Ref.Ref<ReadonlyArray<CapturedTurn>>) =>
+  layerWithRegistry(
+    {
+      name: "t3-import",
+      runtimePolicyOverride: {
+        cwd: process.cwd(),
+        approvalPolicy: "never",
+        sandboxPolicy: {
+          type: "readOnly",
+          access: { type: "fullAccess" },
+          networkAccess: false,
+        },
+      },
+    },
+    Registry.layerSingle(
+      makeCapturingCodexAdapter(turns, {
+        response: "Fixture reply",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      }),
+    ),
+    { databaseLayer: Persistence.layerMemory },
+  );
+
+it.live("sends a fresh snapshot on live and resumed subscriptions across a rewind", () =>
+  Effect.gen(function* () {
+    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    yield* Effect.gen(function* () {
+      const { db } = yield* fixture;
+      yield* importFirst(db);
+      const threadId = yield* copiedId();
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const before = yield* store.getThreadSnapshot(threadId);
+      const input = { threadId, afterSequence: before.snapshotSequence };
+      const live = yield* subscribeOrchestrationV2Thread(input);
+      db.exec(
+        "DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id='one' AND ordinal=2",
+      );
+      yield* importFirst(db);
+      const resumed = yield* subscribeOrchestrationV2Thread({
+        ...input,
+        acceptBoundedSnapshot: true,
+      });
+      for (const stream of [live, resumed]) {
+        const first = yield* Stream.runHead(stream);
+        if (first._tag === "None") throw new Error("Missing rewind frame");
+        const frame = stockPeer ? stockPeer.streamItem(first.value) : first.value;
+        expect(frame.kind).toBe("snapshot");
+        if (frame.kind !== "snapshot") throw new Error("Expected snapshot");
+        expect(frame.snapshotSequence).toBeGreaterThan(before.snapshotSequence);
+        expect(frame.projection.messages.map((m) => m.text)).toEqual(["First question"]);
+      }
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layer, replayLayer(turns))));
+  }),
+);
 it.live(
   "the first Fide turn receives only the copied history and the second reuses its fresh session",
   () =>
     Effect.gen(function* () {
       const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
-      const replay = layerWithRegistry(
-        {
-          name: "t3-import",
-          runtimePolicyOverride: {
-            cwd: process.cwd(),
-            approvalPolicy: "never",
-            sandboxPolicy: {
-              type: "readOnly",
-              access: { type: "fullAccess" },
-              networkAccess: false,
-            },
-          },
-        },
-        Registry.layerSingle(
-          makeCapturingCodexAdapter(turns, { response: "Fixture reply", modelSelection }),
-        ),
-        { databaseLayer: Persistence.layerMemory },
-      );
+      const replay = replayLayer(turns);
       yield* Effect.gen(function* () {
-        const { db, message } = yield* fixture;
+        const { db, message, root } = yield* fixture;
         db.exec(
           `UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.archivedAt',null,'$.worktreePath',null,'$.branch',null) WHERE thread_id='one'`,
         );
         yield* importFirst(db);
-        message("Later T3 turn");
+
         const orchestrator = yield* OrchestratorV2;
         const worker = yield* OrchestrationEffectWorkerV2;
         const threadId = yield* copiedId();
@@ -405,6 +785,8 @@ it.live(
             type: "assistant_message",
             text: "Fixture reply",
           });
+        const unchanged = (yield* inspectT3(db, { copyContinued: true })).summary.projects[0]!;
+        expect(unchanged).toMatchObject({ continued: 0, eligible: 0, alreadyImported: 1 });
         const sent = yield* Ref.get(turns);
         expect(sent).toHaveLength(2);
         expect(sent[0]?.text).toContain("First question");
@@ -412,6 +794,58 @@ it.live(
         expect(sent[0]?.text).not.toContain("Later T3 turn");
         expect(sent[1]?.text).not.toContain("First question");
         expect(sent[1]?.providerThreadId).toEqual(sent[0]?.providerThreadId);
+        db.exec(`UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.attachments',
+          json('[{"id":"example","type":"file","name":"example.txt","mimeType":"text/plain","sizeBytes":4}]')) WHERE ordinal=1;
+          UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.updatedAt','2026-12-01T00:00:00Z') WHERE thread_id='one'`);
+
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.makeDirectory(root + "/attachments");
+        yield* fs.makeDirectory(root + "/copies");
+        yield* fs.writeFileString(root + "/attachments/example.txt", "data");
+        const project = (yield* inspectT3(db)).summary.projects[0]!;
+        expect(project).toMatchObject({ continued: 1, eligible: 0 });
+        const original = yield* projections.getThreadProjection(threadId);
+        expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(0);
+        expect((yield* projections.getThreadProjection(threadId)).messages).toEqual(
+          original.messages,
+        );
+        expect(original.messages[0]?.attachments).toHaveLength(0);
+        expect(yield* copiedId()).toBe(threadId);
+        message("Later T3 turn");
+        expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(0);
+        const options = { copyContinued: true };
+        const explicit = (yield* inspectT3(db, options)).summary.projects[0]!;
+        expect(explicit.eligible).toBe(1);
+        yield* importT3(db, { projects: [explicit], ...options }, undefined, root + "/copies");
+        const branch = yield* copiedId();
+        expect(branch).not.toBe(threadId);
+        expect(
+          (yield* projections.getThreadProjection(branch)).messages[0]?.attachments,
+        ).toHaveLength(1);
+        expect(
+          (yield* projections.getThreadProjection(branch)).messages.map((m) => m.text),
+        ).toEqual(["First question", "Original answer", "Later T3 turn"]);
+        expect(
+          (yield* projections.getThreadProjection(threadId)).messages.some(
+            (m) => m.text === "Later T3 turn",
+          ),
+        ).toBe(false);
+        const { sql } = yield* FideDatabase.FideDatabase;
+        const origins = yield* sql<{
+          thread_id: ThreadId;
+        }>`SELECT thread_id FROM t3_import_origins WHERE source_thread_id='one'`;
+        expect(origins.map((r) => r.thread_id).sort()).toEqual([threadId, branch].sort());
+        const associations = yield* sql<{
+          thread_id: ThreadId;
+        }>`SELECT thread_id FROM t3_import_sessions WHERE native_id='session-one'`;
+        expect(associations.map((r) => r.thread_id).sort()).toEqual([threadId, branch].sort());
+        message("Follow the T3 branch");
+        expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(1);
+        expect(yield* copiedId()).toBe(branch);
+        expect((yield* projections.getThreadProjection(branch)).messages.at(-1)?.text).toBe(
+          "Follow the T3 branch",
+        );
+        expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(0);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layer, replay)));
     }),
 );
@@ -457,7 +891,7 @@ it.effect("follows nested forks at their run boundaries and keeps delivered canc
  SELECT thread_id,'user_message',ordinal+3,'2026-12-11T00:00:00Z',json_object('text',run_id,'inputIntent','queued_turn'),run_id
  FROM orchestration_v2_projection_runs WHERE run_id IS NOT NULL;
  `);
-    expect(readVisibleMessages(db, ThreadId.make("leaf")).map((m) => m.text)).toEqual([
+    expect(readVisibleHistory(db, ThreadId.make("leaf")).map((m) => m.text)).toEqual([
       "First question",
       "Original answer",
       "after",
@@ -468,7 +902,7 @@ it.effect("follows nested forks at their run boundaries and keeps delivered canc
     db.exec(
       "UPDATE orchestration_v2_projection_threads SET fork_run_ids_json=json_array('end') WHERE thread_id='child'",
     );
-    expect(readVisibleMessages(db, ThreadId.make("leaf")).map((m) => m.text)).toEqual([
+    expect(readVisibleHistory(db, ThreadId.make("leaf")).map((m) => m.text)).toEqual([
       "First question",
       "Original answer",
       "end",
@@ -478,7 +912,7 @@ it.effect("follows nested forks at their run boundaries and keeps delivered canc
     db.exec(
       "UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.forkedFrom.threadId','leaf','$.forkedFrom.runId','delivered') WHERE thread_id='child'",
     );
-    expect(() => readVisibleMessages(db, ThreadId.make("leaf"))).toThrow("Cyclic");
+    expect(() => readVisibleHistory(db, ThreadId.make("leaf"))).toThrow("Cyclic");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -489,7 +923,7 @@ it.effect(
       const { db, root, add } = yield* fixture;
       const { sql } = yield* FideDatabase.FideDatabase;
       const reserved = "43d155aa-4006-4069-bac3-76d8da19d6b7";
-      yield* sql`INSERT INTO t3_import_threads VALUES ('one',${reserved})`;
+      yield* sql`INSERT INTO t3_import_threads(source_thread_id,thread_id) VALUES ('one',${reserved})`;
       yield* sql`INSERT INTO t3_import_sessions VALUES ('codex','codex','stale',${reserved})`;
       expect((yield* importedSessionKeys).size).toBe(0);
       add("missing");
@@ -516,114 +950,145 @@ it.effect(
       expect((yield* importedSessionKeys).size).toBe(1);
       expect((yield* inspectT3(db)).summary.projects[0]).toMatchObject({
         eligible: 0,
-        alreadyImported: 1,
+        deleted: 1,
         missingPaths: [root + "/gone-tree"],
       });
+      const options = { includeDeleted: true };
+      const project = (yield* inspectT3(db, options)).summary.projects[0]!;
+      expect(project).toMatchObject({ deleted: 1, eligible: 1 });
+      expect(
+        (yield* importT3(db, { projects: [project], ...options })).result.projects[0]?.imported,
+      ).toBe(1);
+      expect(yield* copiedId()).not.toBe(reserved);
+      expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect.each([
-  "enable",
-  "already on",
-  "no consent",
-  "ungrouped",
-  "write failure",
-  "revoked",
-] as const)("checks the shared owner and closes each direct read for %s", (mode) =>
-  Effect.gen(function* () {
-    const secrets = yield* ServerSecretStore;
-    const settings = yield* ServerSettingsService;
-    let opens = 0,
-      closed = 0,
-      writes = 0;
-    const { db } = yield* fixture;
-    const open = () =>
-      Effect.gen(function* () {
-        opens++;
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            closed++;
-          }),
+it.effect.each(["already on", "already off", "settings only", "revoked"] as const)(
+  "checks the shared owner and closes each direct read for %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const secrets = yield* ServerSecretStore;
+      const settings = yield* ServerSettingsService;
+      let opens = 0,
+        closed = 0;
+      const { db, root } = yield* fixture;
+      if (mode === "settings only")
+        yield* (yield* FileSystem.FileSystem).writeFileString(
+          root + "/settings.json",
+          JSON.stringify({ providerInstances: { work: { driver: "codex" } } }),
         );
-        if (mode === "ungrouped")
-          db.exec(
-            "UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.group',null)",
+      const open = () =>
+        Effect.gen(function* () {
+          opens++;
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              closed++;
+            }),
           );
-        return db;
-      });
-    const identify = (callerUserId: string) =>
-      recordPairingIdentity(secrets, {
-        linkUserId: "workspace_fixture",
-        ownerUserId: "owner",
-        callerUserId,
-        proofKeyThumbprint: "key",
-      });
-    const handlers = yield* makeT3ImportHandlers(
-      { isLoopback: false, session: { subject: "one-time-token", proofKeyThumbprint: "key" } },
-      open,
-    ).pipe(
-      Effect.provideService(ServerSettingsService, {
-        ...settings,
-        updateSettings: (patch) => {
-          writes++;
-          return mode === "write failure"
-            ? Effect.fail(
-                new ServerSettingsError({ operation: "normalize", settingsPath: "fixture" }),
-              )
-            : settings.updateSettings(patch);
-        },
-      }),
-    );
-    const scan = handlers[WS_METHODS.fideT3ImportScan];
-    const run = handlers[WS_METHODS.fideT3ImportRun];
-    yield* identify("other");
-    expect((yield* Effect.flip(scan())).message).toContain("owner");
-    expect(opens).toBe(0);
-    yield* identify("owner");
-    const result = yield* scan();
-    expect(closed).toBe(1);
-    if (!result) throw new Error("Missing scan");
-    if (mode === "revoked") yield* identify("other");
-    const action = run({
-      projects: [result.projects[0]!],
-      ...(mode === "no consent" ? {} : { enableThreadGroups: true as const }),
-    });
-    if (mode === "revoked" || mode === "write failure")
-      expect((yield* Effect.flip(action)).message).toContain(
-        mode === "revoked" ? "owner" : "Threads imported",
+          return db;
+        });
+      const identify = (callerUserId: string) =>
+        recordPairingIdentity(secrets, {
+          linkUserId: "workspace_fixture",
+          ownerUserId: "owner",
+          callerUserId,
+          proofKeyThumbprint: "key",
+        });
+      const handlers = yield* makeT3ImportHandlers(
+        { isLoopback: false, session: { subject: "one-time-token", proofKeyThumbprint: "key" } },
+        open,
       );
-    else expect((yield* action).projects[0]?.imported).toBe(1);
-    expect(writes).toBe(mode === "enable" || mode === "write failure" ? 1 : 0);
-    expect((yield* settings.getSettings).threadGroupsEnabled).toBe(
-      mode === "enable" || mode === "already on",
-    );
-    expect(opens).toBe(mode === "revoked" ? 1 : 2);
-    expect(closed).toBe(opens);
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      Layer.mergeAll(
-        layer,
-        ServerSettingsService.layerTest({ threadGroupsEnabled: mode === "already on" }),
-        Layer.sync(ServerSecretStore, () => {
-          const entries = new Map<string, Uint8Array>();
-          return ServerSecretStore.of({
-            get: (key) => Effect.succeed(Option.fromNullishOr(entries.get(key))),
-            set: (key, value) =>
-              Effect.sync(() => {
-                entries.set(key, value);
-              }),
-            remove: (key) =>
-              Effect.sync(() => {
-                entries.delete(key);
-              }),
-            create: () => Effect.die("unexpected create"),
-            getOrCreateRandom: () => Effect.die("unexpected random"),
-          });
-        }),
+      const scan = handlers[WS_METHODS.fideT3ImportScan];
+      const run = handlers[WS_METHODS.fideT3ImportRun];
+      const list = handlers[WS_METHODS.fideT3ImportListThreads];
+      const listInput = { sourceProjectId: ProjectId.make("p") };
+      yield* identify("other");
+      expect(
+        (yield* Effect.flip(
+          handlers[WS_METHODS.fideT3ImportCounts]({
+            threadCount: 1,
+            projects: [{ ...listInput, revision: "review" }],
+          }),
+        )).message,
+      ).toContain("owner");
+      expect((yield* Effect.flip(list(listInput))).message).toContain("owner");
+      expect((yield* Effect.flip(scan({}))).message).toContain("owner");
+      expect(opens).toBe(0);
+      yield* identify("owner");
+      const result = yield* scan({ includeThreadIndex: true });
+      expect(result && "threadIndex" in result && result.threadIndex).toMatchObject([
+        {
+          sourceProjectId: "p",
+          sourceThreadId: "one",
+          title: "Original",
+          groupName: "Group",
+          status: "new",
+        },
+        { sourceProjectId: "q", sourceThreadId: "other", groupName: null, status: "new" },
+      ]);
+      expect(closed).toBe(1);
+      if (!result) throw new Error("Missing scan");
+      if (mode === "settings only") {
+        expect((yield* list(listInput)).total).toBe(1);
+        const response = yield* run({
+          projects: [],
+          settings: { revision: result.settings!.revision, providerIds: ["work"], serverIds: [] },
+        });
+        expect(response).toEqual({
+          projects: [],
+          importedProviders: 1,
+          importedServers: 0,
+          remainingThreads: [],
+          missingAttachments: [],
+          skippedSettings: [],
+        });
+        const saved = yield* settings.getSettings;
+        expect(saved.threadGroupsEnabled).toBe(false);
+        expect(saved.providerInstances[ProviderInstanceId.make("work")]?.driver).toBe("codex");
+        expect(closed).toBe(3);
+        return;
+      }
+      if (mode === "revoked") yield* identify("other");
+      const action = run({
+        projects: [result.projects[0]!],
+      });
+      if (mode === "revoked") expect((yield* Effect.flip(action)).message).toContain("owner");
+      else {
+        expect((yield* action).projects[0]?.imported).toBe(1);
+        const origin = handlers[WS_METHODS.fideT3ImportThreadOrigin];
+        expect(yield* origin({ threadId: yield* copiedId() })).toBe(true);
+        expect(yield* origin({ threadId: ThreadId.make("unknown") })).toBe(false);
+      }
+      expect((yield* settings.getSettings).threadGroupsEnabled).toBe(mode === "already on");
+      expect(opens).toBe(mode === "revoked" ? 1 : 2);
+      expect(closed).toBe(opens);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          makeLayer({
+            threadGroupsEnabled: mode === "already on",
+          }),
+          Layer.sync(ServerSecretStore, () => {
+            const entries = new Map<string, Uint8Array>();
+            return ServerSecretStore.of({
+              get: (key) => Effect.succeed(Option.fromNullishOr(entries.get(key))),
+              set: (key, value) =>
+                Effect.sync(() => {
+                  entries.set(key, value);
+                }),
+              remove: (key) =>
+                Effect.sync(() => {
+                  entries.delete(key);
+                }),
+              create: () => Effect.die("unexpected create"),
+              getOrCreateRandom: () => Effect.die("unexpected random"),
+            });
+          }),
+        ),
       ),
     ),
-  ),
 );
 
 it.effect("skips a broken fork without hiding good conversations or schema errors", () =>
@@ -637,7 +1102,749 @@ it.effect("skips a broken fork without hiding good conversations or schema error
       imported: 1,
       unreadable: 1,
     });
+    add("bad-json");
+    add("bad-schema");
+    add("healthy");
+    db.exec(`UPDATE orchestration_v2_projection_threads SET payload_json='{' WHERE thread_id='bad-json';
+      UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json, '$.runtimeMode', 'unknown') WHERE thread_id='bad-schema';
+      UPDATE orchestration_v2_projection_turn_items SET payload_json='{' WHERE thread_id='one';
+      UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.updatedAt','2026-12-12T00:00:00.000Z') WHERE thread_id='one'`);
+    const retry = yield* importFirst(db);
+    expect(retry.result.projects[0]).toMatchObject({ imported: 1, unreadable: 4 });
+    expect(retry.result.remainingThreads).toEqual([]);
     db.exec("DROP TABLE orchestration_v2_projection_turn_items");
     expect((yield* Effect.flip(importFirst(db)))._tag).toBe("T3ReadError");
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("freezes reviewed thread IDs across batches even when T3 adds a new thread", () =>
+  Effect.gen(function* () {
+    const { db, add } = yield* fixture;
+    add("two");
+    add("three");
+    const reviewed = (yield* inspectT3(db)).summary.projects[0]!;
+    expect(reviewed.eligible).toBe(3);
+
+    const first = yield* importT3(db, {
+      projects: [{ sourceProjectId: reviewed.sourceProjectId, revision: reviewed.revision }],
+      maxThreads: 2,
+    });
+    expect(first.result.projects[0]).toMatchObject({ imported: 2, alreadyImported: 0 });
+    expect(first.result.remainingThreads).toEqual([
+      { sourceProjectId: reviewed.sourceProjectId, threadIds: [ThreadId.make("two")] },
+    ]);
+
+    // A new thread appears in T3 Code mid-import; batch 2 must finish the frozen queue without picking it up.
+    add("unreviewed-mid-import");
+    const nextIds = first.result.remainingThreads[0]!.threadIds;
+    const second = yield* importT3(db, {
+      projects: [
+        {
+          sourceProjectId: reviewed.sourceProjectId,
+          revision: reviewed.revision,
+          includeThreadIds: nextIds,
+        },
+      ],
+      continuing: true,
+      maxThreads: 2,
+    });
+    expect(second.result.remainingThreads).toEqual([]);
+    expect(second.result.projects[0]).toMatchObject({ imported: 1, alreadyImported: 2 });
+    // Only the unreviewed thread remains eligible on a fresh scan.
+    expect((yield* inspectT3(db)).summary.projects[0]?.eligible).toBe(1);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+// Distinct screenshots with identical name, type, and size.
+const shots = [
+  { id: "one-11111111-1111-4111-8111-111111111111", bytes: "AAA1" },
+  { id: "one-22222222-2222-4222-8222-222222222222", bytes: "BBB2" },
+] as const;
+const shotId = (thread: ThreadId, index: 0 | 1) =>
+  createDeterministicAttachmentId(thread, `t3-import:${shots[index].id}`);
+const withShots = Effect.gen(function* () {
+  const { db, root } = yield* fixture;
+  const fs = yield* FileSystem.FileSystem;
+  yield* fs.makeDirectory(root + "/attachments");
+  const destination = root + "/copies";
+  yield* fs.makeDirectory(destination);
+  const attachments = shots.map(({ id }) => ({
+    id,
+    type: "image",
+    name: "shot.png",
+    mimeType: "image/png",
+    sizeBytes: 4,
+  }));
+  db.exec(`UPDATE orchestration_v2_projection_turn_items
+      SET payload_json=json_set(payload_json,'$.attachments',json('${JSON.stringify(attachments)}'))
+      WHERE thread_id='one' AND ordinal=1`);
+  const restore = (index: 0 | 1) =>
+    fs.writeFileString(`${root}/attachments/${shots[index].id}.png`, shots[index].bytes);
+  const importAll = Effect.gen(function* () {
+    const project = (yield* inspectT3(db)).summary.projects[0]!;
+    return yield* importT3(db, { projects: [project] }, undefined, destination);
+  });
+  const copiedIds = Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const copy = yield* projections.getThreadProjection(yield* copiedId());
+    return copy.messages[0]?.attachments.map((attachment) => attachment.id);
+  });
+  const copiedBytes = Effect.gen(function* () {
+    const files = yield* fs.readDirectory(destination);
+    const contents = yield* Effect.forEach(files, (name) =>
+      fs.readFileString(`${destination}/${name}`),
+    );
+    return contents.sort();
+  });
+  return { db, attachments, fs, destination, restore, importAll, copiedIds, copiedBytes };
+});
+
+it.effect("replaces and removes attachments on untouched messages and their timeline items", () =>
+  Effect.gen(function* () {
+    const { db, attachments, restore, importAll, copiedIds } = yield* withShots;
+    yield* restore(0);
+    yield* restore(1);
+    const set = (day: number, files: typeof attachments) => {
+      db.prepare(
+        "UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.attachments',json(?)) WHERE thread_id='one' AND ordinal=1",
+      ).run(JSON.stringify(files));
+      db.prepare(
+        "UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.updatedAt',?) WHERE thread_id='one'",
+      ).run("2026-12-" + day + "T00:00:00Z");
+    };
+    set(10, attachments.slice(0, 1));
+    yield* importAll;
+    const id = yield* copiedId();
+    expect(yield* copiedIds).toEqual([shotId(id, 0)]);
+    set(11, attachments.slice(1));
+    yield* importAll;
+    expect(yield* copiedIds).toEqual([shotId(id, 1)]);
+    set(12, []);
+    const { sql } = yield* FideDatabase.FideDatabase;
+    // The previous importer recorded a successful comparison even when a file was removed.
+    yield* sql`UPDATE t3_import_threads SET source_revision=json_set(source_revision,'$[0]',3,'$[1]','2026-12-12T00:00:00Z') WHERE thread_id=${id}`;
+    const content = { attachments: false, plans: true, toolHistory: true, fileChanges: true };
+    const project = (yield* inspectT3(db, { content })).summary.projects[0]!;
+    yield* importT3(db, { projects: [project], content });
+    expect(yield* copiedIds).toEqual([shotId(id, 1)]);
+    yield* importAll;
+    expect(yield* copiedIds).toEqual([]);
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    expect((yield* store.getThreadProjection(id)).turnItems[0]).toMatchObject({ attachments: [] });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect.each([0, 1] as const)(
+  "keeps stable copy IDs when identical-name attachments arrive in either order (first: %s)",
+  (first) =>
+    Effect.gen(function* () {
+      const { restore, importAll, copiedIds, copiedBytes } = yield* withShots;
+      const second = first === 0 ? 1 : 0;
+      yield* restore(first);
+      const partial = yield* importAll;
+      expect(partial.result.projects[0]?.imported).toBe(1);
+      expect(partial.result.missingAttachments).toEqual([
+        { threadTitle: "Original", fileName: "shot.png" },
+      ]);
+      const thread = yield* copiedId();
+      expect(yield* copiedIds).toEqual([shotId(thread, first)]);
+      yield* restore(second);
+      const complete = yield* importAll;
+      expect(complete.result.projects[0]?.imported).toBe(1);
+      expect(complete.result.missingAttachments).toEqual([]);
+      const ids = yield* copiedIds;
+      expect(ids).toEqual([shotId(thread, first), shotId(thread, second)]);
+      expect(ids?.every((id) => id.startsWith(`${thread}-`))).toBe(true);
+      expect(yield* copiedBytes).toEqual(["AAA1", "BBB2"]);
+      expect((yield* importAll).result.projects[0]?.imported).toBe(0);
+      expect(yield* copiedIds).toEqual(ids);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+// The earlier importer's ID for a UUID thread: its deterministic UUID replaced the thread segment.
+const legacyAttachmentUuid = (thread: ThreadId, sourceId: string) =>
+  Effect.promise(async () => {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`${thread}\0${sourceId}`),
+    );
+    const bytes = new Uint8Array(digest.slice(0, 16));
+    bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+    bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  });
+
+it.effect.each(["random", "wrong-prefix"] as const)(
+  "keeps %s legacy copy IDs without confusing identical-name attachments",
+  (legacy) =>
+    Effect.gen(function* () {
+      const { fs, destination, restore, importAll, copiedIds, copiedBytes } = yield* withShots;
+      const main = yield* SqlClient.SqlClient;
+      // These copies predate source ID reuse and have a UUID allocated by Fide.
+      const { sql } = yield* FideDatabase.FideDatabase;
+      yield* sql`INSERT INTO t3_import_threads(source_thread_id,thread_id) VALUES ('one','43d155aa-4006-4069-bac3-76d8da19d6b7')`;
+      yield* restore(1);
+      yield* importAll;
+      const thread = yield* copiedId();
+      const current = shotId(thread, 1)!;
+      const random = "33333333-3333-4333-8333-333333333333";
+      const legacyId =
+        legacy === "random"
+          ? `${thread}-${random}`
+          : `${yield* legacyAttachmentUuid(thread, shots[1].id)}-${random}`;
+      yield* fs.rename(`${destination}/${current}.png`, `${destination}/${legacyId}.png`);
+      yield* main`UPDATE orchestration_v2_projection_turn_items
+        SET payload_json=replace(payload_json,${current},${legacyId}) WHERE thread_id=${thread}`;
+      yield* main`UPDATE orchestration_v2_projection_messages
+        SET payload_json=replace(payload_json,${current},${legacyId}) WHERE thread_id=${thread}`;
+      expect(yield* copiedIds).toEqual([legacyId]);
+      // The first screenshot precedes the legacy copy and shares its name, type, and size.
+      yield* restore(0);
+      const result = yield* importAll;
+      expect(result.result.missingAttachments).toEqual([]);
+      expect(yield* copiedIds).toEqual([legacyId, shotId(thread, 0)]);
+      expect(yield* copiedBytes).toEqual(["AAA1", "BBB2"]);
+      expect((yield* importAll).result.missingAttachments).toEqual([]);
+      expect(yield* copiedIds).toEqual([legacyId, shotId(thread, 0)]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "bounds history reads across 600 threads, including unreadable and unchanged retries",
+  () =>
+    Effect.gen(function* () {
+      const { db, add } = yield* fixture;
+      db.exec("BEGIN");
+      for (let i = 1; i < 600; i++) add("thread-" + String(i).padStart(3, "0"));
+      const reads = new Set<string>();
+      db.function("read_item", (id, payload) => {
+        reads.add(String(id));
+        return payload;
+      });
+      db.exec(`
+      INSERT INTO orchestration_v2_projection_turn_items (thread_id,type,ordinal,updated_at,payload_json)
+        SELECT thread_id,'user_message',1,'2026-12-10T00:00:00.000Z',json_object('text',thread_id)
+        FROM orchestration_v2_projection_threads WHERE thread_id LIKE 'thread-%';
+      ALTER TABLE orchestration_v2_projection_turn_items RENAME TO items;
+      CREATE INDEX tail ON items(thread_id,ordinal,turn_item_id);
+      CREATE VIEW orchestration_v2_projection_turn_items AS
+        SELECT thread_id,type,ordinal,updated_at,read_item(thread_id,payload_json) AS payload_json,
+        turn_item_id,run_id FROM items;
+      COMMIT;
+    `);
+      const { summary } = yield* inspectT3(db);
+      const project = summary.projects[0]!;
+      expect(project.eligible).toBe(600);
+      const sourceProjectId = project.sourceProjectId;
+      expect((yield* listT3Threads(db, { sourceProjectId })).threads).toHaveLength(50);
+      expect((yield* listT3Threads(db, { sourceProjectId, limit: 500 })).threads).toHaveLength(200);
+      const filtered = yield* listT3Threads(db, { sourceProjectId, query: "original", limit: 50 });
+      expect(filtered.total).toBe(600);
+      expect(filtered.remainingMatches).toHaveLength(550);
+      expect(
+        new Set(
+          [...filtered.threads, ...(filtered.remainingMatches ?? [])].map((t) => t.sourceThreadId),
+        ).size,
+      ).toBe(600);
+      expect(reads.size).toBe(0);
+      let queue: ThreadId[] | null = null;
+      let totalImported = 0;
+      while (queue === null || queue.length > 0) {
+        reads.clear();
+        const chunk: ThreadId[] | null = queue ? queue.slice(0, 100) : null;
+        const rest: ThreadId[] = queue ? queue.slice(100) : [];
+        const { result } = yield* importT3(
+          db,
+          chunk
+            ? {
+                projects: [
+                  {
+                    sourceProjectId,
+                    revision: project.revision,
+                    includeThreadIds: [chunk[0]!, ...chunk.slice(1)],
+                  },
+                ],
+                continuing: true,
+                maxThreads: 100,
+              }
+            : { projects: [project], maxThreads: 100 },
+        );
+        const imported = result.projects[0]?.imported ?? 0;
+        expect(imported).toBeGreaterThan(0);
+        expect(imported).toBeLessThanOrEqual(100);
+        expect(reads.size).toBe(imported);
+        totalImported += imported;
+        const returned: readonly ThreadId[] = result.remainingThreads[0]?.threadIds ?? [];
+        queue = [...returned, ...rest];
+      }
+      expect(totalImported).toBe(600);
+      const main = yield* SqlClient.SqlClient;
+      expect(yield* main`SELECT thread_id FROM orchestration_v2_projection_threads`).toHaveLength(
+        600,
+      );
+      const { sql } = yield* FideDatabase.FideDatabase;
+      yield* sql`UPDATE t3_import_threads SET source_revision=NULL`;
+      db.exec("UPDATE items SET payload_json='{}' WHERE thread_id='one'");
+      reads.clear();
+      expect((yield* inspectT3(db)).summary.projects[0]?.restorable).toBe(600);
+      expect(reads.size).toBe(0);
+      const retry = yield* importT3(db, { projects: [project], maxThreads: 2 });
+      expect(retry.result.projects[0]).toMatchObject({ imported: 0, unreadable: 1, upToDate: 1 });
+      expect(retry.result.remainingThreads[0]?.threadIds).toHaveLength(598);
+      expect(reads).toEqual(new Set(["one", "thread-001"]));
+      reads.clear();
+      const nextChunk = retry.result.remainingThreads[0]!.threadIds.slice(0, 1);
+      const next = yield* importT3(db, {
+        projects: [
+          {
+            sourceProjectId,
+            revision: project.revision,
+            includeThreadIds: [nextChunk[0]!],
+          },
+        ],
+        continuing: true,
+        maxThreads: 1,
+      });
+      expect(next.result.projects[0]).toMatchObject({ imported: 0, unreadable: 0, upToDate: 1 });
+      expect(next.result.remainingThreads).toEqual([]);
+      expect(reads).toEqual(new Set(["thread-002"]));
+      expect(yield* main`SELECT thread_id FROM orchestration_v2_projection_threads`).toHaveLength(
+        600,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "offers separate copies only for changed or unknown T3 revisions regardless of content preferences",
+  () =>
+    Effect.gen(function* () {
+      const { db, message } = yield* fixture;
+      const project = (yield* inspectT3(db)).summary.projects[0]!;
+      yield* importT3(db, {
+        projects: [project],
+        content: { attachments: false, plans: false, toolHistory: false, fileChanges: false },
+      });
+      const id = yield* copiedId();
+      const main = yield* SqlClient.SqlClient;
+      yield* main`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.activeProviderThreadId','local') WHERE thread_id=${id}`;
+      const options = { copyContinued: true };
+      const sourceProjectId = project.sourceProjectId;
+      const unchanged = (yield* inspectT3(db, options)).summary.projects[0]!;
+      expect(unchanged).toMatchObject({ continued: 0, eligible: 0, alreadyImported: 1 });
+      expect((yield* listT3Threads(db, { sourceProjectId, ...options })).threads).toEqual([]);
+      const result = yield* importT3(db, { projects: [unchanged], ...options });
+      expect(result.result.projects[0]?.imported).toBe(0);
+      expect(yield* copiedId()).toBe(id);
+
+      const { sql } = yield* FideDatabase.FideDatabase;
+      yield* sql`UPDATE t3_import_threads SET source_revision=json_set(source_revision,'$[0]',3) WHERE thread_id=${id}`;
+      expect((yield* inspectT3(db, options)).summary.projects[0]?.continued).toBe(0);
+      // The last item can change without a new thread timestamp.
+      message("Another T3 question");
+      expect((yield* inspectT3(db, options)).summary.projects[0]).toMatchObject({
+        continued: 1,
+        eligible: 1,
+      });
+      db.exec("DELETE FROM orchestration_v2_projection_turn_items WHERE ordinal=3");
+      yield* sql`UPDATE t3_import_threads SET source_revision=NULL WHERE thread_id=${id}`;
+      expect((yield* inspectT3(db)).summary.projects[0]).toMatchObject({
+        continued: 1,
+        eligible: 0,
+      });
+      expect((yield* listT3Threads(db, { sourceProjectId, ...options })).threads).toMatchObject([
+        { sourceThreadId: "one", status: "continued" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("lists only selectable threads by recency and filters selections before budgeting", () =>
+  Effect.gen(function* () {
+    const { db, add } = yield* fixture;
+    for (const id of ["branch", "legacy", "unchanged", "later"]) add(id);
+    const project = (yield* inspectT3(db)).summary.projects[0]!;
+    const sourceProjectId = project.sourceProjectId;
+    const first = yield* importT3(db, {
+      projects: [{ ...project, excludeThreadIds: [ThreadId.make("later")] }],
+    });
+    expect(first.result.projects[0]?.imported).toBe(4);
+    const { sql } = yield* FideDatabase.FideDatabase;
+    yield* sql`UPDATE t3_import_threads SET source_revision='[2,null,null]' WHERE source_thread_id='legacy'`;
+    const main = yield* SqlClient.SqlClient;
+    yield* main`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.activeProviderThreadId','local')
+      WHERE thread_id=${yield* copiedId("branch")}`;
+    db.exec(`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.updatedAt','2026-12-11T00:00:00.000Z') WHERE thread_id IN ('one','branch');
+      UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.updatedAt',null,'$.title','Find Me','$.group',null) WHERE thread_id='later'`);
+    const scan = (yield* inspectT3(db)).summary.projects[0]!;
+    expect(scan).toMatchObject({
+      eligible: 3,
+      updated: 1,
+      continued: 1,
+      restorable: 1,
+      alreadyImported: 1,
+      active: 1,
+    });
+    expect(yield* listT3Threads(db, { sourceProjectId, upToDateOnly: true })).toEqual({
+      threads: [],
+      upToDate: [{ sourceThreadId: "unchanged", title: "Original" }],
+      total: scan.alreadyImported,
+      hasMore: false,
+    });
+    const midnight = Date.parse("2026-12-11T00:00:00.000Z");
+    const recent = yield* listT3Threads(db, {
+      sourceProjectId,
+      query: "group",
+      date: { field: "updatedAt", from: midnight },
+    });
+    expect(recent.threads.map((t) => t.sourceThreadId)).toEqual(["one"]);
+    expect(
+      (yield* listT3Threads(db, {
+        sourceProjectId,
+        date: { field: "createdAt", from: Date.parse(at), before: midnight },
+      })).total,
+    ).toBe(3);
+    expect(
+      (yield* listT3Threads(db, {
+        sourceProjectId,
+        date: { field: "updatedAt", before: midnight },
+      })).total,
+    ).toBe(1);
+    const listed = yield* listT3Threads(db, { sourceProjectId });
+    expect(listed.threads.map((item) => [item.sourceThreadId, item.status])).toEqual([
+      ["one", "updated"],
+      ["legacy", "restorable"],
+      ["later", "new"],
+    ]);
+    expect(
+      yield* listT3Threads(db, { sourceProjectId, query: "RoU", offset: 1, limit: 1 }),
+    ).toEqual({
+      total: 2,
+      hasMore: false,
+      threads: [listed.threads[1]],
+    });
+    expect(yield* listT3Threads(db, { sourceProjectId, query: "ind mE" })).toEqual({
+      total: 1,
+      hasMore: false,
+      threads: [listed.threads[2]],
+    });
+    const selected = yield* importT3(db, {
+      projects: [{ ...scan, includeThreadIds: [ThreadId.make("one"), ThreadId.make("legacy")] }],
+      maxThreads: 1,
+    });
+    expect(selected.result.remainingThreads).toEqual([
+      { sourceProjectId, threadIds: [ThreadId.make("one")] },
+    ]);
+    expect(selected.result.projects[0]?.upToDate).toBe(1);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "imports heavy conversations with large tool output, plans, and attachments across batches",
+  () =>
+    Effect.gen(function* () {
+      const { db, add, root } = yield* fixture;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(root + "/attachments");
+      const destination = root + "/copies";
+      yield* fs.makeDirectory(destination);
+      const largeOutput = "line of output\n".repeat(400);
+      db.exec("BEGIN");
+      for (let i = 1; i <= 15; i++) {
+        const id = `heavy-${String(i).padStart(2, "0")}`;
+        add(id);
+        const fileId = `${id}-33333333-3333-4333-8333-333333333333`;
+        db.prepare(
+          "INSERT INTO orchestration_v2_projection_turn_items (thread_id,type,ordinal,updated_at,payload_json) VALUES (?,?,?,?,?)",
+        ).run(
+          id,
+          "user_message",
+          1,
+          at,
+          JSON.stringify({
+            text: `Prompt ${i}`,
+            attachments: [
+              {
+                id: fileId,
+                type: "file",
+                name: `note-${i}.txt`,
+                mimeType: "text/plain",
+                sizeBytes: 6,
+              },
+            ],
+          }),
+        );
+        const itemBase = {
+          threadId: id,
+          runId: null,
+          nodeId: null,
+          parentItemId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          title: null,
+          status: "completed",
+          startedAt: at,
+          completedAt: at,
+          updatedAt: at,
+        };
+        db.prepare(
+          "INSERT INTO orchestration_v2_projection_turn_items (thread_id,type,ordinal,updated_at,payload_json) VALUES (?,?,?,?,?)",
+        ).run(
+          id,
+          "proposed_plan",
+          2,
+          at,
+          JSON.stringify({
+            ...itemBase,
+            id: `${id}:plan`,
+            type: "proposed_plan",
+            planId: `${id}:plan`,
+            markdown: `# Plan ${i}\n\n- step 1\n- step 2`,
+            streaming: false,
+            ordinal: 2,
+          }),
+        );
+        for (let j = 0; j < 6; j++) {
+          db.prepare(
+            "INSERT INTO orchestration_v2_projection_turn_items (thread_id,type,ordinal,updated_at,payload_json) VALUES (?,?,?,?,?)",
+          ).run(
+            id,
+            "command_execution",
+            3 + j,
+            at,
+            JSON.stringify({
+              ...itemBase,
+              id: `${id}:cmd:${j}`,
+              type: "command_execution",
+              input: `cmd ${j}`,
+              output: largeOutput,
+              exitCode: 0,
+              outputIndicatesFailure: false,
+              ordinal: 3 + j,
+            }),
+          );
+        }
+        db.prepare(
+          "INSERT INTO orchestration_v2_projection_turn_items (thread_id,type,ordinal,updated_at,payload_json) VALUES (?,?,?,?,?)",
+        ).run(id, "assistant_message", 10, at, JSON.stringify({ text: `Done ${i}` }));
+      }
+      db.exec("COMMIT");
+      for (let i = 1; i <= 15; i++) {
+        const id = `heavy-${String(i).padStart(2, "0")}`;
+        yield* fs.writeFileString(
+          `${root}/attachments/${id}-33333333-3333-4333-8333-333333333333.txt`,
+          "hello!",
+        );
+      }
+      const project = (yield* inspectT3(db)).summary.projects[0]!;
+      expect(project.eligible).toBe(16);
+      let queue: ThreadId[] | null = null;
+      let totalImported = 0;
+      while (queue === null || queue.length > 0) {
+        const chunk: ThreadId[] | null = queue ? queue.slice(0, 5) : null;
+        const rest: ThreadId[] = queue ? queue.slice(5) : [];
+        const { result } = yield* importT3(
+          db,
+          chunk
+            ? {
+                projects: [
+                  {
+                    sourceProjectId: project.sourceProjectId,
+                    revision: project.revision,
+                    includeThreadIds: [chunk[0]!, ...chunk.slice(1)],
+                  },
+                ],
+                continuing: true,
+                maxThreads: 5,
+              }
+            : { projects: [project], maxThreads: 5 },
+          undefined,
+          destination,
+        );
+        totalImported += result.projects[0]?.imported ?? 0;
+        const returned: readonly ThreadId[] = result.remainingThreads[0]?.threadIds ?? [];
+        queue = [...returned, ...rest];
+      }
+      expect(totalImported).toBe(16);
+      expect(yield* fs.readDirectory(destination)).toHaveLength(15);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("a restored worktree cannot expand the first batch after review", () =>
+  Effect.gen(function* () {
+    const { db, add, root } = yield* fixture;
+    add("unavailable");
+    const fs = yield* FileSystem.FileSystem;
+    db.prepare(
+      "UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.worktreePath',?) WHERE thread_id='unavailable'",
+    ).run(root + "/tree");
+    const review = (yield* inspectT3(db)).summary.projects[0]!;
+    expect(review).toMatchObject({ eligible: 1, unavailable: 1 });
+    yield* fs.makeDirectory(root + "/tree");
+    expect((yield* inspectT3(db)).summary.projects[0]?.eligible).toBe(2);
+    expect((yield* Effect.flip(importT3(db, { projects: [review] }))).message).toContain("Rescan");
+    const { sql } = yield* FideDatabase.FideDatabase;
+    expect(yield* sql`SELECT thread_id FROM t3_import_threads`).toHaveLength(0);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("source edits update untouched messages without resetting organization", () =>
+  Effect.gen(function* () {
+    const { db } = yield* fixture;
+    yield* importFirst(db);
+    const id = yield* copiedId();
+    const main = yield* SqlClient.SqlClient;
+    yield* main`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.title','My title','$.group',null,'$.pinnedAt',null,'$.archivedAt',null) WHERE thread_id=${id}`;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const before = yield* store.getThreadProjection(id);
+    db.exec(`UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.text',CASE WHEN ordinal=1 THEN 'Edited question' ELSE 'Edited answer' END) WHERE thread_id='one';
+      UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.updatedAt','2026-12-11T00:00:00Z') WHERE thread_id='one'`);
+    expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(1);
+    expect(yield* copiedId()).toBe(id);
+    const copy = yield* store.getThreadProjection(id);
+    expect(copy.messages.map((m) => m.id)).toEqual(before.messages.map((m) => m.id));
+    expect(copy.messages.map((m) => m.text)).toEqual(["Edited question", "Edited answer"]);
+    expect(copy.turnItems.map((m) => ("text" in m ? m.text : null))).toEqual([
+      "Edited question",
+      "Edited answer",
+    ]);
+    expect(copy.thread).toMatchObject({
+      title: "My title",
+      group: null,
+      pinnedAt: null,
+      archivedAt: null,
+    });
+    expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("a source rewind leaves a single organized copy and does not automatically branch", () =>
+  Effect.gen(function* () {
+    const { db, message } = yield* fixture;
+    yield* importFirst(db);
+    const old = yield* copiedId();
+    expect(old).toBe("one");
+    const main = yield* SqlClient.SqlClient;
+    yield* main`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.title','Keep my title','$.group',null) WHERE thread_id=${old}`;
+    db.exec(
+      "DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id='one' AND ordinal=2",
+    );
+    expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(1);
+    const id = yield* copiedId();
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    expect(id).toBe(old);
+    const copy = yield* store.getThreadProjection(id);
+    expect(copy.messages.map((m) => m.text)).toEqual(["First question"]);
+    expect(copy.thread).toMatchObject({ title: "Keep my title", group: null });
+    expect(yield* main`SELECT thread_id FROM orchestration_v2_projection_threads`).toEqual([
+      { thread_id: id },
+    ]);
+    expect((yield* importFirst(db)).result.projects[0]?.imported).toBe(0);
+    const events = yield* EventStore.EventStoreV2;
+    const log = yield* events.read({ threadId: old }).pipe(Stream.runCollect);
+    const replayed = log.reduce(
+      (state, row) => ProjectionStore.applyToProjection(state, row.event),
+      ProjectionStore.emptyProjection({ payload: copy.thread, occurredAt: copy.thread.createdAt }),
+    );
+    expect(replayed.messages.map((m) => m.text)).toEqual(["First question"]);
+    expect(replayed.visibleTurnItems).toHaveLength(1);
+    message("After rewind");
+    yield* importFirst(db);
+    expect((yield* store.getThreadProjection(old)).messages.map((m) => m.text)).toEqual([
+      "First question",
+      "After rewind",
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("keeps an unrelated thread that already owns the T3 ID", () =>
+  Effect.gen(function* () {
+    const { db } = yield* fixture;
+    yield* importFirst(db);
+    const { sql } = yield* FideDatabase.FideDatabase;
+    yield* sql`DELETE FROM t3_import_threads`;
+    yield* sql`DELETE FROM t3_import_origins`;
+    yield* sql`DELETE FROM t3_import_sessions`;
+    db.exec(
+      "UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.text','Different') WHERE ordinal=1",
+    );
+    yield* importFirst(db);
+    const id = yield* copiedId();
+    expect(id).not.toBe("one");
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    expect((yield* store.getThreadProjection(ThreadId.make("one"))).messages[0]?.text).toBe(
+      "First question",
+    );
+    expect((yield* store.getThreadProjection(id)).messages[0]?.text).toBe("Different");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "recovers only chosen missing threads, remembers their project and clears stale worktrees",
+  () =>
+    Effect.gen(function* () {
+      const { db, root, add, message } = yield* fixture;
+      const service = yield* ProjectService;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const target = yield* service.create({
+        commandId: CommandId.make("recover-folder"),
+        projectId: destination,
+        workspaceRoot: root + "/recovered",
+        title: "Recovered",
+        createWorkspaceRootIfMissing: true,
+      });
+      add("left-out");
+      add("normal");
+      db.prepare(
+        "UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.worktreePath',?) WHERE thread_id IN ('one','left-out')",
+      ).run(root + "/gone");
+      const project = (yield* inspectT3(db)).summary.projects[0]!;
+      expect(project.missingFolder?.threads.map((t) => t.sourceThreadId)).toEqual([
+        "left-out",
+        "one",
+      ]);
+      const ids = [ThreadId.make("one")] as const;
+      const recovery = { projectId: target.id, threadIds: ids };
+      const select = { ...project, includeThreadIds: ids, recovery };
+      expect(
+        (yield* Effect.flip(
+          importT3(db, {
+            projects: [
+              { ...select, recovery: { ...recovery, projectId: ProjectId.make("invalid") } },
+            ],
+          }),
+        )).message,
+      ).toContain("unavailable");
+      expect(
+        (yield* Effect.flip(
+          importT3(db, {
+            projects: [
+              { ...select, recovery: { ...recovery, threadIds: [ThreadId.make("normal")] } },
+            ],
+          }),
+        )).message,
+      ).toContain("changed");
+      expect(
+        (yield* Effect.flip(countT3Content(db, { threadCount: 2, projects: [select] }))).message,
+      ).toContain("selected threads changed");
+      expect((yield* countT3Content(db, { threadCount: 1, projects: [select] })).messages).toBe(2);
+      const run = yield* importT3(db, { projects: [select] });
+      expect(run.result.projects[0]).toMatchObject({ imported: 1, unavailable: 1 });
+      const id = yield* copiedId();
+      expect(id).toBe("one");
+      expect((yield* store.getThreadProjection(id)).thread).toMatchObject({
+        projectId: target.id,
+        branch: null,
+        worktreePath: null,
+      });
+      message("More history");
+      const next = (yield* inspectT3(db)).summary.projects[0]!;
+      expect(next.missingFolder?.previousProjectId).toBe(target.id);
+      yield* importT3(db, { projects: [{ ...next, recovery }] });
+      expect((yield* store.getThreadProjection(id)).messages.at(-1)?.text).toBe("More history");
+      expect(
+        (yield* store.getThreadProjection(yield* copiedId("normal"))).thread.projectId,
+      ).not.toBe(target.id);
+      expect((yield* inspectT3(db)).summary.projects[0]?.unavailable).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

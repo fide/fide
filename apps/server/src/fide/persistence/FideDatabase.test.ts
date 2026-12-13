@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Inspect temporary SQLite files and permissions.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -33,6 +33,8 @@ const FIDE_TABLES = [
   "plugin_hook_claims",
   "plugin_hook_pull_request_states",
   "plugins",
+  "t3_import_destinations",
+  "t3_import_origins",
   "t3_import_sessions",
   "t3_import_threads",
   "thread_suggestions",
@@ -74,6 +76,11 @@ it.effect("migrates a fresh file and records the manifest", () =>
         assert.deepStrictEqual(yield* tableNames, FIDE_TABLES);
         assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
         assert.strictEqual(fideMigrationHead, 1);
+        const columns = yield* sql<{ name: string }>`PRAGMA table_info(t3_import_threads)`;
+        assert.include(
+          columns.map((column) => column.name),
+          "source_revision",
+        );
       }).pipe(Effect.provide(open(dbPath)));
     }),
   ),

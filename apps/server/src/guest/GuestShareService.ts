@@ -588,6 +588,10 @@ const make = Effect.gen(function* () {
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
         coalesceThreadLiveStream,
+        // A guest reconnects through authorization and receives a fresh, redacted snapshot.
+        Stream.takeWhile(
+          (item) => item.kind !== "event" || item.event.type !== "thread.imported-history-cleared",
+        ),
         Stream.map((item): ReadonlyArray<GuestStreamEvent> => {
           if (item.kind !== "event") return [];
           if (endsShare(item.event)) return [ended];

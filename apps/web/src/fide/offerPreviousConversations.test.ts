@@ -5,57 +5,29 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentId,
   ProjectId,
+  type AgentSessionScanResult,
+  type AuthEnvironmentScope,
+  type FideT3ImportScanResult,
 } from "@t3tools/contracts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-const mocks = vi.hoisted(() => ({
-  config: { environment: { capabilities: { fideT3Import: true } } } as unknown,
-  scopes: new Set<string>(),
-  results: new Map<string, unknown>(),
-  queried: [] as string[],
-  add: vi.fn(),
-  close: vi.fn(),
-  open: vi.fn(),
-}));
-
-vi.mock("@t3tools/client-runtime/state/runtime", () => ({
-  executeAtomQuery: async (_registry: unknown, atom: { readonly kind: string }) => {
-    mocks.queried.push(atom.kind);
-    const result = mocks.results.get(atom.kind);
-    return result instanceof Error
-      ? { _tag: "Failure", cause: result }
-      : { _tag: "Success", value: result };
-  },
-}));
-vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: { get: () => mocks.config } }));
-vi.mock("../state/server", () => ({ serverEnvironment: { configValueAtom: () => ({}) } }));
-vi.mock("../state/session", () => ({
-  readEnvironmentScope: (_environmentId: unknown, scope: string) => mocks.scopes.has(scope),
-}));
-vi.mock("../state/agentSessions", () => ({ agentSessionScan: () => ({ kind: "agents" }) }));
-vi.mock("../components/ui/toast", () => ({
-  toastManager: { add: mocks.add, close: mocks.close },
-}));
-vi.mock("./FideT3ImportCard", () => ({
-  t3Available: () => ({ kind: "available" }),
-  t3Scan: () => ({ kind: "scan" }),
-}));
-vi.mock("./importActions", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./importActions")>()),
-  openFideImport: mocks.open,
-}));
-
-const { offerPreviousConversations } = await import("./offerPreviousConversations");
+import {
+  createOfferPreviousConversations,
+  type OfferPreviousConversationsDeps,
+} from "./offerPreviousConversations";
 
 const environmentId = EnvironmentId.make("env");
 const workspaceRoot = "/work/example";
-const allScopes = [
+const allScopes: ReadonlyArray<AuthEnvironmentScope> = [
   AuthAccessWriteScope,
   AuthFilesystemReadScope,
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
 ];
-const t3Scan = (eligible: number, root = workspaceRoot) => ({
+
+const t3Scan = (eligible: number, root = workspaceRoot): NonNullable<FideT3ImportScanResult> => ({
+  settings: null,
+  settingsError: null,
   projects: [
     {
       sourceProjectId: ProjectId.make("source"),
@@ -66,15 +38,19 @@ const t3Scan = (eligible: number, root = workspaceRoot) => ({
       eligible,
       unavailable: 0,
       worktrees: 0,
-      providerIds: [],
       missingPaths: [],
       active: 0,
       ambiguous: 0,
       alreadyImported: 0,
+      updated: 0,
+      restorable: 0,
+      deleted: 0,
+      continued: 0,
     },
   ],
 });
-const agentScan = (path = workspaceRoot) => ({
+
+const agentScan = (path = workspaceRoot): AgentSessionScanResult => ({
   candidates: [
     {
       path,
@@ -88,92 +64,159 @@ const agentScan = (path = workspaceRoot) => ({
   scannedAt: "2026-12-11T12:00:00.000Z",
 });
 
-describe("offerPreviousConversations", () => {
-  beforeEach(() => {
-    mocks.config = { environment: { capabilities: { fideT3Import: true } } };
-    mocks.scopes = new Set<string>(allScopes);
-    mocks.results = new Map<string, unknown>([
-      ["available", true],
-      ["scan", t3Scan(2)],
-      ["agents", agentScan()],
-    ]);
-    mocks.queried = [];
-    mocks.add.mockReset().mockReturnValue("toast");
-    mocks.close.mockReset();
-    mocks.open.mockReset().mockReturnValue(true);
+function setup(
+  overrides: {
+    readonly fideT3Import?: boolean;
+    readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+    readonly available?: boolean;
+    readonly t3?: FideT3ImportScanResult;
+    readonly agents?: AgentSessionScanResult | null;
+  } = {},
+) {
+  let fideT3Import = overrides.fideT3Import ?? true;
+  let scopes = new Set<AuthEnvironmentScope>(overrides.scopes ?? allScopes);
+  let available = overrides.available ?? true;
+  let t3: FideT3ImportScanResult = overrides.t3 === undefined ? t3Scan(2) : overrides.t3;
+  let agents: AgentSessionScanResult | null =
+    overrides.agents === undefined ? agentScan() : overrides.agents;
+  const queried: string[] = [];
+  const toasts: Array<Parameters<OfferPreviousConversationsDeps["addToast"]>[0]> = [];
+  const closeToast = vi.fn();
+  const openImport = vi.fn(() => true);
+
+  const offer = createOfferPreviousConversations({
+    hasT3ImportCapability: () => fideT3Import,
+    hasScope: (_environmentId, scope) => scopes.has(scope),
+    checkT3Available: async () => {
+      queried.push("available");
+      return available;
+    },
+    scanT3: async () => {
+      queried.push("scan");
+      return t3;
+    },
+    scanAgents: async () => {
+      queried.push("agents");
+      return agents;
+    },
+    openImport,
+    addToast: (options) => {
+      toasts.push(options);
+      return "toast";
+    },
+    closeToast,
   });
 
-  it("offers T3 Code history without reading agent transcripts, and imports nothing until Review", async () => {
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    expect(mocks.queried).toEqual(["available", "scan"]);
-    expect(mocks.open).not.toHaveBeenCalled();
-    const toast = mocks.add.mock.calls[0]![0];
-    expect(toast.title).toBe("Previous conversations found");
-    expect(toast.description).toContain("2 T3 Code conversations");
+  return {
+    offer,
+    queried,
+    toasts,
+    closeToast,
+    openImport,
+    setFideT3Import: (value: boolean) => {
+      fideT3Import = value;
+    },
+    setScopes: (value: ReadonlyArray<AuthEnvironmentScope>) => {
+      scopes = new Set(value);
+    },
+    setAvailable: (value: boolean) => {
+      available = value;
+    },
+    setT3: (value: FideT3ImportScanResult) => {
+      t3 = value;
+    },
+    setAgents: (value: AgentSessionScanResult | null) => {
+      agents = value;
+    },
+  };
+}
 
-    toast.actionProps.onClick();
-    expect(mocks.close).toHaveBeenCalledWith("toast");
-    expect(mocks.open).toHaveBeenCalledWith({ environmentId, workspaceRoot, source: "choose" });
+describe("offerPreviousConversations", () => {
+  it("offers T3 Code history without reading agent transcripts, and imports nothing until Review", async () => {
+    const harness = setup();
+    await harness.offer({ environmentId, workspaceRoot });
+    expect(harness.queried).toEqual(["available", "scan"]);
+    expect(harness.openImport).not.toHaveBeenCalled();
+    const toast = harness.toasts[0]!;
+    expect(toast.title).toBe("Previous threads found");
+    expect(toast.description).toContain("2 T3 Code threads");
+
+    toast.actionProps?.onClick?.({} as never);
+    expect(harness.closeToast).toHaveBeenCalledWith("toast");
+    expect(harness.openImport).toHaveBeenCalledWith({
+      environmentId,
+      workspaceRoot,
+      source: "choose",
+    });
   });
 
   it("dismisses on No thanks without opening the picker", async () => {
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    mocks.add.mock.calls[0]![0].data.secondaryActionProps.onClick();
-    expect(mocks.close).toHaveBeenCalledWith("toast");
-    expect(mocks.open).not.toHaveBeenCalled();
+    const harness = setup();
+    await harness.offer({ environmentId, workspaceRoot });
+    const secondary = (
+      harness.toasts[0]?.data as
+        | { readonly secondaryActionProps?: { readonly onClick?: () => void } }
+        | undefined
+    )?.secondaryActionProps;
+    secondary?.onClick?.();
+    expect(harness.closeToast).toHaveBeenCalledWith("toast");
+    expect(harness.openImport).not.toHaveBeenCalled();
   });
 
   it("falls back to agent history when T3 Code has nothing for the folder", async () => {
-    mocks.results.set("scan", t3Scan(4, "/work/other"));
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    expect(mocks.queried).toEqual(["available", "scan", "agents"]);
-    expect(mocks.add.mock.calls[0]![0].description).toContain("recent Codex history");
+    const harness = setup({ t3: t3Scan(4, "/work/other") });
+    await harness.offer({ environmentId, workspaceRoot });
+    expect(harness.queried).toEqual(["available", "scan", "agents"]);
+    expect(harness.toasts[0]?.description).toContain("recent Codex history");
   });
 
   it("checks agent history alone when the environment has no T3 Code import", async () => {
-    mocks.config = { environment: { capabilities: {} } };
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    expect(mocks.queried).toEqual(["agents"]);
-    expect(mocks.add).toHaveBeenCalledOnce();
+    const harness = setup({ fideT3Import: false });
+    await harness.offer({ environmentId, workspaceRoot });
+    expect(harness.queried).toEqual(["agents"]);
+    expect(harness.toasts).toHaveLength(1);
 
-    mocks.queried = [];
-    mocks.add.mockClear();
-    mocks.config = { environment: { capabilities: { fideT3Import: true } } };
-    mocks.results.set("available", false);
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    expect(mocks.queried).toEqual(["available", "agents"]);
+    harness.queried.length = 0;
+    harness.toasts.length = 0;
+    harness.setFideT3Import(true);
+    harness.setAvailable(false);
+    await harness.offer({ environmentId, workspaceRoot });
+    expect(harness.queried).toEqual(["available", "agents"]);
   });
 
   it("offers nothing for unrelated paths or failed scans", async () => {
-    mocks.results.set("scan", t3Scan(4, "/work/other"));
-    mocks.results.set("agents", agentScan("/work/example/app"));
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    mocks.results.set("scan", new Error("locked"));
-    mocks.results.set("agents", new Error("read-projects"));
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    expect(mocks.add).not.toHaveBeenCalled();
+    const harness = setup({
+      t3: t3Scan(4, "/work/other"),
+      agents: agentScan("/work/example/app"),
+    });
+    await harness.offer({ environmentId, workspaceRoot });
+    harness.setT3(null);
+    harness.setAgents(null);
+    await harness.offer({ environmentId, workspaceRoot });
+    expect(harness.toasts).toHaveLength(0);
   });
 
   it("reads nothing without the scopes Review would need", async () => {
-    mocks.scopes = new Set<string>([AuthOrchestrationReadScope]);
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    expect(mocks.queried).toEqual([]);
+    const harness = setup({ scopes: [AuthOrchestrationReadScope] });
+    await harness.offer({ environmentId, workspaceRoot });
+    expect(harness.queried).toEqual([]);
 
     // Agent history alone needs read and operate, not T3 Code's administrator scopes.
-    mocks.scopes = new Set<string>([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    expect(mocks.queried).toEqual(["agents"]);
+    harness.setScopes([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+    await harness.offer({ environmentId, workspaceRoot });
+    expect(harness.queried).toEqual(["agents"]);
   });
 
   it("shows one offer when the same folder is added again before the first settles", async () => {
+    const harness = setup();
     await Promise.all([
-      offerPreviousConversations({ environmentId, workspaceRoot }),
-      offerPreviousConversations({ environmentId, workspaceRoot: `${workspaceRoot}/` }),
+      harness.offer({ environmentId, workspaceRoot }),
+      harness.offer({ environmentId, workspaceRoot: `${workspaceRoot}/` }),
     ]);
-    expect(mocks.add).toHaveBeenCalledOnce();
+    expect(harness.toasts).toHaveLength(1);
 
     // A later add of a removed and re-added project may offer again.
-    await offerPreviousConversations({ environmentId, workspaceRoot });
-    expect(mocks.add).toHaveBeenCalledTimes(2);
+    await harness.offer({ environmentId, workspaceRoot });
+    expect(harness.toasts).toHaveLength(2);
   });
 });

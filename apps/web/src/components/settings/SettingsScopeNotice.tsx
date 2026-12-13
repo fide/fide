@@ -96,7 +96,8 @@ export function SettingsScopeNotice({
             label: group.displayName,
             secondary: [
               ...(group.archived ? [gt({ context: "project state" })`Archived`] : []),
-              ...((projectNameCounts?.get(group.displayName) ?? 0) > 1
+              ...((!search.machine && environments.length > 1) ||
+              (projectNameCounts?.get(group.displayName) ?? 0) > 1
                 ? settingsScopeProjectMachines(group, environments)
                 : []),
               group.workspaceRoot,

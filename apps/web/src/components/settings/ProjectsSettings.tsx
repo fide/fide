@@ -89,8 +89,8 @@ export function ProjectsSettings() {
 
 /** Environment-wide, so it follows each page state's own content. */
 function ImportProjectsSection() {
-  const { environment } = useSettingsScope();
-  const importAction = useProjectImportAction(environment);
+  const { environment, connectedEnvironments } = useSettingsScope();
+  const importAction = useProjectImportAction(environment, connectedEnvironments);
   if (!importAction) return null;
   return (
     <SettingsSection title={importAction.title} hideTitle>

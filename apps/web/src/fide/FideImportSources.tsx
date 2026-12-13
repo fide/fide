@@ -6,7 +6,7 @@ import type { CommandPaletteGroup } from "~/components/CommandPalette.logic";
 import { Button } from "~/components/ui/button";
 import { serverEnvironment } from "~/state/server";
 
-import { useCanImport, useImportAccess } from "./FideT3ImportCard";
+import { useImportableEnvironments, useImportAccess } from "./FideT3ImportCard";
 import { openFideImport, type ImportRequest } from "./importActions";
 import { MOVE_FROM_T3_DOCS_URL, shouldShowOtherMachineT3Hint } from "./t3ImportState";
 
@@ -14,14 +14,14 @@ const sources = [
   {
     source: "t3",
     title: "T3 Code",
-    description: "Import projects, thread groups and conversations",
+    description: "Import projects, thread groups and threads",
     icon: MessagesSquareIcon,
     search: ["t3", "groups"],
   },
   {
     source: "agents",
     title: "Agent history",
-    description: "Import conversations from Claude Code, Codex and Pi",
+    description: "Import threads from Claude Code, Codex and Pi",
     icon: HistoryIcon,
     search: ["claude", "codex", "pi"],
   },
@@ -29,18 +29,32 @@ const sources = [
 
 export function useProjectImportAction(
   environment: { readonly environmentId: EnvironmentId; readonly label: string } | null | undefined,
+  connectedEnvironments: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>,
 ) {
-  const allowed = useCanImport(environment?.environmentId ?? null);
-  if (!environment || !allowed) return null;
+  const importable = useImportableEnvironments(connectedEnvironments);
+  const target =
+    (environment
+      ? importable.find((candidate) => candidate.environmentId === environment.environmentId)
+      : undefined) ??
+    importable[0] ??
+    null;
+  if (!target) return null;
+  const allowEnvironmentSwitch = importable.length > 1;
   return {
-    title: "Import projects and conversations",
-    description: `Review available history on ${environment.label}.`,
+    title: "Import projects and threads",
+    description: allowEnvironmentSwitch
+      ? "Review available history on a connected environment."
+      : `Review available history on ${target.label}.`,
     label: "Import…",
     onClick: () =>
       openFideImport({
-        environmentId: environment.environmentId,
+        environmentId: target.environmentId,
         source: "choose",
         allowCustomT3Home: true,
+        allowEnvironmentSwitch,
       }),
   };
 }

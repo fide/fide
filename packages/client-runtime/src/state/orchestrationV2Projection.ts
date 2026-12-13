@@ -454,6 +454,8 @@ export function applyOrchestrationV2ProjectionEvent(
       };
     case "runtime-request.updated":
       return { ...base, runtimeRequests: upsertEntity(base.runtimeRequests, event.payload) };
+    case "thread.imported-history-cleared":
+      return { ...base, messages: [], plans: [], turnItems: [], visibleTurnItems: [] };
     case "message.updated":
       return { ...base, messages: upsertEntity(base.messages, event.payload) };
     case "plan.updated":

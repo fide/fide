@@ -135,7 +135,25 @@ export default Effect.gen(function* () {
   yield* sql`
     CREATE TABLE t3_import_threads (
       source_thread_id TEXT PRIMARY KEY NOT NULL,
-      thread_id TEXT UNIQUE NOT NULL
+      thread_id TEXT UNIQUE NOT NULL,
+      source_revision TEXT
+    )
+  `;
+
+  yield* sql`
+    CREATE TABLE t3_import_origins (
+      thread_id TEXT PRIMARY KEY NOT NULL,
+      source_thread_id TEXT NOT NULL,
+      imported_at TEXT
+    )
+  `;
+
+  yield* sql`
+    CREATE TABLE t3_import_destinations (
+      source_project_id TEXT NOT NULL,
+      source_root TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      PRIMARY KEY (source_project_id, source_root)
     )
   `;
 });

@@ -3,14 +3,18 @@ import {
   type AgentSessionImportInput,
   FideT3ImportError,
   type FideT3ImportRunInput,
+  type FideT3ImportCountInput,
+  type FideT3ImportListThreadsInput,
   type FideT3ImportSourceInput,
+  type FideT3ImportScanInput,
+  type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../config.ts";
 import type { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import type { AgentSessionScanner } from "../../project/AgentSessionScanner.ts";
@@ -20,9 +24,10 @@ import type { TaskFolderStore } from "../../workspace/TaskFolderStore.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
 import { readCallerContext, type FideCaller } from "../linkIdentity.ts";
-import type { FideDatabase } from "../persistence/FideDatabase.ts";
+import { FideDatabase } from "../persistence/FideDatabase.ts";
 import { importedSessionKeys, T3ImportedSessions, withImportLock } from "./sessionIdentity.ts";
-import { importT3, inspectT3 } from "./T3StateImporter.ts";
+import { countT3Content, importT3, inspectT3, listT3Threads } from "./T3StateImporter.ts";
+import { inspectIntegrations } from "./T3Integrations.ts";
 import { hasT3State, openT3Reader, T3ReadError } from "./T3StateReader.ts";
 
 const isReadError = Schema.is(T3ReadError);
@@ -86,6 +91,22 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
       });
   });
   return {
+    [WS_METHODS.fideT3ImportThreadOrigin]: Effect.fn("T3Import.threadOriginRpc")(
+      function* ({ threadId }: { readonly threadId: ThreadId }) {
+        const sql = yield* SqlClient.SqlClient;
+        const [thread] = yield* sql`SELECT 1 FROM orchestration_v2_projection_threads
+          WHERE thread_id = ${threadId} AND deleted_at IS NULL`;
+        if (!thread) return false;
+        const fide = yield* FideDatabase;
+        const [origin] = yield* fide.sql`
+          SELECT 1 FROM t3_import_threads WHERE thread_id = ${threadId}
+          UNION ALL SELECT 1 FROM t3_import_origins WHERE thread_id = ${threadId}
+          LIMIT 1`;
+        return origin !== undefined;
+      },
+      Effect.provide(context),
+      Effect.mapError(failure),
+    ),
     [WS_METHODS.fideT3ImportAvailable]: (input?: FideT3ImportSourceInput) =>
       authorized.pipe(
         Effect.flatMap((allowed) =>
@@ -94,10 +115,48 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
         Effect.mapError(failure),
       ),
     [WS_METHODS.fideT3ImportScan]: Effect.fn("T3Import.scan")(
-      function* (input?: FideT3ImportSourceInput) {
+      function* (input: FideT3ImportScanInput) {
         yield* requireOwner;
         const db = yield* open({ t3Home: input?.t3Home, ownDbPath });
-        return db ? (yield* inspectT3(db)).summary : null;
+        if (!db) return null;
+        const { summary, threads, statuses } = yield* inspectT3(db, input);
+        const integrations = yield* inspectIntegrations(db, yield* settings.getSettings);
+        if (!input.includeThreadIndex) return { ...summary, ...integrations };
+        const threadIndex = threads.flatMap(({ sourceThreadId, sourceProjectId, title, group }) => {
+          const status = statuses.get(sourceThreadId);
+          return status
+            ? [{ sourceProjectId, sourceThreadId, title, groupName: group?.name ?? null, status }]
+            : [];
+        });
+        return { ...summary, ...integrations, threadIndex };
+      },
+      Effect.scoped,
+      Effect.provide(context),
+      Effect.mapError(failure),
+    ),
+    [WS_METHODS.fideT3ImportCounts]: Effect.fn("T3Import.countRpc")(
+      function* (input: FideT3ImportCountInput) {
+        yield* requireOwner;
+        const db = yield* open({ t3Home: input.t3Home, ownDbPath });
+        if (!db)
+          return yield* new T3ReadError({
+            message: "T3 Code data is no longer available. Rescan and try again.",
+          });
+        return yield* countT3Content(db, input);
+      },
+      Effect.scoped,
+      Effect.provide(context),
+      Effect.mapError(failure),
+    ),
+    [WS_METHODS.fideT3ImportListThreads]: Effect.fn("T3Import.listThreadsRpc")(
+      function* (input: FideT3ImportListThreadsInput) {
+        yield* requireOwner;
+        const db = yield* open({ t3Home: input.t3Home, ownDbPath });
+        if (!db)
+          return yield* new T3ReadError({
+            message: "T3 Code data is no longer available. Rescan and try again.",
+          });
+        return yield* listT3Threads(db, input);
       },
       Effect.scoped,
       Effect.provide(context),
@@ -111,29 +170,13 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
           return yield* new T3ReadError({
             message: "T3 Code data is no longer available. Rescan and try again.",
           });
-        const { result, importedGroup } = yield* importT3(
+        const { result } = yield* importT3(
           db,
           input,
           settings.managedPolicy?.limits?.maxRuntimeMode,
+          serverConfig?.attachmentsDir,
+          settings,
         );
-        if (
-          input.enableThreadGroups &&
-          importedGroup &&
-          !(yield* settings.getSettings).threadGroupsEnabled
-        ) {
-          yield* settings.updateSettings({ threadGroupsEnabled: true }).pipe(
-            Effect.tapError((cause) =>
-              Effect.logWarning("Could not enable thread groups after T3 import.", { cause }),
-            ),
-            Effect.mapError(
-              () =>
-                new T3ReadError({
-                  message:
-                    "Threads imported. Enable Thread groups in Settings → Labs to see their groups.",
-                }),
-            ),
-          );
-        }
         return result;
       },
       Effect.scoped,

@@ -1406,6 +1406,8 @@ export function applyToProjection(
         ...base,
         runtimeRequests: upsertById(base.runtimeRequests, event.payload),
       };
+    case "thread.imported-history-cleared":
+      return { ...base, messages: [], plans: [], turnItems: [], visibleTurnItems: [] };
     case "message.updated":
       return {
         ...base,
@@ -3504,6 +3506,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 resolved_at = excluded.resolved_at,
                 payload_json = excluded.payload_json
             `;
+              break;
+            }
+            case "thread.imported-history-cleared": {
+              yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id=${event.threadId} AND run_id IS NULL`;
+              yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id=${event.threadId} AND run_id IS NULL`;
+              yield* sql`DELETE FROM orchestration_v2_projection_plans WHERE thread_id=${event.threadId} AND run_id IS NULL`;
               break;
             }
             case "message.updated": {

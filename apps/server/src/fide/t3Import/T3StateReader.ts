@@ -7,6 +7,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import {
   type FideT3ImportScanResult,
+  type FideT3ImportThreadStatus,
   ProjectId,
   ThreadGroup,
   ThreadId,
@@ -14,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import { isFideHomeDir, resolveCanonicalPath } from "@t3tools/shared/fide/homeGuard";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 export class T3ReadError extends Schema.TaggedError<T3ReadError>()("T3ReadError", {
@@ -215,19 +217,29 @@ const Project = Schema.Struct({
   title: TrimmedNonEmptyString,
   workspaceRoot: TrimmedNonEmptyString,
 });
+const decodeGroup = Schema.decodeUnknownOption(Schema.fromJsonString(ThreadGroup));
 const Thread = Schema.Struct({
   sourceProjectId: ProjectId,
   sourceThreadId: ThreadId,
-  group: Schema.NullOr(Schema.fromJsonString(ThreadGroup)),
+  title: TrimmedNonEmptyString,
+  group: Schema.Unknown,
   worktreePath: Schema.NullOr(Schema.String),
-  instanceId: Schema.NullOr(Schema.String),
+  createdAt: Schema.NullOr(Schema.String),
   updatedAt: Schema.NullOr(Schema.String),
+  lastItem: Schema.NullOr(Schema.String),
   active: Schema.Literals([0, 1]),
 });
 const decodeProject = Schema.decodeUnknownSync(Project);
-const decodeThread = Schema.decodeUnknownSync(Thread);
+const decodeThreadRaw = Schema.decodeUnknownSync(Thread);
+const decodeThread = (row: unknown) => {
+  const raw = decodeThreadRaw(row);
+  return {
+    ...raw,
+    group: raw.group === null ? null : Option.getOrNull(decodeGroup(raw.group)),
+  };
+};
 
-type Candidate = typeof Thread.Type;
+type Candidate = ReturnType<typeof decodeThread>;
 type SkipReason = "alreadyImported" | "ambiguous" | "unavailable";
 
 export const readT3Catalog = (db: NodeSqlite.DatabaseSync) =>
@@ -243,19 +255,26 @@ export const readT3Catalog = (db: NodeSqlite.DatabaseSync) =>
         .map((row) => decodeProject(row));
       const threads = db
         .prepare(`
+        WITH catalog AS (
+          SELECT project_id, thread_id, CASE WHEN json_valid(payload_json) THEN payload_json END AS payload_json
+          FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
+        )
         SELECT t.project_id AS sourceProjectId, t.thread_id AS sourceThreadId,
+          coalesce(nullif(trim(json_extract(t.payload_json, '$.title')), ''), t.thread_id) AS title,
           json_extract(t.payload_json, '$.group') AS "group",
           json_extract(t.payload_json, '$.worktreePath') AS worktreePath,
-          json_extract(t.payload_json, '$.modelSelection.instanceId') AS instanceId,
+          json_extract(t.payload_json, '$.createdAt') AS createdAt,
           json_extract(t.payload_json, '$.updatedAt') AS updatedAt,
+          (SELECT CAST(i.turn_item_id AS TEXT) FROM orchestration_v2_projection_turn_items i
+            WHERE i.thread_id=t.thread_id ORDER BY i.ordinal DESC,i.turn_item_id DESC LIMIT 1) AS lastItem,
           EXISTS (
             SELECT 1 FROM orchestration_v2_projection_runs r WHERE r.thread_id = t.thread_id
               AND (r.status IS NULL OR r.status NOT IN
                 ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back'))
           ) AS active
-        FROM orchestration_v2_projection_threads t
+        FROM catalog t
         JOIN projection_projects p ON p.project_id = t.project_id
-        WHERE p.deleted_at IS NULL AND t.deleted_at IS NULL
+        WHERE p.deleted_at IS NULL
           AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
           AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
         ORDER BY t.project_id, t.thread_id
@@ -276,7 +295,9 @@ export function summarizeT3Projects(
   threads: readonly Candidate[],
   skipped: ReadonlyMap<ThreadId, SkipReason>,
   missing = new Set<string>(),
-): NonNullable<FideT3ImportScanResult> {
+  statuses: ReadonlyMap<ThreadId, FideT3ImportThreadStatus> = new Map(),
+  protectedCopies: ReadonlyMap<ThreadId, "deleted" | "continued"> = new Map(),
+): Pick<NonNullable<FideT3ImportScanResult>, "projects"> {
   const byId = new Map(
     projects.map((project) => [
       project.sourceProjectId,
@@ -284,10 +305,13 @@ export function summarizeT3Projects(
         ...project,
         digest: NodeCrypto.createHash("sha256").update(JSON.stringify(project)),
         eligible: 0,
+        updated: 0,
+        restorable: 0,
+        deleted: 0,
+        continued: 0,
         unavailable: 0,
         worktrees: 0,
         missingPaths: new Set<string>(),
-        providerIds: new Set<string>(),
         active: 0,
         alreadyImported: 0,
         ambiguous: 0,
@@ -298,29 +322,33 @@ export function summarizeT3Projects(
   for (const thread of threads) {
     const project = byId.get(thread.sourceProjectId);
     if (!project) continue;
-    if (!thread.active) project.digest.update(JSON.stringify(thread));
+    const protectedStatus = protectedCopies.get(thread.sourceThreadId);
+    const badge = statuses.get(thread.sourceThreadId);
     const status = skipped.get(thread.sourceThreadId) ?? (thread.active ? "active" : "eligible");
+    // Filesystem availability and destination state can change without the T3 row changing.
+    if (!thread.active)
+      project.digest.update(JSON.stringify([thread, status, protectedStatus, !!badge]));
+    if (protectedStatus) {
+      project[protectedStatus]++;
+      if (status === "eligible" && !badge) continue;
+    }
     project[status]++;
     if (status === "unavailable") {
       for (const path of [project.workspaceRoot, thread.worktreePath])
         if (path !== null && missing.has(path)) project.missingPaths.add(path);
     }
     if (status === "eligible") {
+      if (badge === "updated" || badge === "restorable") project[badge]++;
       if (thread.group) project.groups.set(thread.group.id, thread.group);
       if (thread.worktreePath) project.worktrees++;
-      if (thread.instanceId) project.providerIds.add(thread.instanceId);
     }
   }
   return {
-    projects: Array.from(
-      byId.values(),
-      ({ groups, providerIds, missingPaths, digest, ...project }) => ({
-        ...project,
-        revision: digest.digest("hex"),
-        groups: [...groups.values()],
-        providerIds: [...providerIds],
-        missingPaths: [...missingPaths],
-      }),
-    ),
+    projects: Array.from(byId.values(), ({ groups, missingPaths, digest, ...project }) => ({
+      ...project,
+      revision: digest.digest("hex"),
+      groups: [...groups.values()],
+      missingPaths: [...missingPaths],
+    })),
   };
 }

@@ -18,14 +18,28 @@ export interface PreviousConversations {
 }
 
 // Folder-add offers read only the default ~/.t3 home; custom T3 homes are chosen explicitly in Settings.
-export function t3ThreadsForFolder(scan: FideT3ImportScanResult, workspaceRoot: string): number {
+// Folder scans omit both options. Include separate copies in the offer and count
+// deleted threads only for the chooser where the user can explicitly restore them.
+export function t3ThreadsForFolder(
+  scan: FideT3ImportScanResult,
+  workspaceRoot: string,
+  options: { readonly withOptIn?: boolean } = {},
+): number {
   if (scan === null) return 0;
   return scan.projects
-    .filter(
-      (project) =>
-        project.eligible > 0 && matchesImportFolder(project.workspaceRoot, workspaceRoot),
-    )
-    .reduce((sum, project) => sum + project.eligible, 0);
+    .filter((project) => matchesImportFolder(project.workspaceRoot, workspaceRoot))
+    .reduce(
+      (sum, project) =>
+        sum +
+        project.eligible +
+        project.continued -
+        (project.missingFolder?.threads.filter((t) => t.status === "continued").length ?? 0) +
+        (options.withOptIn
+          ? project.deleted +
+            (project.missingFolder?.threads.filter((t) => t.status !== "deleted").length ?? 0)
+          : 0),
+      0,
+    );
 }
 
 export function agentSourcesForFolder(
@@ -62,9 +76,7 @@ function list(names: ReadonlyArray<string>): string {
 export function describePreviousConversations(found: PreviousConversations): string {
   const parts: string[] = [];
   if (found.t3Threads > 0) {
-    parts.push(
-      `${found.t3Threads} T3 Code ${found.t3Threads === 1 ? "conversation" : "conversations"}`,
-    );
+    parts.push(`${found.t3Threads} T3 Code ${found.t3Threads === 1 ? "thread" : "threads"}`);
   }
   if (found.agentSources.length > 0) {
     parts.push(`recent ${list(found.agentSources.map((source) => SOURCE_NAMES[source]))} history`);

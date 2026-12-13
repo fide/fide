@@ -20,6 +20,7 @@ import {
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+import { FideT3ImportedLabel } from "../../fide/FideT3ImportedLabel";
 
 export function ThreadDetailsCard({
   threadRef,
@@ -131,7 +132,10 @@ export function ThreadDetailsCard({
       data-thread-details-card
     >
       <ScrollArea scrollFade className="min-h-0">
-        <div ref={setContentElement}>{children(density)}</div>
+        <div ref={setContentElement}>
+          <FideT3ImportedLabel threadRef={threadRef} />
+          {children(density)}
+        </div>
       </ScrollArea>
     </div>
   );

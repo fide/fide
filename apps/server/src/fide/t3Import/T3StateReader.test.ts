@@ -29,6 +29,7 @@ const fixture = Effect.gen(function* () {
     PRAGMA journal_mode=WAL;
     CREATE TABLE projection_projects(project_id, title, workspace_root, deleted_at, new_column);
     CREATE TABLE orchestration_v2_projection_threads(thread_id, project_id, payload_json, deleted_at);
+    CREATE TABLE orchestration_v2_projection_turn_items(thread_id,ordinal,turn_item_id);
     CREATE TABLE orchestration_v2_projection_runs(thread_id, status);
   `);
   const source = () =>
@@ -127,7 +128,7 @@ it.layer(NodeServices.layer)("T3 Code read transactions", (it) => {
         writer.exec(`
         INSERT INTO projection_projects VALUES ('p','First','/one',NULL,1),('gone','Gone','/old',1,2);
         INSERT INTO orchestration_v2_projection_threads VALUES
-          ('a','p','{"group":{"name":"Group","id":"g"}}',NULL),
+          ('a','p','{"title":"A conversation","group":{"name":"Group","id":"g"}}',NULL),
           ('b','p','{"group":{"name":"Group","id":"g"}}',NULL),
           ('c','p','{}',NULL), ('d','p','{}',NULL), ('e','p','{}',NULL),
           ('sub','p','{"lineage":{"relationshipToParent":"subagent"}}',NULL),
@@ -136,6 +137,7 @@ it.layer(NodeServices.layer)("T3 Code read transactions", (it) => {
           ('a','completed'), ('c','waiting'), ('c','completed'), ('d','future-state');
       `);
         const { projects, threads } = yield* readT3Catalog(yield* open);
+        expect(threads[0]?.title).toBe("A conversation");
         expect(
           summarizeT3Projects(
             projects,
@@ -153,9 +155,12 @@ it.layer(NodeServices.layer)("T3 Code read transactions", (it) => {
             workspaceRoot: "/one",
             groups: [{ id: "g", name: "Group" }],
             eligible: 2,
+            updated: 0,
+            restorable: 0,
+            continued: 0,
+            deleted: 0,
             unavailable: 0,
             worktrees: 0,
-            providerIds: [],
             missingPaths: [],
             active: 2,
             alreadyImported: 1,
@@ -225,7 +230,8 @@ it.layer(NodeServices.layer)("T3 Code read transactions", (it) => {
       writer.exec(`
         CREATE TABLE projection_projects(project_id, title, workspace_root, deleted_at);
         CREATE TABLE orchestration_v2_projection_threads(thread_id, project_id, payload_json, deleted_at);
-        CREATE TABLE orchestration_v2_projection_runs(thread_id, status);
+        CREATE TABLE orchestration_v2_projection_turn_items(thread_id,ordinal,turn_item_id);
+    CREATE TABLE orchestration_v2_projection_runs(thread_id, status);
         INSERT INTO projection_projects VALUES ('p','Custom','/custom',NULL);
       `);
 

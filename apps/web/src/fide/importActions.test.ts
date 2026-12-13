@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
+  canSwitchImportEnvironment,
   closeFideImport,
   folderReviewSource,
   importRequest,
@@ -42,5 +43,24 @@ describe("import requests", () => {
     expect(matchesImportFolder("/a", "/A")).toBe(false);
     expect(matchesImportFolder("/a", "/a/sub")).toBe(false);
     expect(matchesImportFolder("C:/Work/APP", "c:/work/app/")).toBe(true);
+  });
+  it("shows the environment selector only when allowed and another environment can import", () => {
+    const a = EnvironmentId.make("a");
+    const b = EnvironmentId.make("b");
+    expect(canSwitchImportEnvironment({ allowEnvironmentSwitch: true }, a, [a, b])).toBe(true);
+    // Keep the selector available when the selected environment disconnects so the user can switch.
+    expect(canSwitchImportEnvironment({ allowEnvironmentSwitch: true }, a, [b])).toBe(true);
+    expect(canSwitchImportEnvironment({ allowEnvironmentSwitch: true }, a, [a])).toBe(false);
+    expect(canSwitchImportEnvironment({ allowEnvironmentSwitch: true }, a, [])).toBe(false);
+    expect(canSwitchImportEnvironment({ allowEnvironmentSwitch: false }, a, [a, b])).toBe(false);
+    expect(
+      canSwitchImportEnvironment({ allowEnvironmentSwitch: true, workspaceRoot: "/repo" }, a, [
+        a,
+        b,
+      ]),
+    ).toBe(false);
+    expect(
+      canSwitchImportEnvironment({ allowEnvironmentSwitch: true, welcome: true }, a, [a, b]),
+    ).toBe(false);
   });
 });

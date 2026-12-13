@@ -18,12 +18,16 @@ const t3Project = {
   eligible: 3,
   unavailable: 0,
   worktrees: 0,
-  providerIds: [],
   missingPaths: [],
   active: 0,
   ambiguous: 0,
   alreadyImported: 0,
+  updated: 0,
+  restorable: 0,
+  deleted: 0,
+  continued: 0,
 };
+const empty = { settings: null, settingsError: null } as const;
 const candidate: AgentSessionProjectCandidate = {
   path: "/work/example",
   title: "example",
@@ -37,9 +41,10 @@ const agentScan = (candidates: ReadonlyArray<AgentSessionProjectCandidate>) => (
   scannedAt: "2026-12-11T12:00:00.000Z",
 });
 
-describe("previous conversations for an added folder", () => {
+describe("previous threads for an added folder", () => {
   it("counts only eligible T3 Code threads in the same folder", () => {
     const scan = {
+      ...empty,
       projects: [
         t3Project,
         { ...t3Project, sourceProjectId: ProjectId.make("same"), workspaceRoot: "/work/example/" },
@@ -52,9 +57,16 @@ describe("previous conversations for an added folder", () => {
       ],
     };
     expect(t3ThreadsForFolder(scan, "/work/example")).toBe(6);
+    // The offer includes separate copies but leaves deleted threads out.
+    const optInOnly = {
+      ...scan,
+      projects: [{ ...t3Project, eligible: 0, deleted: 2, continued: 1 }],
+    };
+    expect(t3ThreadsForFolder(optInOnly, "/work/example")).toBe(1);
+    expect(t3ThreadsForFolder(optInOnly, "/work/example", { withOptIn: true })).toBe(3);
     expect(t3ThreadsForFolder(scan, "/work/other")).toBe(0);
     expect(t3ThreadsForFolder(null, "/work/example")).toBe(0);
-    expect(t3ThreadsForFolder({ projects: [] }, "/work/example")).toBe(0);
+    expect(t3ThreadsForFolder({ ...empty, projects: [] }, "/work/example")).toBe(0);
   });
 
   it("offers only recent, not yet imported agent history in the same folder", () => {
@@ -86,7 +98,7 @@ describe("previous conversations for an added folder", () => {
   it("offers nothing without matches and describes each source", () => {
     expect(previousConversations({ t3Threads: 0, agentSources: [] })).toBeNull();
     expect(describePreviousConversations({ t3Threads: 1, agentSources: [] })).toBe(
-      "This folder has 1 T3 Code conversation. Review to choose what to copy.",
+      "This folder has 1 T3 Code thread. Review to choose what to copy.",
     );
     expect(
       describePreviousConversations({ t3Threads: 0, agentSources: ["claudeAgent", "codex", "pi"] }),

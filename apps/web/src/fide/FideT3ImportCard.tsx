@@ -1,12 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
-import {
-  filterFilesystemBrowseEntries,
-  getFilesystemBrowsePath,
-} from "@t3tools/client-runtime/state/filesystem";
-import {
-  appendBrowsePathSegment,
-  hasTrailingPathSeparator,
-} from "@t3tools/client-runtime/state/projects";
+import { FideImportWorkspace } from "./FideImportWorkspace";
+import { Checkbox } from "~/components/ui/checkbox";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -18,18 +11,21 @@ import {
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
+  AuthProvidersManageScope,
   type EnvironmentId,
+  DEFAULT_FIDE_T3_IMPORT_CONTENT_OPTIONS,
+  type EnvironmentMachineKind,
+  type FideT3ImportContentOptions,
+  type FideT3ImportRunInput,
   type FideT3ImportRunResult,
-  type ProjectId,
+  type FideT3ImportScanResult,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { isAbsolutePath } from "@t3tools/shared/path";
 import { FolderIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { getEnvironmentBrowsePlatform } from "~/components/CommandPalette.logic";
+import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { Button } from "~/components/ui/button";
-import { Checkbox } from "~/components/ui/checkbox";
 import {
   DialogHeader,
   DialogTitle,
@@ -37,17 +33,51 @@ import {
   DialogPanel,
   DialogFooter,
 } from "~/components/ui/dialog";
-import { Input } from "~/components/ui/input";
+import { toastManager } from "~/components/ui/toast";
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { useEnvironments } from "~/state/environments";
-import { filesystemEnvironment, useFilesystemReadAccess } from "~/state/filesystem";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
+
+import { useEnvironmentScope, useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { ImportFolderBrowser, FideT3MissingFolders } from "./FideT3MissingFolders";
 import { matchesImportFolder } from "./importActions";
-import { groupNames, reviewedProjects, importCounts, selection } from "./t3ImportState";
+import { FideT3ProjectList, FideT3UpToDate } from "./FideT3ProjectList";
+import {
+  ImportProgress,
+  ImportResultSummary,
+  SkippedSummary,
+  WhatGetsCopiedCard,
+} from "./FideT3ImportSections";
+import {
+  batchInput,
+  buildRunInput,
+  DEFAULT_T3_IMPORT_THREAD_OPTIONS,
+  importActionLabel,
+  importCounts,
+  importOutcome,
+  mergeImportRunResult,
+  NO_SETTINGS_EXCLUSIONS,
+  optInCounts,
+  reconcileSelections,
+  remainingThreadCount,
+  reviewedProjects,
+  recoveryThreads,
+  selectedThreadCount,
+  setAllProjects,
+  settingsSelection,
+  searchImportProjects,
+  isThreadSelected,
+  toggleThread,
+  withProjectSelection,
+  threadOptionsInput,
+  threadSelectionFor,
+  threadSelectionState,
+  type FolderRecoveries,
+  type ProjectSelections,
+  type SettingsExclusions,
+  type T3ImportThreadOptions,
+} from "./t3ImportState";
 
 export const t3Available = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:t3-import:available",
@@ -59,6 +89,11 @@ export const t3Scan = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime,
   tag: WS_METHODS.fideT3ImportScan,
   idleTtlMs: 0,
 });
+const countItems = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:t3-import:counts",
+  tag: WS_METHODS.fideT3ImportCounts,
+  idleTtlMs: 0,
+});
 const run = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:t3-import:run",
   tag: WS_METHODS.fideT3ImportRun,
@@ -67,7 +102,7 @@ const run = createEnvironmentRpcCommand(connectionAtomRuntime, {
 interface Props {
   environmentId: EnvironmentId;
   label: string;
-  welcome: boolean;
+  machineKind: EnvironmentMachineKind;
   workspaceRoot?: string | undefined;
   allowCustomT3Home?: boolean | undefined;
   initialCustomFolder?: boolean | undefined;
@@ -75,12 +110,21 @@ interface Props {
   onImported?: () => void;
 }
 
-const BROWSE_SUGGESTION_LIMIT = 8;
-
-export function useCanImport(environmentId: EnvironmentId | null) {
+function useCanImport(environmentId: EnvironmentId | null) {
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   return read && operate;
+}
+
+export function useImportableEnvironments<T extends { readonly environmentId: EnvironmentId }>(
+  environments: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  const readable = useEnvironmentsWithScope(environments, AuthOrchestrationReadScope);
+  const operable = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  return environments.filter(
+    (environment) =>
+      readable.has(environment.environmentId) && operable.has(environment.environmentId),
+  );
 }
 
 export function useImportAccess(environmentId: EnvironmentId | null, supported: boolean) {
@@ -98,231 +142,547 @@ export function useImportAccess(environmentId: EnvironmentId | null, supported: 
   };
 }
 
-function T3HomeFolderBrowser({
-  environmentId,
-  query,
-  onQueryChange,
-  onSelectFolder,
-  onCancel,
-}: {
-  environmentId: EnvironmentId;
-  query: string;
-  onQueryChange: (value: string) => void;
-  onSelectFolder: (folder: string) => void;
-  onCancel?: (() => void) | undefined;
-}) {
-  const { environments } = useEnvironments();
-  const environment = environments.find((candidate) => candidate.environmentId === environmentId);
-  const access = useFilesystemReadAccess(environmentId);
-  const trimmed = query.trim();
-  const browsePath = getFilesystemBrowsePath(
-    query,
-    getEnvironmentBrowsePlatform(environment?.serverConfig?.environment.platform.os),
-    access.canReadFiles,
-  );
-  const browseQuery = useEnvironmentQuery(
-    browsePath.isBrowsing && browsePath.directoryPath.length > 0
-      ? filesystemEnvironment.browse({
-          environmentId,
-          input: { partialPath: browsePath.directoryPath },
-        })
-      : null,
-  );
-  const { visibleEntries, exactEntry } = filterFilesystemBrowseEntries(
-    browseQuery.data?.entries ?? [],
-    browsePath.filterQuery,
-  );
-  const resolvedFolder =
-    exactEntry?.fullPath ??
-    (hasTrailingPathSeparator(trimmed) && browseQuery.data
-      ? browseQuery.data.parentPath
-      : isAbsolutePath(trimmed) || trimmed.startsWith("~/") || trimmed === "~"
-        ? trimmed
-        : null);
-  const hiddenCount = Math.max(0, visibleEntries.length - BROWSE_SUGGESTION_LIMIT);
-
-  return (
-    <div className="space-y-3">
-      <div className="space-y-1.5">
-        <p className="text-xs text-muted-foreground">
-          Enter or browse to a T3 Code home folder (or its <code>userdata</code> folder) on this
-          environment.
-        </p>
-        <Input
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="~/.t3 or /path/to/t3-home"
-          aria-label="T3 Code home folder"
-        />
-      </div>
-      <div className="max-h-48 divide-y overflow-y-auto rounded-md border">
-        {browsePath.canBrowseUp && browsePath.parentPath !== null ? (
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/50"
-            onClick={() => onQueryChange(browsePath.parentPath!)}
-          >
-            <FolderIcon className="size-3.5 shrink-0" />
-            <span>..</span>
-          </button>
-        ) : null}
-        {visibleEntries.slice(0, BROWSE_SUGGESTION_LIMIT).map((entry) => (
-          <button
-            type="button"
-            key={entry.fullPath}
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted/50"
-            onClick={() =>
-              onQueryChange(appendBrowsePathSegment(browsePath.directoryPath, entry.name))
-            }
-          >
-            <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate">{entry.name}</span>
-          </button>
-        ))}
-        {browseQuery.error ? (
-          <p className="px-3 py-2 text-xs text-destructive">{browseQuery.error}</p>
-        ) : browseQuery.isPending && browseQuery.data === null ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">Browsing folders…</p>
-        ) : hiddenCount > 0 ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">
-            {hiddenCount} more. Keep typing to narrow the list.
-          </p>
-        ) : !access.canReadFiles ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">
-            This connection cannot browse folders. Enter an absolute path.
-          </p>
-        ) : visibleEntries.length === 0 && !browsePath.canBrowseUp ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">Enter a folder path to browse.</p>
-        ) : null}
-      </div>
-      <div className="flex items-center justify-end gap-2">
-        {onCancel ? (
-          <Button variant="ghost" size="sm" onClick={onCancel}>
-            Cancel
-          </Button>
-        ) : null}
-        <Button
-          size="sm"
-          disabled={!resolvedFolder}
-          onClick={() => {
-            if (resolvedFolder) onSelectFolder(resolvedFolder);
-          }}
-        >
-          Scan folder
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 export function FideT3Picker({
   environmentId,
   workspaceRoot,
   label,
-  welcome,
+  machineKind,
   allowCustomT3Home,
   initialCustomFolder,
   defaultAvailable,
   busy,
   setBusy,
   onImported,
+  onBack,
   close,
-}: Props & { busy: boolean; setBusy: (value: boolean) => void; close: () => void }) {
+}: Props & {
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  onBack?: (() => void) | undefined;
+  close: () => void;
+}) {
   const [t3Home, setT3Home] = useState<string | undefined>(undefined);
   const [pickingFolder, setPickingFolder] = useState(
     Boolean(allowCustomT3Home && initialCustomFolder),
   );
   const [folderQuery, setFolderQuery] = useState("~/");
-  const scanInput = t3Home ? { t3Home } : {};
+  const [content, setContent] = useState<FideT3ImportContentOptions>(
+    DEFAULT_FIDE_T3_IMPORT_CONTENT_OPTIONS,
+  );
+  const [threadOptions, setThreadOptions] = useState<T3ImportThreadOptions>(
+    DEFAULT_T3_IMPORT_THREAD_OPTIONS,
+  );
+  const [search, setSearch] = useState("");
+  const [visibleThreads, setVisibleThreads] = useState(50);
+  const [indexed, setIndexed] = useState(false);
+  const scanInput = {
+    ...(t3Home ? { t3Home } : {}),
+    ...threadOptionsInput(threadOptions, content),
+  };
   const query = useEnvironmentQuery(
-    pickingFolder ? null : t3Scan({ environmentId, input: scanInput }),
+    pickingFolder
+      ? null
+      : t3Scan({
+          environmentId,
+          input: indexed ? { ...scanInput, includeThreadIndex: true } : scanInput,
+        }),
   );
+  // Changing an option rescans under a new key. Keep the last scan on screen, marked as updating,
+  // so the controls the user is changing stay put instead of collapsing into a loading state.
+  const [lastScan, setLastScan] = useState<{ readonly scan: FideT3ImportScanResult } | null>(null);
+  if (query.isSuccess && lastScan?.scan !== query.data) setLastScan({ scan: query.data });
+  const refreshing = query.isPending && !query.error && lastScan !== null;
   const execute = useAtomCommand(run, { reportFailure: false, reportDefect: false });
-  const [chosen, setChosen] = useState<ReadonlySet<ProjectId> | null>(null);
-  const [enable, setEnable] = useState(welcome);
-  const [result, setResult] = useState<FideT3ImportRunResult | null>(null);
+  const [recoveries, setRecoveries] = useState<FolderRecoveries>(new Map());
+  const [selections, setSelections] = useState<ProjectSelections>(new Map());
+  const [settingsExcluded, setSettingsExcluded] =
+    useState<SettingsExclusions>(NO_SETTINGS_EXCLUSIONS);
+  const [result, setResult] = useState<{
+    run: FideT3ImportRunResult;
+    input: FideT3ImportRunInput;
+    count: number;
+    summary: ReturnType<typeof importOutcome>;
+  } | null>(null);
+  const [progress, setProgress] = useState<{
+    readonly processed: number;
+    readonly total: number;
+    readonly stopping: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const stopRequestedRef = useRef(false);
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stop an in-flight batched import loop if the dialog unmounts
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopRequestedRef.current = true;
+    };
+  }, []);
   const canChange = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const groupsOff = useAtomValue(
-    serverEnvironment.settingsValueAtom(environmentId),
-    (settings) => settings?.threadGroupsEnabled === false,
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const scan = query.isSuccess ? query.data : refreshing ? (lastScan?.scan ?? null) : null;
+  const projects = reviewedProjects(
+    {
+      isPending: !refreshing && query.isPending,
+      isSuccess: query.isSuccess || refreshing,
+      data: scan,
+    },
+    error,
+  ).filter((p) => matchesImportFolder(p.workspaceRoot, workspaceRoot));
+  const regular = projects.filter(
+    (p) =>
+      p.eligible > 0 ||
+      (!p.missingFolder &&
+        (!p.alreadyImported || p.active || p.ambiguous || p.deleted || p.continued)),
   );
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const projects = reviewedProjects(query, error).filter((p) =>
-    matchesImportFolder(p.workspaceRoot, workspaceRoot),
-  );
+  const counts = importCounts(projects);
   const eligible = projects.filter((p) => p.eligible > 0);
-  const all = new Set(eligible.map((p) => p.sourceProjectId));
-  const selected = chosen ?? (workspaceRoot ? all : new Set<ProjectId>());
-  const { input, offerGroups, count } = selection(
+  // Provider and MCP settings are environment-wide, so a folder-scoped import leaves them alone.
+  const settingsAccess = canChange && canManage && !workspaceRoot;
+  const settingsPreview = settingsAccess ? (scan?.settings ?? null) : null;
+  const settingsError = settingsAccess ? (scan?.settingsError ?? null) : null;
+  const settings = settingsSelection(settingsPreview, settingsExcluded);
+  const { input, count } = buildRunInput({
+    recoveries,
     projects,
-    selected,
-    canChange && groupsOff,
-    enable,
+    selections,
+    content,
+    threadOptions,
     t3Home,
+    settings,
+  });
+  const [showCounts, setShowCounts] = useState(false);
+  const [firstProject, ...restProjects] = input?.projects ?? [];
+  const preview = useEnvironmentQuery(
+    showCounts && firstProject && !refreshing && !busy && !result && !pickingFolder
+      ? countItems({
+          environmentId,
+          input: { ...scanInput, threadCount: count, projects: [firstProject, ...restProjects] },
+        })
+      : null,
   );
-  const counts = importCounts(result?.projects ?? projects);
+  const withSettings = settings !== undefined;
+  const reviewing =
+    !busy &&
+    !result &&
+    !pickingFolder &&
+    !error &&
+    !query.error &&
+    (refreshing || (!query.isPending && query.isSuccess));
+  const showSettings = settingsPreview !== null || settingsError !== null;
+  const allSelected = eligible.every(
+    (p) =>
+      threadSelectionState(threadSelectionFor(selections, p.sourceProjectId), p.eligible) ===
+      "checked",
+  );
+  const sharedWorktrees = eligible.some(
+    (p) =>
+      p.worktrees > 0 &&
+      selectedThreadCount(threadSelectionFor(selections, p.sourceProjectId), p.eligible) > 0,
+  );
   function switchHome(nextHome: string | undefined) {
+    setShowCounts(false);
     setT3Home(nextHome);
     setPickingFolder(false);
-    setChosen(null);
+    setLastScan(null);
+    setRecoveries(new Map());
+    setSelections(new Map());
+    setThreadOptions(DEFAULT_T3_IMPORT_THREAD_OPTIONS);
+    setIndexed(false);
+    setSearch("");
+    setSettingsExcluded(NO_SETTINGS_EXCLUSIONS);
     setResult(null);
     setError(null);
   }
-  async function confirm() {
-    if (!input || busy || !query.data || !query.isSuccess) return;
-    setBusy(true);
+  function changeThreadOptions(next: T3ImportThreadOptions) {
+    setShowCounts(false);
+    setSelections(reconcileSelections(selections, next, false));
+    setThreadOptions(next);
+  }
+  function changeContent(next: FideT3ImportContentOptions) {
+    setShowCounts(false);
+    setSelections(reconcileSelections(selections, threadOptions, true));
+    setContent(next);
+  }
+  function requestStop() {
+    stopRequestedRef.current = true;
+    setProgress((current) => (current ? { ...current, stopping: true } : current));
+  }
+  function rescan() {
     setError(null);
-    const outcome = await execute({
-      environmentId,
-      input,
+    setResult(null);
+    setLastScan(null);
+    query.refresh();
+  }
+  async function startImport(
+    input: FideT3ImportRunInput,
+    count: number,
+    previous: FideT3ImportRunResult | null,
+  ) {
+    stopRequestedRef.current = false;
+    setBusy(true);
+    setResult(null);
+    setError(null);
+    const left = previous ? remainingThreadCount(previous) : count;
+    if (count) setProgress({ processed: count - left, total: count, stopping: false });
+    // A promise `finally` keeps this component inside React Compiler, which rejects try/finally.
+    await importBatches(input, count, previous).finally(() => {
+      if (mountedRef.current) {
+        setBusy(false);
+        setProgress(null);
+      }
     });
-    setBusy(false);
-    if (outcome._tag === "Success") {
-      setResult(outcome.value);
-      onImported?.();
-    } else {
-      const failure = squashAtomCommandFailure(outcome);
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Import interrupted. Rescan to see which threads were copied.",
-      );
-      onImported?.();
+  }
+  async function confirm() {
+    if (!input || busy || !scan || refreshing) return;
+    await startImport(input, count, null);
+  }
+  async function resume() {
+    if (!result?.summary.remaining || busy) return;
+    await startImport(result.input, result.count, result.run);
+  }
+  async function importBatches(
+    input: FideT3ImportRunInput,
+    count: number,
+    previous: FideT3ImportRunResult | null,
+  ) {
+    function finish(run: FideT3ImportRunResult) {
+      const summary = importOutcome(run, count);
+      if (summary.needsReview) {
+        setResult({ run, input, count, summary });
+        return;
+      }
+      close();
+      const [title, ...details] = summary.lines;
+      toastManager.add({
+        type: "success",
+        title: title ?? "Already up to date",
+        description: [label, ...details].join(" · "),
+      });
+    }
+    let merged = previous;
+    while (true) {
+      if (merged !== null) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      // Checked right before each request, so Stop or closing during a batch sends no further one.
+      if (merged !== null && (stopRequestedRef.current || !mountedRef.current)) {
+        if (mountedRef.current) {
+          finish(merged);
+        }
+        onImported?.();
+        return;
+      }
+      const remaining = merged?.remainingThreads ?? null;
+      const outcome = await execute({ environmentId, input: batchInput(input, remaining) });
+      if (outcome._tag !== "Success") {
+        if (merged) onImported?.();
+        if (!mountedRef.current) return;
+        const failure = squashAtomCommandFailure(outcome);
+        if (merged) {
+          setError(failure instanceof Error ? failure.message : "The import was interrupted.");
+          finish(merged);
+        } else {
+          setError(
+            failure instanceof Error
+              ? failure.message
+              : "Import interrupted. Rescan to see which threads were copied.",
+          );
+        }
+        return;
+      }
+      const batch = outcome.value;
+      const before =
+        remaining === null ? null : remainingThreadCount({ remainingThreads: remaining });
+      const left = remainingThreadCount(batch);
+      merged = mergeImportRunResult(merged, batch);
+      // Closing the dialog stops after the batch in flight; its threads are already saved.
+      if (!mountedRef.current) {
+        onImported?.();
+        return;
+      }
+      setProgress({
+        processed: Math.max(0, count - left),
+        total: count,
+        stopping: stopRequestedRef.current,
+      });
+      if (left === 0) {
+        finish(merged);
+        onImported?.();
+        return;
+      }
+      if (before !== null && left >= before) {
+        setError("The import stopped making progress.");
+        finish(merged);
+        onImported?.();
+        return;
+      }
     }
   }
+  const failed = !pickingFolder && !result && !query.isPending && (query.error || error);
+  const runError = result ? error : null;
+  if (reviewing) {
+    const filtering = Boolean(search.trim());
+    const matches = searchImportProjects(regular, scan?.threadIndex, search);
+    const available = projects.map((p) => p.eligible + recoveryThreads(p, threadOptions).length);
+    return (
+      <FideImportWorkspace
+        title="Import from T3 Code"
+        unit="project"
+        total={available.filter((n) => n > 0).length}
+        threads={available.reduce((sum, n) => sum + n, 0)}
+        label={label}
+        machineKind={machineKind}
+        onBack={onBack}
+        selected={input?.projects.length ?? 0}
+        selectedThreads={count}
+        updatedAt={query.dataUpdatedAt}
+        refreshing={refreshing}
+        onRefresh={() => {
+          setShowCounts(false);
+          query.refresh();
+        }}
+        search={search}
+        placeholder="Search projects, folders or threads"
+        onSearch={(value) => {
+          setSearch(value);
+          setVisibleThreads(50);
+          if (value.trim()) setIndexed(true);
+        }}
+        options={
+          <>
+            {allowCustomT3Home ? (
+              <div className="space-y-1">
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">
+                  <FolderIcon aria-hidden className="size-3.5 shrink-0" />
+                  <span className="wrap-anywhere">{t3Home ?? "~/.t3"}</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {t3Home && defaultAvailable ? (
+                    <Button variant="ghost" size="xs" onClick={() => switchHome(undefined)}>
+                      Use ~/.t3
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => {
+                      setFolderQuery(t3Home ? `${t3Home.replace(/\/+$/, "")}/` : "~/");
+                      setPickingFolder(true);
+                    }}
+                  >
+                    Change folder
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {(projects.length > 0 || showSettings) && (
+              <WhatGetsCopiedCard
+                threadCount={count}
+                settings={settingsPreview}
+                settingsError={settingsError}
+                excluded={settingsExcluded}
+                onExcludedChange={setSettingsExcluded}
+
+                counts={optInCounts(projects)}
+                options={threadOptions}
+                onOptionsChange={changeThreadOptions}
+                itemCounts={showCounts ? preview.data : null}
+                counting={showCounts && preview.isPending}
+                countError={showCounts ? preview.error : null}
+                onCount={
+                  count && !refreshing
+                    ? () => (showCounts ? preview.refresh() : setShowCounts(true))
+                    : undefined
+                }
+                content={content}
+                onContentChange={changeContent}
+                sharedWorktrees={sharedWorktrees}
+              />
+            )}
+          </>
+        }
+        toolbar={
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={
+              refreshing ||
+              (filtering
+                ? !matches.threads.length && !matches.visible.some((p) => p.eligible)
+                : !eligible.length && !count)
+            }
+            onClick={() => {
+              setShowCounts(false);
+              setSelections(
+                filtering ? matches.selections : setAllProjects(projects, !allSelected),
+              );
+              if (filtering || allSelected) setRecoveries(new Map());
+            }}
+          >
+            {filtering
+              ? "Select only matches"
+              : allSelected && count
+                ? "Clear selection"
+                : "Select all"}
+          </Button>
+        }
+        actions={
+          <>
+            {withSettings && (
+              <p className="w-full text-xs text-warning-foreground sm:hidden">
+                Includes saved keys and commands. Only import from a trusted source.
+              </p>
+            )}
+            <Button variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+            <Button disabled={refreshing || !input} onClick={() => void confirm()}>
+              {importActionLabel(count, withSettings)}
+            </Button>
+          </>
+        }
+      >
+        <div inert={refreshing}>
+          {!projects.length && !filtering && (
+            <p className="p-3 text-muted-foreground">No new or updated threads.</p>
+          )}
+          <FideT3ProjectList
+            environmentId={environmentId}
+            t3Home={t3Home}
+            content={content}
+            threadOptions={threadOptions}
+            projects={matches.visible}
+            selections={selections}
+            onChange={(next) => {
+              setShowCounts(false);
+              setSelections(next);
+            }}
+          />
+          {matches.threads.length > 0 && (
+            <h3 className="px-3 py-2 text-xs text-muted-foreground">
+              Matching threads ({matches.threads.length})
+            </h3>
+          )}
+          {matches.threads.slice(0, visibleThreads).map((thread) => {
+            const { project, sourceProjectId: id } = thread;
+            const selection = threadSelectionFor(selections, id);
+            return (
+              <label
+                key={thread.sourceThreadId}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 hover:bg-muted/40"
+              >
+                <Checkbox
+                  checked={isThreadSelected(selection, thread.sourceThreadId)}
+                  onCheckedChange={(checked) => {
+                    setShowCounts(false);
+                    setSelections(
+                      withProjectSelection(
+                        selections,
+                        id,
+                        toggleThread(selection, thread, Boolean(checked), project.eligible),
+                      ),
+                    );
+                  }}
+                />
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{thread.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {project.title}
+                    {thread.groupName && " · " + thread.groupName}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+          {matches.threads.length > visibleThreads && (
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => setVisibleThreads(visibleThreads + 50)}
+            >
+              Show more threads
+            </Button>
+          )}
+          {filtering && !refreshing && !matches.visible.length && !matches.threads.length && (
+            <p className="p-3 text-muted-foreground">No matching projects or threads.</p>
+          )}
+          {!filtering && (
+            <>
+              {counts.alreadyImported > 0 && (
+                <FideT3UpToDate
+                  environmentId={environmentId}
+                  projects={projects}
+                  count={counts.alreadyImported}
+                  input={scanInput}
+                />
+              )}
+              <FideT3MissingFolders
+                environmentId={environmentId}
+                projects={projects}
+                options={threadOptions}
+                recoveries={recoveries}
+                onChange={(id, next) => {
+                  setShowCounts(false);
+                  setRecoveries((current) => new Map(current).set(id, next));
+                }}
+              />
+              <div className="px-3 py-2">
+                <SkippedSummary counts={counts} />
+              </div>
+            </>
+          )}
+        </div>
+      </FideImportWorkspace>
+    );
+  }
+
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Import from T3 Code</DialogTitle>
+        <div className="flex flex-wrap items-center gap-2 pr-6">
+          <DialogTitle>
+            {result
+              ? runError
+                ? "Import interrupted"
+                : result.summary.remaining
+                  ? "Import stopped"
+                  : "Import needs attention"
+              : "Import from T3 Code"}
+          </DialogTitle>
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-0.5 text-xs font-medium text-foreground">
+            <EnvironmentMachineIcon
+              aria-hidden
+              kind={machineKind}
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+            <span className="truncate">{label}</span>
+          </span>
+        </div>
         <DialogDescription>
-          Copy user and assistant messages into {label}. Attachments, plans, tools and credentials
-          stay in T3 Code. Anyone with project access can read the copies. Replies start independent
-          sessions.
+          {pickingFolder
+            ? "Choose the folder that holds your T3 Code history."
+            : busy || result
+              ? "Your original T3 Code history stays intact."
+              : "Choose what to copy into Fide on this environment."}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <div className="space-y-3 text-sm">
-          {allowCustomT3Home && !pickingFolder ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs">
-              <span className="min-w-0 truncate text-muted-foreground">
-                Source: <span className="font-mono text-foreground">{t3Home ?? "~/.t3"}</span>
+          {allowCustomT3Home && !pickingFolder && !busy && !result ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">
+                <FolderIcon aria-hidden className="size-3.5 shrink-0" />
+                <span className="wrap-anywhere">{t3Home ?? "~/.t3"}</span>
               </span>
               <div className="flex items-center gap-1.5">
                 {t3Home && defaultAvailable ? (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    disabled={busy}
-                    onClick={() => switchHome(undefined)}
-                  >
+                  <Button variant="ghost" size="xs" onClick={() => switchHome(undefined)}>
                     Use ~/.t3
                   </Button>
                 ) : null}
                 <Button
                   variant="outline"
                   size="xs"
-                  disabled={busy}
                   onClick={() => {
                     setFolderQuery(t3Home ? `${t3Home.replace(/\/+$/, "")}/` : "~/");
                     setPickingFolder(true);
@@ -333,170 +693,55 @@ export function FideT3Picker({
               </div>
             </div>
           ) : null}
+          {failed || runError ? (
+            <div role="alert" className="text-destructive">
+              {runError ?? error ?? query.error}
+            </div>
+          ) : null}
           {pickingFolder ? (
-            <T3HomeFolderBrowser
+            <ImportFolderBrowser
               environmentId={environmentId}
               query={folderQuery}
               onQueryChange={setFolderQuery}
               onSelectFolder={(folder) => switchHome(folder)}
               onCancel={t3Home || defaultAvailable ? () => setPickingFolder(false) : undefined}
             />
-          ) : (
-            <>
-              {!result && !query.isPending && (query.error || error) ? (
-                <div role="alert" className="text-destructive">
-                  {error ?? query.error}
-                </div>
-              ) : null}
-              {query.isPending ? (
-                <p role="status">Reading T3 Code projects…</p>
-              ) : result ? (
-                <p role="status">
-                  Imported {counts.imported} {counts.imported === 1 ? "thread" : "threads"}
-                  {counts.settled > 0 ? ` (${counts.settled} settled)` : ""}.
-                </p>
-              ) : query.isSuccess && !error && eligible.length === 0 ? (
-                <p>No new threads to import.</p>
-              ) : null}
-              {!pickingFolder &&
-                !result &&
-                projects.map(
-                  (p) =>
-                    p.missingPaths.length > 0 && (
-                      <p key={p.sourceProjectId} className="break-all">
-                        {p.title} · {p.unavailable} skipped. Unavailable folders:{" "}
-                        {p.missingPaths.join(", ")}
-                      </p>
-                    ),
-                )}
-              {!pickingFolder &&
-              !result &&
-              !query.isPending &&
-              !error &&
-              !query.error &&
-              eligible.length > 0 ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    disabled={busy}
-                    onClick={() =>
-                      setChosen(
-                        eligible.every((p) => selected.has(p.sourceProjectId)) ? new Set() : all,
-                      )
-                    }
-                  >
-                    {eligible.every((p) => selected.has(p.sourceProjectId))
-                      ? "Clear selection"
-                      : "Select all"}
-                  </Button>
-                  <div className="max-h-[35vh] divide-y overflow-y-auto">
-                    {eligible.map((p) => (
-                      <label key={p.sourceProjectId} className="flex items-start gap-3 py-2">
-                        <Checkbox
-                          disabled={busy}
-                          checked={selected.has(p.sourceProjectId)}
-                          onCheckedChange={(checked) => {
-                            const next = new Set(selected);
-                            if (checked) next.add(p.sourceProjectId);
-                            else next.delete(p.sourceProjectId);
-                            setChosen(next);
-                          }}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">{p.title}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {p.workspaceRoot}
-                          </span>
-                          {p.worktrees > 0 && (
-                            <span className="block text-xs">
-                              {p.worktrees} using shared worktrees. Both apps edit the same files.
-                              Removing a worktree affects both.
-                            </span>
-                          )}
-                          {providers &&
-                            p.providerIds
-                              .filter(
-                                (id) =>
-                                  !providers.some(
-                                    (provider) =>
-                                      provider.instanceId === id &&
-                                      provider.enabled &&
-                                      provider.installed &&
-                                      provider.status === "ready",
-                                  ),
-                              )
-                              .map((id) => (
-                                <span key={id} className="block text-xs">
-                                  Provider {id} isn’t ready. Configure it or choose another before
-                                  replying.
-                                </span>
-                              ))}
-                          {p.groups.length > 0 && (
-                            <span className="block truncate text-xs text-muted-foreground">
-                              Groups · {groupNames(p.groups)}
-                            </span>
-                          )}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {p.eligible} {p.eligible === 1 ? "thread" : "threads"}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  {offerGroups && (
-                    <label className="flex items-center gap-2">
-                      <Checkbox
-                        checked={enable}
-                        disabled={busy}
-                        onCheckedChange={(value) => setEnable(Boolean(value))}
-                      />
-                      Enable Thread groups for this environment
-                    </label>
-                  )}
-                </>
-              ) : null}
-              {!pickingFolder && counts.unreadable > 0 && (
-                <p>
-                  {counts.unreadable} skipped because their conversation history could not be read.
-                </p>
-              )}
-              {!pickingFolder && result && counts.unavailable > 0 && (
-                <p>{counts.unavailable} skipped because folders are unavailable.</p>
-              )}
-              {!pickingFolder && counts.alreadyImported > 0 && (
-                <p>{counts.alreadyImported} already imported.</p>
-              )}
-              {!pickingFolder && counts.active > 0 && (
-                <p>{counts.active} busy. Try again after the current turns finish.</p>
-              )}
-              {!pickingFolder && counts.ambiguous > 0 && (
-                <p>
-                  {counts.ambiguous} skipped because they overlap with previously imported sessions.
-                </p>
-              )}
-            </>
-          )}
+          ) : busy ? (
+            progress ? (
+              <ImportProgress progress={progress} />
+            ) : (
+              <p role="status">Importing settings…</p>
+            )
+          ) : result ? (
+            <ImportResultSummary result={result.run} summary={result.summary} />
+          ) : query.isPending && !refreshing ? (
+            <p role="status">Reading T3 Code projects…</p>
+          ) : null}
         </div>
       </DialogPanel>
       <DialogFooter variant="bare">
-        <Button variant="outline" disabled={busy} onClick={close}>
-          {result ? "Done" : "Close"}
-        </Button>
-        {!pickingFolder && !result && !query.isPending && (query.error || error) ? (
-          <Button
-            disabled={busy}
-            onClick={() => {
-              setError(null);
-              query.refresh();
-            }}
-          >
+        {onBack && !result && !busy ? (
+          <Button variant="ghost" className="mr-auto" onClick={onBack}>
+            Back
+          </Button>
+        ) : null}
+        {busy ? (
+          progress && (
+            <Button variant="outline" disabled={progress.stopping} onClick={requestStop}>
+              {progress.stopping ? "Stopping…" : "Stop"}
+            </Button>
+          )
+        ) : (
+          <Button variant="outline" onClick={close}>
+            {result ? (result.summary.remaining ? "Close" : "Done") : "Close"}
+          </Button>
+        )}
+        {failed ? (
+          <Button disabled={busy} onClick={rescan}>
             Retry
           </Button>
-        ) : !pickingFolder && !result && eligible.length > 0 ? (
-          <Button disabled={busy || !input || query.isPending} onClick={() => void confirm()}>
-            {busy ? "Importing…" : `Import ${count} ${count === 1 ? "thread" : "threads"}`}
-          </Button>
+        ) : !busy && result?.summary.remaining ? (
+          <Button onClick={() => void resume()}>{runError ? "Retry" : "Resume"}</Button>
         ) : null}
       </DialogFooter>
     </>

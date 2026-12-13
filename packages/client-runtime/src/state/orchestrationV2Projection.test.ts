@@ -115,6 +115,19 @@ const emptyProjection = {
 } as OrchestrationV2ThreadProjection;
 
 describe("applyOrchestrationV2ProjectionEvent", () => {
+  it("clears imported items while keeping the open thread on a source rewind", () => {
+    const item = { ...commandItem("copied"), runId: null };
+    const projection = { ...emptyProjection, turnItems: [item] };
+    const next = applyOrchestrationV2ProjectionEvent(projection, {
+      id: EventId.make("rewind"),
+      threadId,
+      occurredAt: now,
+      type: "thread.imported-history-cleared",
+      payload: null,
+    });
+    expect(next).toEqual(emptyProjection);
+  });
+
   it("applies a compact PR sync without replacing other links or thread metadata", () => {
     const link = (number: number): ThreadPullRequestLink => ({
       host: "github.com",

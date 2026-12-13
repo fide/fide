@@ -17,6 +17,16 @@ export interface ImportRequest {
   readonly source: ImportSource;
   readonly welcome?: boolean;
   readonly allowCustomT3Home?: boolean;
+  readonly allowEnvironmentSwitch?: boolean;
+}
+
+export function canSwitchImportEnvironment(
+  request: Pick<ImportRequest, "allowEnvironmentSwitch" | "workspaceRoot" | "welcome">,
+  selectedEnvironmentId: EnvironmentId,
+  importableEnvironmentIds: ReadonlyArray<EnvironmentId>,
+): boolean {
+  if (!request.allowEnvironmentSwitch || request.workspaceRoot || request.welcome) return false;
+  return importableEnvironmentIds.some((id) => id !== selectedEnvironmentId);
 }
 
 export const importRequest = Atom.make<ImportRequest | null>(null);
