@@ -1,3 +1,5 @@
+import type { usePluginSurfaceActions } from "~/fide/plugins/usePluginViewActions";
+import type { PluginSurfaceTabActions } from "~/fide/plugins/usePluginSurfaceTabActions";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -193,6 +195,8 @@ export interface RightPanelTabsProps {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  pluginSurfaces?: ReturnType<typeof usePluginSurfaceActions> | undefined;
+  pluginSurfaceTabActions?: PluginSurfaceTabActions | undefined;
   onAddTools?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
@@ -271,6 +275,10 @@ type TabContextMenuAction =
   | "copy-path"
   | "duplicate"
   | "toggle-mute"
+  | "reload-plugin-view"
+  | "toggle-plugin-auto-reload"
+  | "edit-plugin-with-agent"
+  | "show-plugin-files"
   | "close"
   | "close-selected"
   | "close-others"
@@ -330,6 +338,7 @@ export function surfaceShortcutActionForKey<
   if (event.defaultPrevented || event.isComposing) return null;
   if (event.metaKey || event.ctrlKey || event.altKey) return null;
   const key = surfaceShortcutKey(event);
+  if (!key) return null;
   return (
     actions.find((action) => action.available && action.shortcut.toLowerCase() === key) ?? null
   );
@@ -389,6 +398,7 @@ function RightPanelEmptyState(props: {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  pluginSurfaces?: ReturnType<typeof usePluginSurfaceActions> | undefined;
   onAddTools?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
@@ -505,6 +515,7 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
+    ...(props.pluginSurfaces ?? []),
   ] as const;
 
   type SurfaceAction = (typeof actions)[number];
@@ -620,9 +631,15 @@ function RightPanelEmptyState(props: {
                       action.label === "Browser" && props.browserProfiles.length > 1 && "pr-7",
                     )}
                   >
-                    {messages(action.label)}
+                    {"viewTitle" in action ? action.viewTitle : messages(action.label)}
                   </span>
-                  <Kbd>{action.shortcut}</Kbd>
+                  {"plugin" in action ? (
+                    <span className="max-w-24 truncate text-xs text-muted-foreground">
+                      {action.plugin}
+                    </span>
+                  ) : (
+                    <Kbd>{action.shortcut}</Kbd>
+                  )}
                 </button>
                 {action.label === "Browser" && props.browserProfiles.length > 1 ? (
                   <Menu>
@@ -686,6 +703,8 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    case "plugin-view":
+      return surface.title;
     case "tools":
       return resolve(msg("Tools"));
     case "files":
@@ -784,6 +803,7 @@ function SurfaceIcon({
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
+    case "plugin-view":
     case "tools":
       return <Plug className="size-3 shrink-0" />;
     case "files":
@@ -1491,6 +1511,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.pluginSurfaces ?? []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -1591,6 +1612,19 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         ),
       });
     }
+    if (surface.kind === "plugin-view" && props.pluginSurfaceTabActions) {
+      items.push(
+        { id: "reload-plugin-view", label: gt`Reload` },
+        {
+          id: "toggle-plugin-auto-reload",
+          label: surface.autoReload
+            ? gt`Disable auto-reload on rebuild`
+            : gt`Auto-reload on rebuild`,
+        },
+        { id: "edit-plugin-with-agent", label: gt`Edit with agent` },
+        { id: "show-plugin-files", label: gt`Show plugin files` },
+      );
+    }
     items.push(
       selectedIds.includes(surface.id)
         ? { id: "close-selected", label: gt`Close selected tabs` }
@@ -1649,6 +1683,26 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         }
         break;
       }
+      case "reload-plugin-view":
+        if (surface.kind === "plugin-view") {
+          props.pluginSurfaceTabActions?.onReload(surface);
+        }
+        break;
+      case "toggle-plugin-auto-reload":
+        if (surface.kind === "plugin-view") {
+          props.pluginSurfaceTabActions?.onToggleAutoReload(surface);
+        }
+        break;
+      case "edit-plugin-with-agent":
+        if (surface.kind === "plugin-view") {
+          void props.pluginSurfaceTabActions?.onEditWithAgent(surface);
+        }
+        break;
+      case "show-plugin-files":
+        if (surface.kind === "plugin-view") {
+          props.pluginSurfaceTabActions?.onShowFiles(surface);
+        }
+        break;
       case "close":
         props.onCloseSurface(surface);
         break;
@@ -1903,6 +1957,17 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                   >
                     {addSurfaceActions.map((action) => {
                       const Icon = action.icon;
+                      if ("viewTitle" in action) {
+                        return (
+                          <MenuItem key={action.label} onClick={action.onClick}>
+                            <Icon />
+                            <span className="min-w-0 truncate">{action.viewTitle}</span>
+                            <span className="ms-auto max-w-24 truncate text-xs text-muted-foreground">
+                              {action.plugin}
+                            </span>
+                          </MenuItem>
+                        );
+                      }
                       if (action.label === "Browser" && action.available) {
                         return (
                           <MenuSub key={action.label}>
@@ -2037,6 +2102,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
+            pluginSurfaces={props.pluginSurfaces}
             onAddTools={props.onAddTools}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}

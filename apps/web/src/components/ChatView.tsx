@@ -1,3 +1,6 @@
+import { usePluginSurfaceActions } from "~/fide/plugins/usePluginViewActions";
+import { usePluginSurfaceTabActions } from "~/fide/plugins/usePluginSurfaceTabActions";
+import { PluginViewKeepAliveHost } from "~/fide/plugins/PluginViewKeepAliveHost";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -1557,6 +1560,10 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
+  const pluginSurfaces = usePluginSurfaceActions(
+    isServerThread && serverConfig?.environment.capabilities.fideServer ? activeThreadRef : null,
+    activeThread?.projectId ?? null,
+  );
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -2877,6 +2884,12 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectCwd,
     onDiffPanelOpen,
   });
+  const pluginSurfaceTabActions = usePluginSurfaceTabActions({
+    threadRef:
+      isServerThread && serverConfig?.environment.capabilities.fideServer ? activeThreadRef : null,
+    composerDraftTarget,
+    onShowTools: addToolsSurfaceStable,
+  });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
     acknowledgeActiveThreadWoke,
@@ -3904,8 +3917,18 @@ export default function ChatView(props: ChatViewProps) {
   }
 
   const rightPanelContent = activeThreadRef ? (
-    <RightPanelSurfaceContent
-      surface={renderedRightPanelSurface}
+    <>
+      <PluginViewKeepAliveHost
+        threadRef={activeThreadRef}
+        surfaces={renderedRightPanelSurfaces}
+        activeSurfaceId={renderedRightPanelSurface?.id ?? null}
+        visible={rightPanelOpen}
+        onSendAppMessage={sendAppMessageStable}
+      />
+      {renderedRightPanelSurface?.kind === "plugin-view" ? null : (
+        <RightPanelSurfaceContent
+          surface={renderedRightPanelSurface}
+      onSendAppMessage={sendAppMessageStable}
       activeSurfaceId={activeRightPanelSurface?.id ?? null}
       threadRef={activeThreadRef}
       serverThreadRef={routeKind === "server" ? routeThreadRef : null}
@@ -3959,7 +3982,9 @@ export default function ChatView(props: ChatViewProps) {
         onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
         onPendingChange: handleFilePendingChangeStable,
       }}
-    />
+        />
+      )}
+    </>
   ) : null;
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
@@ -4814,6 +4839,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+          pluginSurfaces={pluginSurfaces}
+          pluginSurfaceTabActions={pluginSurfaceTabActions}
           onAddTools={addToolsSurfaceStable}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}

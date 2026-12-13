@@ -47,6 +47,7 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const PluginViewSurface = lazy(() => import("../../fide/plugins/PluginViewSurface"));
 const FideToolsSurface = lazy(() =>
   import("../../fide/tools/FideToolsSurface").then((module) => ({
     default: module.FideToolsSurface,
@@ -85,6 +86,7 @@ interface RightPanelFileProps {
 export function RightPanelSurfaceContent(props: {
   readonly surface: RightPanelSurface | null;
   readonly activeSurfaceId: string | null;
+  readonly onSendAppMessage: (text: string) => Promise<void>;
   readonly threadRef: ScopedThreadRef;
   /** Null for a new thread that has no server thread yet. */
   readonly serverThreadRef: ScopedThreadRef | null;
@@ -312,6 +314,18 @@ export function RightPanelSurfaceContent(props: {
               props.onCloseSurface(surface);
               useRightPanelStore.getState().show(threadRef);
             }}
+          />
+        </Suspense>
+      );
+    case "plugin-view":
+      return (
+        <Suspense fallback={null}>
+          <PluginViewSurface
+            onSendAppMessage={props.onSendAppMessage}
+            key={`${scopedThreadKey(threadRef)}:${surface.id}`}
+            threadRef={threadRef}
+            surface={surface}
+            visible={visible}
           />
         </Suspense>
       );
