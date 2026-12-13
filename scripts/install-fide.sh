@@ -1,21 +1,22 @@
 #!/bin/sh
-# Installs the Fide CLI from releases.fide.work. Needs only sh, tar, sha256sum or
+# Installs the Fide CLI from GitHub Releases. Needs only sh, tar, sha256sum or
 # shasum, and curl or wget; no Node, npm, or compiler.
 #
 #   curl -fsSL https://fide.work/install.sh | sh
 #
 # Environment:
-#   FIDE_VERSION              exact version to install (default: the latest release)
+#   FIDE_VERSION              exact version to install (overrides FIDE_CHANNEL)
+#   FIDE_CHANNEL              nightly (default) or stable
 #   FIDE_HOME                 Fide home directory (default: ~/.fide)
 #   FIDE_INSTALL_BIN_DIR      where the `fide` command goes (default: ~/.local/bin)
-#   FIDE_RELEASE_BASE_URL     release host (default: https://releases.fide.work/cli)
+#   FIDE_RELEASE_BASE_URL     release host (default: https://github.com/fide/fide/releases/download)
 #   FIDE_NO_MODIFY_PATH       set to 1 to print the PATH change instead of making it
 #
 # The archive is unpacked into $FIDE_HOME/runtime/versions/<version>, the
 # same layout `fide service install` uses, so the service reuses this download
 # instead of fetching the release again.
 set -eu
-base_url="${FIDE_RELEASE_BASE_URL:-https://releases.fide.work/cli}"
+base_url="${FIDE_RELEASE_BASE_URL:-https://github.com/fide/fide/releases/download}"
 t3_home="${FIDE_HOME:-$HOME/.fide}"
 case "$t3_home" in
   /*) ;;
@@ -175,26 +176,30 @@ fi
 
 version="${FIDE_VERSION:-}"
 if [ -z "$version" ]; then
-  # Keep in sync with updateFeedFileName in packages/shared/src/cliRelease.ts.
-  case "${platform}-${arch}" in
-    darwin-*) feed="latest-mac.yml" ;;
-    linux-arm64) feed="latest-linux-arm64.yml" ;;
-    *) feed="latest-linux.yml" ;;
+  channel="${FIDE_CHANNEL:-nightly}"
+  case "$channel" in
+    nightly) feed="${base_url}/update-feed/nightly.json" ;;
+    stable) feed="${base_url%/download}/latest" ;;
+    *) fail "FIDE_CHANNEL must be nightly or stable" ;;
   esac
   tmp_feed="$(mktemp)"
   feed_status=0
-  fetch "${base_url}/${feed}" "$tmp_feed" || feed_status=$?
-  if [ "$feed_status" -eq 44 ]; then
+  fetch "$feed" "$tmp_feed" application/json || feed_status=$?
+  if [ "$feed_status" -ne 0 ]; then
     rm -f "$tmp_feed"
-    fail "there is no Fide release for ${platform}-${arch} yet"
-  elif [ "$feed_status" -ne 0 ]; then
-    rm -f "$tmp_feed"
-    fail "could not read ${base_url}/${feed}"
+    [ "$feed_status" -ne 44 ] || fail "no $channel Fide release is published yet"
+    fail "could not read $feed"
   fi
-  version="$(sed -n "s/^version:[[:space:]]*[\"']\{0,1\}\([^\"'[:space:]]*\).*/\1/p" "$tmp_feed" | head -n 1)"
+  version="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\([^"]*\)".*/\1/p' "$tmp_feed")"
   rm -f "$tmp_feed"
-  [ -n "$version" ] || fail "${base_url}/${feed} names no version; set FIDE_VERSION"
+  case "$channel:$version" in
+    stable:*-*) fail "expected a stable release at $feed" ;;
+    stable:[0-9]*|nightly:*-nightly.*) ;;
+    *) fail "expected a $channel release at $feed" ;;
+  esac
 fi
+case "$version" in *[!0-9a-zA-Z.-]*) fail "invalid Fide version" ;; esac
+printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(nightly|preview)\.[0-9]{8}\.[0-9]+)?$' || fail "invalid Fide version: $version"
 
 stem="t3-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"
