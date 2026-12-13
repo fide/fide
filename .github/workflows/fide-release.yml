@@ -263,6 +263,7 @@ jobs:
       - name: Build the macOS CLI
         shell: bash
         env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
           T3CODE_TELEMETRY_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
           T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_URL }}
           T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: ${{ vars.FIDE_RELAY_CLIENT_OTLP_TRACES_DATASET }}
