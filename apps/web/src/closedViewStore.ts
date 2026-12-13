@@ -12,7 +12,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { decodeLinkedThreadSurface } from "./linkedThreadSurface";
 import { createMemoryStorage, resolveStorage } from "./lib/storage";
 import { randomUUID } from "./lib/utils";
-import { decodeThreadSurface, type RightPanelSurface } from "./rightPanelStore";
+import { validPluginSurface, decodeThreadSurface, type RightPanelSurface } from "./rightPanelStore";
 
 export type ClosedView =
   | {
@@ -62,6 +62,8 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
   const surface = view.surface;
   if (!surface || typeof surface.id !== "string") return false;
   switch (surface.kind) {
+    case "plugin-view":
+      return validPluginSurface(surface);
     case "diff":
     case "files":
     case "pull-requests":

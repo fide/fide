@@ -425,10 +425,17 @@ describe("every way out discards what was fetched", () => {
   });
   it("forwards prepared digest as expectedDigest to ports.install", async () => {
     const digest = "sha256:abcdef1234";
+    const prepared = preparedPlugin("laptop-checkout", "a".repeat(40), digest);
     const { session, installInputs, expectNothingLeft } = harness({
       prepare: () => ({
         kind: "prepared",
-        prepared: preparedPlugin("laptop-checkout", "a".repeat(40), digest),
+        prepared: {
+          ...prepared,
+          definition: {
+            ...prepared.definition,
+            views: [{ id: "dice", title: "Dice", source: { entry: "views/index.html" } }],
+          },
+        },
       }),
     });
     await session.prepare([laptop], url);
@@ -437,6 +444,7 @@ describe("every way out discards what was fetched", () => {
     expect(installInputs[0]![1]).toEqual({
       staged: "laptop-checkout",
       expectedDigest: digest,
+      approveViews: true,
       enabledProjectIds: [project],
     });
     expectNothingLeft();

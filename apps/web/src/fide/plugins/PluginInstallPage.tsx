@@ -1,3 +1,4 @@
+import { PluginViewPermissions } from "./PluginViewPermissions";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { getAddProjectInitialQuery } from "@t3tools/client-runtime/operations/projects";
 import {
@@ -1581,6 +1582,7 @@ function ReviewStep({
       ) : null}
 
       <PluginReview prepared={prepared} clonedOrigin={clonedOrigin} />
+      <PluginViewPermissions plugin={prepared.name} views={prepared.definition.views} />
 
       {hasInputs ? (
         <SettingsSection

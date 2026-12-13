@@ -993,3 +993,53 @@ describe("rightPanelStore", () => {
     ]);
   });
 });
+
+it("keeps plugin tabs separate across threads and environments and reuses the same view", async () => {
+  const other = scopeThreadRef(EnvironmentId.make("env-2"), refA.threadId);
+  const open = useRightPanelStore.getState().openPluginView;
+  open(refA, "tasks", "board", "Board");
+  open(refA, "tasks", "board", "Board");
+  open(refA, "other", "board", "Other board");
+  await reloadRightPanelStore();
+  const { byThreadKey } = useRightPanelStore.getState();
+  expect(selectThreadRightPanelState(byThreadKey, refA).surfaces.map((s) => s.id)).toEqual([
+    "plugin-view:tasks:board",
+    "plugin-view:other:board",
+  ]);
+  for (const ref of [other, refB])
+    expect(selectThreadRightPanelState(byThreadKey, ref).surfaces).toEqual([]);
+});
+
+it("toggles auto-reload and bumps reloadNonce on plugin view tabs", () => {
+  const store = useRightPanelStore.getState();
+  store.openPluginView(refA, "dice", "roller", "Dice & coins");
+  store.setPluginViewAutoReload(refA, "plugin-view:dice:roller", true);
+  store.reloadPluginView(refA, "plugin-view:dice:roller");
+
+  const surface = selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    refA,
+  ).surfaces.find((entry) => entry.id === "plugin-view:dice:roller");
+  expect(surface).toMatchObject({
+    kind: "plugin-view",
+    autoReload: true,
+    reloadNonce: 1,
+  });
+
+  // Re-opening preserves autoReload and reloadNonce.
+  useRightPanelStore.getState().openPluginView(refA, "dice", "roller", "Dice & coins");
+  const reopened = selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    refA,
+  ).surfaces.find((entry) => entry.id === "plugin-view:dice:roller");
+  expect(reopened).toMatchObject({ autoReload: true, reloadNonce: 1 });
+
+  useRightPanelStore.getState().setPluginViewAutoReload(refA, "plugin-view:dice:roller", false);
+  const disabled = selectThreadRightPanelState(
+    useRightPanelStore.getState().byThreadKey,
+    refA,
+  ).surfaces.find((entry) => entry.id === "plugin-view:dice:roller");
+  expect(disabled && disabled.kind === "plugin-view" ? disabled.autoReload : undefined).toBe(
+    undefined,
+  );
+});

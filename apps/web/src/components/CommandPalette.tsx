@@ -1,3 +1,4 @@
+import { usePluginViewActions } from "~/fide/plugins/usePluginViewActions";
 import { useImportGroup } from "~/fide/FideImportSources";
 import { offerPreviousConversations } from "~/fide/offerPreviousConversations";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1560,7 +1561,16 @@ function OpenCommandPaletteDialog(props: {
     if (defaultOption) startNewProject(defaultOption.environmentId, null);
   };
 
-  const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> =
+    usePluginViewActions(
+      activeThreadServerConfig?.environment.capabilities.fideServer
+        ? activeThreadRefForSubagents
+        : null,
+      currentProjectId,
+    ).map((item) => ({
+      ...item,
+      icon: <PlugIcon className={ITEM_ICON_CLASS} />,
+    }));
 
   if (projects.length > 0) {
     const activeProjectTitle =

@@ -1,6 +1,7 @@
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
@@ -172,4 +173,28 @@ export const pluginCommandOptions = { reportFailure: false, reportDefect: false 
 export const approveHooksCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-plugins:approve-hooks",
   tag: WS_METHODS.fidePluginsApproveHooks,
+});
+export const pluginViewAccessCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:view-access",
+  tag: WS_METHODS.fidePluginViewAccess,
+});
+export const openPluginViewCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:open-view",
+  tag: WS_METHODS.fidePluginOpenView,
+});
+export const pluginViewCallCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:view-call",
+  tag: WS_METHODS.fidePluginViewCall,
+});
+export const pluginViewWatchSubscription = createEnvironmentRpcSubscriptionAtomFamily(
+  connectionAtomRuntime,
+  {
+    label: "environment-stream:fide-plugins:watch-view",
+    tag: WS_METHODS.fidePluginWatchView,
+    idleTtlMs: 5_000,
+  },
+);
+export const grantPluginEditAccessCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:grant-edit-access",
+  tag: WS_METHODS.fidePluginGrantEditAccess,
 });

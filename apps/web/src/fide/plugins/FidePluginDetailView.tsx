@@ -1,3 +1,4 @@
+import { PluginViewPermissions } from "./PluginViewPermissions";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, FidePluginEntry, ProjectId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -689,6 +690,14 @@ function PluginEnvironmentDetail({
                 </div>
               ) : null}
 
+              {entry.definition.status === "ok" && (
+                <PluginViewPermissions plugin={entry.name} views={entry.definition.views} />
+              )}
+              {entry.viewsPendingReview?.length ? (
+                <p className="text-sm text-warning">
+                  Open a view in the affected project to review its permissions.
+                </p>
+              ) : null}
               <SettingsSection
                 title={
                   projectRow !== undefined

@@ -35,6 +35,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
+  "plugin-view",
   "tools",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
@@ -63,6 +64,15 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  | {
+      id: `plugin-view:${string}`;
+      kind: "plugin-view";
+      plugin: string;
+      viewId: string;
+      title: string;
+      autoReload?: boolean;
+      reloadNonce?: number;
+    }
   | { id: "tools"; kind: "tools" }
   | {
       id: "files";
@@ -208,11 +218,21 @@ interface RightPanelStoreState {
     expectedUserActionRevision: number,
     activateExisting?: boolean,
   ) => boolean;
+  openPluginView: (ref: ScopedThreadRef, plugin: string, viewId: string, title: string) => void;
+  reloadPluginView: (ref: ScopedThreadRef, surfaceId: string) => void;
+  setPluginViewAutoReload: (ref: ScopedThreadRef, surfaceId: string, autoReload: boolean) => void;
   open: (
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
+      | "plugin-view"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "workflow-run"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -331,9 +351,15 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
   popoverOpen: false,
 };
 
+export const validPluginSurface = (surface: Extract<RightPanelSurface, { kind: "plugin-view" }>) =>
+  typeof surface.plugin === "string" &&
+  typeof surface.viewId === "string" &&
+  typeof surface.title === "string" &&
+  surface.id === `plugin-view:${surface.plugin}:${surface.viewId}`;
 const singletonSurface = (
   kind: Exclude<
     RightPanelKind,
+    | "plugin-view"
     | "file"
     | "preview"
     | "terminal"
@@ -766,6 +792,8 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     }
                     // Also drops kinds this build does not know, such as one a newer build saved.
                     if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
+                    if (surface.kind === "plugin-view")
+                      return validPluginSurface(surface) ? [surface] : [];
                     if (surface.kind === "linked-thread") {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
@@ -1081,6 +1109,48 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         });
         return opened;
       },
+      openPluginView: (ref, plugin, viewId, title) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const id = `plugin-view:${plugin}:${viewId}` as const;
+            const existing = current.surfaces.find(
+              (entry): entry is Extract<RightPanelSurface, { kind: "plugin-view" }> =>
+                entry.kind === "plugin-view" && entry.id === id,
+            );
+            return upsertSurface(current, {
+              ...(existing?.autoReload ? { autoReload: true } : {}),
+              ...(existing?.reloadNonce !== undefined ? { reloadNonce: existing.reloadNonce } : {}),
+              id,
+              kind: "plugin-view",
+              plugin,
+              viewId,
+              title,
+            });
+          }),
+        ),
+      reloadPluginView: (ref, surfaceId) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((entry) =>
+              entry.kind === "plugin-view" && entry.id === surfaceId
+                ? { ...entry, reloadNonce: (entry.reloadNonce ?? 0) + 1 }
+                : entry,
+            ),
+          })),
+        ),
+      setPluginViewAutoReload: (ref, surfaceId, autoReload) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((entry) => {
+              if (entry.kind !== "plugin-view" || entry.id !== surfaceId) return entry;
+              if (autoReload) return { ...entry, autoReload: true };
+              const { autoReload: _removed, ...rest } = entry;
+              return rest;
+            }),
+          })),
+        ),
       open: (ref, kind) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {

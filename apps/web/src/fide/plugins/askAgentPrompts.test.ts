@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildEditPluginFilePrompt,
+  buildEditPluginViewPrompt,
   buildEditSkillPrompt,
   buildFixMcpServerPrompt,
   buildFixNativeConfigPrompt,
@@ -84,5 +85,30 @@ describe("ask agent prompts", () => {
     expect(file).toContain("`/plugins/travel`");
     expect(file).toContain("before editing");
     expectClean(file);
+  });
+
+  it("builds a plugin view editing prompt with rebuild and local-folder context", () => {
+    const local = buildEditPluginViewPrompt({
+      pluginName: "dice",
+      viewTitle: "Dice & coins",
+      root: "/plugins/dice",
+      entry: "views/index.html",
+      localFolder: true,
+    });
+    expect(local).toContain('"Dice & coins"');
+    expect(local).toContain("`dice`");
+    expect(local).toContain("`/plugins/dice`");
+    expect(local).toContain("`views/index.html`");
+    expect(local).toContain("local folder");
+    expectClean(local);
+
+    const managed = buildEditPluginViewPrompt({
+      pluginName: "dice",
+      viewTitle: "Dice & coins",
+      root: "/state/plugins/dice",
+      localFolder: false,
+    });
+    expect(managed).not.toContain("local folder");
+    expectClean(managed);
   });
 });

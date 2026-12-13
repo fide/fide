@@ -171,6 +171,7 @@ export function createInstallSession<TSource = string>(ports: InstallPorts<TSour
             const pick = picks.get(environmentId);
             outcome = await ports.install(environmentId, {
               ...prepared.install,
+              ...(prepared.definition.views?.length ? { approveViews: true } : {}),
               ...(prepared.digest === undefined ? {} : { expectedDigest: prepared.digest }),
               ...(pick?.inputs === undefined ? {} : { inputs: pick.inputs }),
               enabledProjectIds: [...(pick?.enabledProjectIds ?? [])],

@@ -1,3 +1,4 @@
+import { confirmViewEnablement } from "./PluginViewPermissions";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
@@ -325,6 +326,10 @@ export function EnvironmentPluginsSection({
     projectIds: readonly ProjectId[],
     enabled: boolean,
   ) => {
+    const state = lists.get(environmentId);
+    const entry =
+      state?.kind === "loaded" ? state.plugins.find((item) => item.name === name) : undefined;
+    if (enabled && !(await confirmViewEnablement(entry, projectIds.length))) return;
     const key = cardKey(environmentId, name);
     markBusy(key, true);
     setCardError(key, null);
@@ -333,7 +338,12 @@ export function EnvironmentPluginsSection({
     for (const projectId of projectIds) {
       const outcome = await runSetProjectEnabled({
         environmentId,
-        input: { name, projectId, enabled },
+        input: {
+          name,
+          projectId,
+          enabled,
+          ...(enabled && entry?.viewFingerprint ? { viewFingerprint: entry.viewFingerprint } : {}),
+        },
       });
       if (outcome._tag === "Failure") {
         problem = failureMessage(outcome);

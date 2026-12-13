@@ -1,3 +1,4 @@
+import { confirmViewEnablement } from "./PluginViewPermissions";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
@@ -340,11 +341,19 @@ export function FideToolsPluginSkills({
           ? environmentProjectIds
           : (entry?.enabledProjectIds ?? []);
     if (targetProjectIds.length === 0) return;
+    if (nextEnabled && !(await confirmViewEnablement(entry, targetProjectIds.length))) return;
     setToggling((current) => new Set(current).add(pluginName));
     for (const targetProjectId of targetProjectIds) {
       const outcome = await runSetProjectEnabled({
         environmentId,
-        input: { name: pluginName, projectId: targetProjectId, enabled: nextEnabled },
+        input: {
+          name: pluginName,
+          projectId: targetProjectId,
+          enabled: nextEnabled,
+          ...(nextEnabled && entry?.viewFingerprint
+            ? { viewFingerprint: entry.viewFingerprint }
+            : {}),
+        },
       });
       if (outcome._tag === "Failure") break;
     }
@@ -571,11 +580,19 @@ function PluginProvidedServers({
           ? environmentProjectIds
           : (entry?.enabledProjectIds ?? []);
     if (targetProjectIds.length === 0) return;
+    if (nextEnabled && !(await confirmViewEnablement(entry, targetProjectIds.length))) return;
     setToggling((current) => new Set(current).add(serverKey));
     for (const targetProjectId of targetProjectIds) {
       const outcome = await runSetProjectEnabled({
         environmentId,
-        input: { name: server.plugin, projectId: targetProjectId, enabled: nextEnabled },
+        input: {
+          name: server.plugin,
+          projectId: targetProjectId,
+          enabled: nextEnabled,
+          ...(nextEnabled && entry?.viewFingerprint
+            ? { viewFingerprint: entry.viewFingerprint }
+            : {}),
+        },
       });
       if (outcome._tag === "Failure") break;
     }

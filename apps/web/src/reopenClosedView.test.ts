@@ -151,3 +151,15 @@ describe("planNextReopen", () => {
     expect(plan.restore?.id ?? null).toBe(restored);
   });
 });
+
+it("reopens a plugin tab in the same thread by plugin and view id", async () => {
+  const panels = useRightPanelStore.getState();
+  panels.openPluginView(threadRef, "tasks", "issues", "Linear tasks");
+  panels.closeSurface(threadRef, "plugin-view:tasks:issues");
+  const [entry] = useClosedViewStore.getState().entries;
+  expect(await reopenClosedView(entry!, { openPreview: vi.fn(), workspaceAvailable: false })).toBe(
+    true,
+  );
+  const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef);
+  expect(state.activeSurfaceId).toBe("plugin-view:tasks:issues");
+});

@@ -72,3 +72,22 @@ export function buildEditPluginFilePrompt(input: {
     "Read the file and summarize what it does, then ask me what I'd like to change before editing it.",
   );
 }
+
+export function buildEditPluginViewPrompt(input: {
+  readonly pluginName: string;
+  readonly viewTitle: string;
+  readonly root: string;
+  readonly entry?: string | undefined;
+  readonly localFolder: boolean;
+}): string {
+  return lines(
+    `I want to edit the "${input.viewTitle}" view of the Fide plugin \`${input.pluginName}\` (installed at \`${input.root}\`).`,
+    input.entry === undefined ? null : `Built view document: \`${input.entry}\``,
+    input.localFolder
+      ? "Note: This plugin is installed from a local folder, so edits modify that folder in place."
+      : null,
+    "Check the plugin's AGENTS.md or package.json for build instructions and rebuild the view after making changes so Fide reloads it automatically.",
+    "",
+    "What I'd like to change:",
+  );
+}
