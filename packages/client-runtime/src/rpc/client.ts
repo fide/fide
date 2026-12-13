@@ -91,7 +91,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve
   | typeof WS_METHODS.fideSuggestionsSubscribe
-  | typeof WS_METHODS.fideSuggestionsSubscribeSummary;
+  | typeof WS_METHODS.fideSuggestionsSubscribeSummary
+  | typeof WS_METHODS.fidePluginWatchView;
 
 export type EnvironmentStreamCommandRpcTag =
   | typeof WS_METHODS.chatGptHandoffSubscribe

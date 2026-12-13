@@ -2,9 +2,53 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ThreadId, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 // Wire shapes for the environment's plugin record (`apps/server/src/fide/plugins/`).
+
+const ViewKey = Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/));
+export const FidePluginViewAction = Schema.Literals([
+  "thread.create",
+  "thread.open",
+  "thread.send",
+  "thread.status",
+  "context",
+]);
+const ViewTool = Schema.Struct({
+  plugin: Schema.optionalKey(ViewKey),
+  connection: ViewKey,
+  name: TrimmedNonEmptyString,
+  optional: Schema.optionalKey(Schema.Boolean),
+});
+export const FidePluginView = Schema.Struct({
+  id: ViewKey,
+  title: TrimmedNonEmptyString,
+  icon: Schema.optionalKey(TrimmedNonEmptyString),
+  csp: Schema.optionalKey(
+    Schema.Struct({
+      connectDomains: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+      resourceDomains: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+    }),
+  ),
+  source: Schema.Union([
+    Schema.Struct({
+      entry: Schema.String.check(Schema.isPattern(/^views\/(?:[\w-]+\/)*[\w-]+\.html$/)),
+    }),
+    Schema.Struct({
+      server: ViewKey,
+      resourceUri: Schema.String.check(Schema.isPattern(/^ui:\/\/[^\s]+$/)),
+    }),
+  ]),
+  tools: Schema.optionalKey(Schema.Array(ViewTool)),
+  openingTool: Schema.optionalKey(
+    Schema.Struct({
+      name: TrimmedNonEmptyString,
+      arguments: Schema.Record(Schema.String, Schema.Unknown),
+    }),
+  ),
+  actions: Schema.optionalKey(Schema.Array(FidePluginViewAction)),
+});
+export type FidePluginView = typeof FidePluginView.Type;
 
 export const FidePluginInputValue = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
 export type FidePluginInputValue = typeof FidePluginInputValue.Type;
@@ -394,12 +438,15 @@ export const FidePluginSummary = Schema.Struct({
   ),
   inputs: Schema.Record(Schema.String, FidePluginInputSpec),
   skipped: Schema.optionalKey(Schema.Array(FidePluginSkippedItem)),
+  views: Schema.optionalKey(Schema.Array(FidePluginView)),
   /** What each hook sends and where; absent from servers that predate hooks. */
   hooks: Schema.optionalKey(Schema.Array(FidePluginHookSummary)),
   warnings: Schema.Array(Schema.String),
 });
 
 export const FidePluginEntry = Schema.Struct({
+  viewFingerprint: Schema.optionalKey(Schema.String),
+  viewsPendingReview: Schema.optionalKey(Schema.Array(ProjectId)),
   name: Schema.String,
   root: Schema.String,
   /** The version when installed; the folder may have changed since. */
@@ -453,6 +500,7 @@ export const FidePluginsInstallSource = Schema.Union([
 export type FidePluginsInstallSource = typeof FidePluginsInstallSource.Type;
 
 const installOptions = {
+  approveViews: Schema.optionalKey(Schema.Boolean),
   inputs: Schema.optionalKey(FidePluginInputValues),
   /** Projects to turn the plugin on for, saved with the install. */
   enabledProjectIds: Schema.optionalKey(Schema.Array(ProjectId)),
@@ -529,6 +577,8 @@ export const FidePluginsUninstallInput = Schema.Struct({ name: TrimmedNonEmptySt
 export type FidePluginsUninstallInput = typeof FidePluginsUninstallInput.Type;
 
 export const FidePluginsSetProjectEnabledInput = Schema.Struct({
+  viewFingerprint: Schema.optionalKey(TrimmedNonEmptyString),
+  reviewOnly: Schema.optionalKey(Schema.Boolean),
   name: TrimmedNonEmptyString,
   projectId: ProjectId,
   enabled: Schema.Boolean,
@@ -868,7 +918,63 @@ export class FidePluginError extends Schema.TaggedError<FidePluginError>()("Fide
   message: Schema.String,
 }) {}
 
+const viewTarget = { threadId: ThreadId, plugin: TrimmedNonEmptyString, viewId: ViewKey };
+export const FidePluginWatchView = Schema.Struct(viewTarget);
+export const FidePluginOpenView = Schema.Struct({
+  ...viewTarget,
+  knownContentHash: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export const FidePluginViewCall = Schema.Struct({
+  viewFingerprint: TrimmedNonEmptyString,
+  ...viewTarget,
+  projectId: ProjectId,
+  owner: TrimmedNonEmptyString,
+  connection: ViewKey,
+  tool: TrimmedNonEmptyString,
+  arguments: Schema.Record(Schema.String, Schema.Unknown),
+});
+export const FidePluginViewAccess = Schema.Struct({
+  viewFingerprint: TrimmedNonEmptyString,
+  ...viewTarget,
+  projectId: ProjectId,
+  action: FidePluginViewAction,
+  targetThreadId: Schema.optionalKey(ThreadId),
+});
+export const FidePluginViewDocument = Schema.Struct({
+  review: Schema.optionalKey(Schema.Array(FidePluginView)),
+  viewFingerprint: TrimmedNonEmptyString,
+  contentHash: Schema.optionalKey(TrimmedNonEmptyString),
+  unchanged: Schema.optionalKey(Schema.Boolean),
+  view: FidePluginView,
+  html: Schema.String,
+  projectId: ProjectId,
+});
+export type FidePluginViewDocument = typeof FidePluginViewDocument.Type;
+
+export const FidePluginViewUpdate = Schema.Struct({
+  contentHash: TrimmedNonEmptyString,
+  viewFingerprint: TrimmedNonEmptyString,
+  requiresReview: Schema.Boolean,
+});
+export type FidePluginViewUpdate = typeof FidePluginViewUpdate.Type;
+
+export const FidePluginGrantEditAccess = Schema.Struct({
+  threadId: ThreadId,
+  plugin: TrimmedNonEmptyString,
+});
+export const FidePluginEditAccessResult = Schema.Struct({
+  plugin: TrimmedNonEmptyString,
+  root: TrimmedNonEmptyString,
+  localFolder: Schema.Boolean,
+});
+export type FidePluginEditAccessResult = typeof FidePluginEditAccessResult.Type;
+
 export const FIDE_PLUGINS_WS_METHODS = {
+  fidePluginViewAccess: "fide.plugins.viewAccess",
+  fidePluginOpenView: "fide.plugins.openView",
+  fidePluginWatchView: "fide.plugins.watchView",
+  fidePluginViewCall: "fide.plugins.viewCall",
+  fidePluginGrantEditAccess: "fide.plugins.grantEditAccess",
   fidePluginsListNativeMcp: "fide.plugins.listNativeMcp",
   fidePluginsInspectNativeMcp: "fide.plugins.inspectNativeMcp",
   fidePluginsCallNativeMcpTool: "fide.plugins.callNativeMcpTool",
@@ -1026,6 +1132,31 @@ export const FidePluginsRpcs = [
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsSetToolEnabled, {
     payload: FidePluginsSetToolEnabledInput,
     success: FidePluginEntry,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginViewAccess, {
+    payload: FidePluginViewAccess,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginOpenView, {
+    payload: FidePluginOpenView,
+    success: FidePluginViewDocument,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginWatchView, {
+    payload: FidePluginWatchView,
+    success: FidePluginViewUpdate,
+    error: rpcError,
+    stream: true,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginViewCall, {
+    payload: FidePluginViewCall,
+    success: FidePluginsCallToolResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginGrantEditAccess, {
+    payload: FidePluginGrantEditAccess,
+    success: FidePluginEditAccessResult,
     error: rpcError,
   }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsCallTool, {

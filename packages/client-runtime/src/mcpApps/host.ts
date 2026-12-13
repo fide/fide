@@ -91,7 +91,7 @@ export interface McpAppHostOptions {
   }) => Promise<McpAppCallToolResult>;
   readonly readResource: (input: { readonly uri: string }) => Promise<unknown>;
   readonly openLink: (url: string) => Promise<void>;
-  readonly sendMessage: (text: string) => Promise<void>;
+  readonly sendMessage: (text: string, meta: unknown) => Promise<void>;
   /** Replaces what this app tells the agent on its next turn; undefined content clears it. */
   readonly updateModelContext: (context: {
     readonly content?: ReadonlyArray<unknown>;
@@ -311,7 +311,7 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
           fail(id, -32602, "ui/message needs non-empty text.");
           return;
         }
-        answer(id, () => options.sendMessage(text).then(() => ({})));
+        answer(id, () => options.sendMessage(text, params._meta).then(() => ({})));
         return;
       }
       case "ui/request-display-mode": {

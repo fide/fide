@@ -159,7 +159,13 @@ describe("makeMcpAppHost", () => {
 
   it("accepts ui/message as one text block or the SDK's block array", async () => {
     const messages: Array<string> = [];
-    const { host, sent } = setup({ sendMessage: async (text) => void messages.push(text) });
+    const metadata: unknown[] = [];
+    const { host, sent } = setup({
+      sendMessage: async (text, meta) => {
+        messages.push(text);
+        metadata.push(meta);
+      },
+    });
     host.receive({
       jsonrpc: "2.0",
       id: 1,
@@ -170,7 +176,11 @@ describe("makeMcpAppHost", () => {
       jsonrpc: "2.0",
       id: 2,
       method: "ui/message",
-      params: { role: "user", content: [{ type: "text", text: "two" }] },
+      params: {
+        role: "user",
+        content: [{ type: "text", text: "two" }],
+        _meta: { destination: "current" },
+      },
     });
     host.receive({
       jsonrpc: "2.0",
@@ -186,6 +196,7 @@ describe("makeMcpAppHost", () => {
     });
     await flush();
     expect(messages).toEqual(["one", "two"]);
+    expect(metadata).toEqual([undefined, { destination: "current" }]);
     expect(sent.find((m) => m.id === 3)?.error).toMatchObject({ code: -32602 });
     expect(sent.find((m) => m.id === 4)?.error).toMatchObject({ code: -32602 });
   });

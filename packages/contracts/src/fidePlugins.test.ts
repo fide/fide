@@ -139,3 +139,28 @@ describe("Fide plugin contracts", () => {
     expect(() => decodeUpdateInputs({ name: " ", inputs: {} })).toThrow();
   });
 });
+
+it("preserves view declarations and rejects invalid resource URIs and view IDs", () => {
+  const summary = {
+    status: "ok",
+    format: "agent-plugins",
+    skills: [],
+    mcpServers: [],
+    inputs: {},
+    warnings: [],
+  };
+  const view = {
+    id: "issues",
+    title: "Issues",
+    source: { entry: "views/index.html" },
+    tools: [{ plugin: "linear", connection: "linear", name: "list_issues" }],
+    actions: ["thread.create"],
+  };
+  expect(decodeSummary({ ...summary, views: [view] }).views).toEqual([view]);
+  for (const invalid of [
+    { ...view, id: "../issues" },
+    { ...view, source: { server: "board", resourceUri: "https://board.example" } },
+  ]) {
+    expect(() => decodeSummary({ ...summary, views: [invalid] })).toThrow();
+  }
+});

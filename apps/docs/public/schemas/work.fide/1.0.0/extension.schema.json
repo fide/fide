@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fide.work/docs/schemas/work.fide/1.0.0/extension.schema.json",
   "title": "Fide Agent Plugins extension (extensions[\"work.fide\"])",
-  "description": "Optional Fide-specific settings, MCP server overrides, OAuth metadata, and event hooks nested under extensions[\"work.fide\"] in an Agent Plugins 1.0.0 plugin.json.",
+  "description": "Optional Fide-specific settings, MCP server overrides, OAuth metadata, views, and event hooks nested under extensions[\"work.fide\"] in an Agent Plugins 1.0.0 plugin.json.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -23,6 +23,7 @@
         "$ref": "#/$defs/mcpServerExtension"
       }
     },
+    "views": { "type": "array", "items": { "$ref": "#/$defs/view" } },
     "hooks": {
       "type": "array",
       "description": "Event hooks that call one of this plugin's MCP tools when Fide events occur (require explicit user approval before running).",
@@ -32,6 +33,126 @@
     }
   },
   "$defs": {
+    "view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "source"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "csp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "resourceDomains": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^https://(?:\\*\\.)?[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)*(?::\\d{1,5})?$"
+              }
+            },
+            "connectDomains": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^https://(?:\\*\\.)?[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)*(?::\\d{1,5})?$"
+              }
+            }
+          }
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["entry"],
+              "properties": {
+                "entry": {
+                  "type": "string",
+                  "pattern": "^views/(?:[\\w-]+/)*[\\w-]+\\.html$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["server", "resourceUri"],
+              "properties": {
+                "server": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*$"
+                },
+                "resourceUri": {
+                  "type": "string",
+                  "pattern": "^ui://[^\\s]+$"
+                }
+              }
+            }
+          ]
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["connection", "name"],
+            "properties": {
+              "connection": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*$"
+              },
+              "plugin": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "optional": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "openingTool": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "arguments"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "arguments": {
+              "type": "object"
+            }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "enum": ["thread.create", "thread.open", "thread.send", "thread.status", "context"]
+          }
+        }
+      }
+    },
     "scalarValue": {
       "type": ["string", "number", "boolean"]
     },
