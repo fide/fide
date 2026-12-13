@@ -74,7 +74,7 @@ Sandboxes pause automatically based on their **Pause after** setting (`1–1,440
 
 ## Connect your own computer with `fide connect`
 
-1. Install the `fide` CLI (Linux ARM64 and x64 builds currently available):
+1. Install the `fide` CLI (macOS Apple Silicon and Linux ARM64 / x64):
 
 ```bash
 curl -fsSL https://fide.work/install.sh | sh
