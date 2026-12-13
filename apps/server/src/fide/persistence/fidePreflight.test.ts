@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 
 import { runServicePreflight } from "../../cloud/servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../../cloud/serviceProtocol.ts";
+import { fidePreflightBlockReason } from "./fidePreflight.ts";
 import { fideMigrationManifest } from "./FideMigrations.ts";
 
 it.layer(NodeServices.layer)("service preflight on the Fide database", (it) => {
@@ -60,7 +61,9 @@ it.layer(NodeServices.layer)("service preflight on the Fide database", (it) => {
 
       yield* fs.remove(path.dirname(fidePath), { recursive: true });
       yield* fs.writeFileString(path.dirname(fidePath), "not a directory");
-      expect(reason()).toContain(fidePath);
+      // The shared directory blocks the main database check before Fide can inspect its own.
+      expect(reason()).toContain(databasePath);
+      expect(fidePreflightBlockReason(databasePath, "9.8.7")).toContain(fidePath);
     }),
   );
 });

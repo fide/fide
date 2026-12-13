@@ -845,8 +845,14 @@ apps/web/src/components/settings/ThemePreviewCircles.tsx
   - "T3 Code"
   + "Fide"
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
-  - "Agents stop getting it from T3 Code, and T3 Code signs out of it."
-  + "Agents stop getting it from Fide, and Fide signs out of it."
+  - " from T3 Code"
+  + " from Fide"
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "\n                  Agents in T3 Code will stop loading this server. The original config stays in\n                  place. You can turn it back on under Found in your agents.\n                "
+  + "\n                  Agents in Fide will stop loading this server. The original config stays in\n                  place. You can turn it back on under Found in your agents.\n                "
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - "T3 Code signs out unless another configuration uses this sign-in."
+  + "Fide signs out unless another configuration uses this sign-in."
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
   - "Agents stop getting it from T3 Code."
   + "Agents stop getting it from Fide."
@@ -1094,17 +1100,20 @@ apps/desktop/src/app/DesktopStartupRecovery.ts
   - "Your organization's managed policy stopped T3 Code from starting. Send the details below to your IT administrator."
   + "Your organization's managed policy stopped Fide from starting. Send the details below to your IT administrator."
 apps/desktop/src/app/DesktopStartupRecovery.ts
-  - "T3 Code could not start"
-  + "Fide could not start"
-apps/desktop/src/app/DesktopStartupRecovery.ts
   - ". T3 Code tries again in the background. Logs: "
   + ". Fide tries again in the background. Logs: "
+apps/desktop/src/app/DesktopStartupRecovery.ts
+  - "T3 Code could not start"
+  + "Fide could not start"
 apps/desktop/src/app/DesktopStartupRecovery.ts
   - "T3 Code "
   + "Fide "
 apps/desktop/src/app/DesktopStartupRecovery.ts
   - "T3 Code could not start"
   + "Fide could not start"
+apps/desktop/src/backend/DesktopBackendManager.ts
+  - "This version of T3 Code does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update."
+  + "This version of Fide does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update."
 apps/desktop/src/backend/DesktopBackendPool.ts
   - "T3 Code will use the Windows backend for this launch and retry WSL the next time the app starts."
   + "Fide will use the Windows backend for this launch and retry WSL the next time the app starts."
@@ -2179,12 +2188,6 @@ apps/server/src/cloud/servicePreflight.ts
 apps/server/src/cloud/servicePreflight.ts
   - "Could not read this database to confirm t3@"
   + "Could not read this database to confirm fide@"
-apps/server/src/cloud/servicePreflight.ts
-  - "This database has migrations that t3@"
-  + "This database has migrations that fide@"
-apps/server/src/cloud/servicePreflight.ts
-  - ". A newer build wrote them, and running t3@"
-  + ". A newer build wrote them, and running fide@"
 apps/server/src/mcp/McpClientOAuth.ts
   - "T3 Code"
   + "Fide"
@@ -2212,6 +2215,21 @@ apps/server/src/mcp/McpHttpServer.ts
 apps/server/src/mcp/McpSignInNotices.ts
   - " in T3 Code for the agent to use it."
   + " in Fide for the agent to use it."
+apps/server/src/persistence/DatabaseStorage.ts
+  - "Stop T3 Code on this machine, then run: "
+  + "Stop Fide on this machine, then run: "
+apps/server/src/persistence/DatabaseStorage.ts
+  - "The database changed. Restart T3 Code and try again."
+  + "The database changed. Restart Fide and try again."
+apps/server/src/persistence/Migrations.ts
+  - "This T3 Code build does not support database migration "
+  + "This Fide build does not support database migration "
+apps/server/src/persistence/databaseMigrationHead.ts
+  - " points to a missing file. Quit T3 Code and preserve the -wal and -shm files beside the target. Restore the matching database or repair the link before restarting."
+  + " points to a missing file. Quit Fide and preserve the -wal and -shm files beside the target. Restore the matching database or repair the link before restarting."
+apps/server/src/persistence/databaseMigrationHead.ts
+  - " is missing. Its write-ahead log may contain committed changes. Quit T3 Code and preserve the -wal and -shm files. Restore the matching database file or a complete backup before restarting."
+  + " is missing. Its write-ahead log may contain committed changes. Quit Fide and preserve the -wal and -shm files. Restore the matching database file or a complete backup before restarting."
 apps/server/src/provider/ClaudeProvider.ts
   - "Claude is disabled in T3 Code settings."
   + "Claude is disabled in Fide settings."

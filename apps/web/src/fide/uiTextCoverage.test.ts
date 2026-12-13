@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Scans the repository's source files.
+// oxlint-disable effecttsgo/node-builtin-import -- Scans the repository's source files.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -42,6 +42,8 @@ const rewritesIn = (file: string) => uiTextRewrites(NodeFS.readFileSync(file, "u
  * `SERVER_UI_STATUS_MODULES` if every rewritten literal in it is user-facing, or here.
  */
 const SERVER_NOT_REWRITTEN: Readonly<Record<string, string>> = {
+  "apps/server/src/fide/t3Import/T3Integrations.ts":
+    "T3 Code names the source of the imported settings",
   "packages/provider-pi/src/server/mcpExtensionSource.ts":
     "source code of a Pi extension, matched by the Pi parser; not prose",
 };
