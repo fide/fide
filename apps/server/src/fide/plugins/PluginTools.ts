@@ -1,9 +1,11 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Synchronous SHA-256 fingerprint for in-memory launch comparison.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Synchronous SHA-256 fingerprint for in-memory launch comparison.
 import * as NodeCrypto from "node:crypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Native realpath; see `realPath`.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Native realpath; see `realPath`.
 import * as NodeFSP from "node:fs/promises";
 import {
   activeFidePluginInputs,
+  pluginServerEnabled,
+  type FidePluginServerSettings,
   FidePluginError,
   isFidePluginInputActive,
   type FidePluginMcpServerStatus,
@@ -343,6 +345,7 @@ interface Connection {
 }
 
 interface Binding {
+  readonly server: string;
   readonly plugin: string;
   readonly client: McpClient.McpClient;
   readonly tool: McpSchema.Tool;
@@ -350,6 +353,7 @@ interface Binding {
 }
 
 interface ResourceBinding {
+  readonly server: string;
   readonly plugin: string;
   readonly client: McpClient.McpClient;
 }
@@ -421,12 +425,16 @@ export const layer = Layer.effect(
     let disabledToolsByPlugin = new Map<string, ReadonlySet<string>>();
     let enabledProjects = new Map<string, ReadonlySet<ProjectId>>();
 
-    const isOnHere = (plugin: string | undefined) => {
+    let serverSettings = new Map<string, typeof FidePluginServerSettings.Type | undefined>();
+    const isOnHere = (plugin: string | undefined, server?: string) => {
       if (plugin === undefined) return false;
       const enabled = enabledProjects.get(plugin);
       if (enabled === undefined) return false;
+      const includes = (id: ProjectId) =>
+        enabled.has(id) &&
+        (server === undefined || pluginServerEnabled(serverSettings.get(plugin), server, id));
       const projectId = callerProject();
-      if (projectId !== undefined) return enabled.has(projectId);
+      if (projectId !== undefined) return includes(projectId);
       const fiber = Fiber.getCurrent();
       const invocation = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
       const projectScope = invocation?.projectScope;
@@ -434,7 +442,7 @@ export const layer = Layer.effect(
       // Require the plugin to be enabled on every project in the grant so a multi-project grant
       // cannot invoke a plugin that one of its projects disabled.
       for (const id of projectScope) {
-        if (!enabled.has(id)) return false;
+        if (!includes(id)) return false;
       }
       return true;
     };
@@ -447,11 +455,10 @@ export const layer = Layer.effect(
       return binding?.tool.annotations?.readOnlyHint !== true;
     };
 
-    const isToolEnabled = (pluginName: string | undefined, toolName: string | undefined) =>
-      pluginName !== undefined &&
-      toolName !== undefined &&
-      isOnHere(pluginName) &&
-      !disabledToolsByPlugin.get(pluginName)?.has(toolName);
+    const isToolEnabled = (binding: Binding | undefined) =>
+      binding !== undefined &&
+      isOnHere(binding.plugin, binding.server) &&
+      !disabledToolsByPlugin.get(binding.plugin)?.has(binding.tool.name);
 
     const oauthTargetFor = (
       plugin: string,
@@ -913,6 +920,7 @@ export const layer = Layer.effect(
           const tool = connection.tools.find((candidate) => candidate.name === hook.tool);
           if (tool !== undefined) {
             nextHookBindings.set(`${plugin}/${name}/${hook.tool}`, {
+              server: name,
               plugin,
               client: connection.client,
               tool,
@@ -947,6 +955,7 @@ export const layer = Layer.effect(
               : undefined;
           const effectiveDescription = override ?? tool.description;
           nextBindings.set(toolName, {
+            server: name,
             plugin,
             client: connection.client,
             tool,
@@ -979,7 +988,7 @@ export const layer = Layer.effect(
           const resource =
             connection.resources.find((entry) => entry.uri === uri) ??
             new McpSchema.Resource({ uri, name: uri });
-          nextResources.set(uri, { plugin, client: connection.client, resource });
+          nextResources.set(uri, { plugin, server: name, client: connection.client, resource });
         }
       }
 
@@ -1066,6 +1075,7 @@ export const layer = Layer.effect(
       for (const [key, binding] of nextHookBindings) hookBindings.set(key, binding);
       resourceBindings.clear();
       for (const [uri, binding] of nextResources) resourceBindings.set(uri, binding);
+      serverSettings = new Map(plugins.map((p) => [p.name, p.serverSettings]));
       enabledProjects = new Map(
         plugins.map((plugin) => [plugin.name, new Set(plugin.enabledProjectIds)]),
       );
@@ -1094,7 +1104,15 @@ export const layer = Layer.effect(
         };
         for (const projectId of plugin.enabledProjectIds) {
           const list = byProject.get(projectId) ?? [];
-          list.push(summary);
+          const tools = toolNames.filter((name) => {
+            const binding = nextBindings.get(name);
+            return (
+              binding !== undefined &&
+              pluginServerEnabled(plugin.serverSettings, binding.server, projectId)
+            );
+          });
+          if (!tools.length) continue;
+          list.push({ ...summary, tools });
           byProject.set(projectId, list);
         }
       }
@@ -1118,7 +1136,7 @@ export const layer = Layer.effect(
           }),
           annotations: Context.make(McpSchema.EnabledWhen, () => {
             const binding = bindings.get(name);
-            return !isReadOnlyDenied(binding) && isToolEnabled(binding?.plugin, binding?.tool.name);
+            return !isReadOnlyDenied(binding) && isToolEnabled(binding);
           }),
           handle: (payload: unknown) =>
             Effect.suspend(() => {
@@ -1133,7 +1151,7 @@ export const layer = Layer.effect(
                   failedCall(`${name} is not available to read-only credentials.`),
                 );
               }
-              if (!isToolEnabled(binding.plugin, binding.tool.name)) {
+              if (!isToolEnabled(binding)) {
                 return Effect.succeed(
                   failedCall(`${name} is turned off for plugin "${binding.plugin}".`),
                 );
@@ -1159,12 +1177,13 @@ export const layer = Layer.effect(
         // oxlint-disable-next-line t3code/no-raw-mcp-registration -- Gated per project, as above.
         yield* server.addResource({
           resource,
-          annotations: Context.make(McpSchema.EnabledWhen, () =>
-            isOnHere(resourceBindings.get(uri)?.plugin),
-          ),
+          annotations: Context.make(McpSchema.EnabledWhen, () => {
+            const binding = resourceBindings.get(uri);
+            return binding !== undefined && isOnHere(binding.plugin, binding.server);
+          }),
           handle: Effect.suspend(() => {
             const binding = resourceBindings.get(uri);
-            return binding === undefined
+            return binding === undefined || !isOnHere(binding.plugin, binding.server)
               ? Effect.fail(new McpSchema.InternalError({ message: `${uri} is not served` }))
               : binding.client.readResource({ uri }).pipe(
                   Effect.mapError(
@@ -1181,6 +1200,8 @@ export const layer = Layer.effect(
         });
       }
       yield* server.notifications["notifications/tools/list_changed"]({});
+      if (nextResources.size > 0)
+        yield* server.notifications["notifications/resources/list_changed"]({});
 
       for (const { plugin, problem } of problems) {
         yield* Effect.logWarning(`Fide plugin "${plugin}" ${problem}`);

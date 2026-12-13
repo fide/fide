@@ -1,9 +1,10 @@
+import { suggestMcpServerName } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import { it } from "@effect/vitest";
 import { expect } from "vite-plus/test";
 
-import { httpEndpoint, stdioEndpoint } from "./PluginOverlap.ts";
+import { matchingImport, httpEndpoint, stdioEndpoint } from "./PluginOverlap.ts";
 
 it("compares HTTP origins and paths without query, fragment, credentials, or trailing slash", () => {
   const target = httpEndpoint("https://user:pass@EXAMPLE.com:443/a/../mcp/?key=secret#fragment");
@@ -32,3 +33,36 @@ it.effect(
       );
     }).pipe(Effect.provide(Path.layer)),
 );
+
+it("compares import names, argument boundaries and references before redaction", () => {
+  const source = {
+    type: "stdio" as const,
+    command: "node",
+    args: ["a b"],
+    env: [{ name: "TOKEN", value: "${A}", sensitive: false }],
+  };
+  const saved = { "demo-2": { transport: source } };
+  expect(matchingImport("demo", source, saved)).toBe("demo-2");
+  const legacy = {
+    demo: { transport: { ...source, env: [{ name: "TOKEN", value: "${A}", sensitive: true }] } },
+  };
+  expect(matchingImport("demo", source, legacy)).toBe("demo");
+  const long = "agent".repeat(30);
+  const numbered = suggestMcpServerName(long, new Set([suggestMcpServerName(long, new Set())]));
+  expect(matchingImport(long, source, { [numbered]: { transport: source } })).toBe(numbered);
+  expect(
+    matchingImport(
+      "demo",
+      { ...source, env: [{ name: "TOKEN", value: "literal", sensitive: true }] },
+      saved,
+    ),
+  ).toBeUndefined();
+  expect(matchingImport("demo", { ...source, args: ["a", "b"] }, saved)).toBeUndefined();
+  expect(
+    matchingImport(
+      "demo",
+      { ...source, env: [{ name: "TOKEN", value: "${B}", sensitive: false }] },
+      saved,
+    ),
+  ).toBeUndefined();
+});

@@ -6,11 +6,14 @@ import * as Migrator from "effect/sql/Migrator";
 import Migration0001 from "./Migrations/001_FideInitial.ts";
 import Migration0002 from "./Migrations/002_PluginViewGrants.ts";
 
+import Migration0003 from "./Migrations/003_PluginServerSettings.ts";
+
 const FIDE_MIGRATIONS_TABLE = "fide_migrations";
 
 const migrationEntries = [
   [1, "FideInitial", Migration0001],
   [2, "PluginViewGrants", Migration0002],
+  [3, "PluginServerSettings", Migration0003],
 ] as const;
 
 type MigrationEntry = readonly [

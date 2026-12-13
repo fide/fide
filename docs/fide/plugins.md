@@ -53,6 +53,12 @@ Plugins can declare hooks under `extensions["work.fide"].hooks` that call one of
 - **Background event hooks:** `thread.created`, `turn.completed`, `thread.settled`, and `pull-request.changed` hooks run once per event in the background for enabled projects. Failures are reported in the thread without blocking or retrying your work.
 - **Prompt hooks (`prompt.submit`):** Run before a person's message is dispatched (never on scheduled tasks, compaction, or system continuations) and can either append extra context to the prompt or refuse it with a reason shown in the thread.
 
+## Turn a plugin server off or on
+
+Open **Tools → MCP servers** and find **MCP servers from plugins**. Choose the environment or project first. Its switch controls the tools and resources agents can access through that server, even while the server is disconnected. Projects inherit the environment setting unless they have an override. Switching back to the environment setting clears the project override.
+
+Turning the server back on preserves tools you disabled individually. Other servers, plugin hooks, skills and separate connections stay as they were. To disable the whole plugin for a project, use **Plugins**.
+
 ## Standalone MCP servers and skills
 
 Manage standalone MCP servers and discovered skills from the **MCP servers** and **Skills** tabs in **Settings → Tools**—or right beside a conversation by opening the **Tools** tab in the thread's right panel, which opens automatically scoped to that thread's project and environment. Standalone servers can be edited in **Form** or **JSON** mode (saved secrets stay redacted as `"<stored secret>"` placeholders so switching modes never clears them). You can create, edit, and delete personal or project skills, inspect skill files with rendered Markdown preview, inspect or try tools on standalone, plugin-provided, and provider-native MCP servers, and toggle, move, copy, or remove servers under **MCP servers found in your agents** (`~/.claude.json`, `.mcp.json`, `~/.codex/config.toml`, `opencode.json`, `.cursor/mcp.json`, Kiro, Pi, Antigravity, fx) without leaving **Tools**. When a provider config file is malformed, an MCP server fails, or you want an agent to edit a skill or plugin file, **Fix with agent** / **Edit with agent** opens a draft thread on that environment with a prefilled, secret-free prompt.

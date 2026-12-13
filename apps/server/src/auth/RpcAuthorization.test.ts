@@ -435,6 +435,14 @@ describe("settings mutation authorization", () => {
           ),
         ),
       );
+      for (const off of [true, false]) {
+        expect(
+          yield* client[WS_METHODS.serverUpdateSettings]({
+            patch: { setAgentMcpServerOff: { name: "one", off } },
+          }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      }
+      expect(handled).toBe(0);
       yield* client[WS_METHODS.serverUpdateSettings]({ patch: {}, providerInstanceMutation });
       expect(handled).toBe(1);
       yield* client[WS_METHODS.serverUpdateSettings]({
@@ -1065,4 +1073,42 @@ it.effect(
       ]);
       expect((yield* both[method](input)).name).toBe("Catalina");
     }).pipe(Effect.scoped),
+);
+
+it.effect("permits native discovery but denies icon lookups and server changes to readers", () =>
+  Effect.gen(function* () {
+    const list = WS_METHODS.fidePluginsListNativeMcp;
+    const set = WS_METHODS.fidePluginsSetServerEnabled;
+    const icons = WS_METHODS.fidePluginsNativeMcpIcons;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          t,
+        ): t is Exclude<
+          keyof typeof RPC_REQUIRED_SCOPES,
+          typeof list | typeof icons | typeof set
+        > => t !== list && t !== set && t !== icons,
+      ),
+    );
+    const reader = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(list, () => Effect.succeed({ servers: [], issues: [] })),
+          group.toLayerHandler(set, () => Effect.die("unauthorized switch")),
+          group.toLayerHandler(icons, () => Effect.die("unauthorized icon fetch")),
+          RpcAuthorization.layer([AuthFilesystemReadScope]),
+        ),
+      ),
+    );
+    expect(yield* reader[list]({})).toEqual({ servers: [], issues: [] });
+    expect(yield* reader[icons]({}).pipe(Effect.flip)).toMatchObject({
+      requiredPermission: AuthProvidersManageScope,
+    });
+    for (const enabled of [true, false])
+      expect(
+        yield* reader[set]({ name: "abc", server: "one", projectId: null, enabled }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+  }),
 );

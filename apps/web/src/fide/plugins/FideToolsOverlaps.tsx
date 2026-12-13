@@ -1,6 +1,8 @@
 import { confirmViewEnablement } from "./PluginViewPermissions";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
+  pluginServerEnabled,
+  AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type EnvironmentId,
   type FidePluginMcpServerStatus,
@@ -35,7 +37,7 @@ import {
   pluginList,
   pluginOverlaps,
   setProjectEnabledCommand,
-  setToolEnabledCommand,
+  setServerEnabledCommand,
 } from "./pluginCommands";
 import { ServerStatusBadge } from "./PluginInspectSections";
 import { isUnsupportedPluginRpc } from "./pluginScope";
@@ -492,6 +494,7 @@ export function FideToolsOverlaps({
         onOpenPlugin={onOpenPlugin}
       />
       <FideNativeMcpSection
+        onOpenPlugin={onOpenPlugin}
         environmentId={environmentId}
         projectId={projectId}
         onOpen={(server, mode) => onOpenNativeServer(server.name, mode)}
@@ -521,10 +524,8 @@ function PluginProvidedServers({
   const registry = useContext(RegistryContext);
   const listAtom = pluginList({ environmentId, input: {} });
   const result = useAtomValue(listAtom);
-  const allProjects = useProjects();
-  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const runSetProjectEnabled = useAtomCommand(setProjectEnabledCommand, pluginCommandOptions);
-  const runSetToolEnabled = useAtomCommand(setToolEnabledCommand, pluginCommandOptions);
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const setServerEnabled = useAtomCommand(setServerEnabledCommand, "change plugin server access");
   const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
   const code = useReadPluginFile();
   const [inspecting, setInspecting] = useState<
@@ -538,67 +539,16 @@ function PluginProvidedServers({
   const inspected = servers.find(
     (server) => server.plugin === inspecting?.plugin && server.name === inspecting.name,
   );
-  const environmentProjectIds = allProjects
-    .filter((project) => project.environmentId === environmentId && project.isScratch !== true)
-    .map((project) => project.id);
-
-  const toggleServer = async (server: PluginProvidedMcpServer, nextEnabled: boolean) => {
-    const serverKey = `${server.plugin}/${server.name}`;
-    const connectedTools =
-      server.status?.status === "connected" && server.status.tools !== undefined
-        ? server.status.tools
-        : undefined;
-
-    if (connectedTools !== undefined && connectedTools.length > 0) {
-      const disabled = new Set(server.disabledTools ?? []);
-      const targets = connectedTools.filter((tool) =>
-        nextEnabled ? disabled.has(tool.name) : !disabled.has(tool.name),
-      );
-      if (targets.length === 0) return;
-      setToggling((current) => new Set(current).add(serverKey));
-      for (const tool of targets) {
-        const outcome = await runSetToolEnabled({
-          environmentId,
-          input: { name: server.plugin, toolName: tool.name, enabled: nextEnabled },
-        });
-        if (outcome._tag === "Failure") break;
-      }
-      setToggling((current) => {
-        const next = new Set(current);
-        next.delete(serverKey);
-        return next;
-      });
-      registry.refresh(listAtom);
-      return;
-    }
-
-    const entry = pluginsByName.get(server.plugin);
-    const targetProjectIds =
-      projectId !== null
-        ? [projectId]
-        : nextEnabled
-          ? environmentProjectIds
-          : (entry?.enabledProjectIds ?? []);
-    if (targetProjectIds.length === 0) return;
-    if (nextEnabled && !(await confirmViewEnablement(entry, targetProjectIds.length))) return;
-    setToggling((current) => new Set(current).add(serverKey));
-    for (const targetProjectId of targetProjectIds) {
-      const outcome = await runSetProjectEnabled({
-        environmentId,
-        input: {
-          name: server.plugin,
-          projectId: targetProjectId,
-          enabled: nextEnabled,
-          ...(nextEnabled && entry?.viewFingerprint
-            ? { viewFingerprint: entry.viewFingerprint }
-            : {}),
-        },
-      });
-      if (outcome._tag === "Failure") break;
-    }
+  const toggleServer = async (server: PluginProvidedMcpServer, enabled: boolean) => {
+    const key = `${server.plugin}/${server.name}`;
+    setToggling((current) => new Set(current).add(key));
+    await setServerEnabled({
+      environmentId,
+      input: { name: server.plugin, server: server.name, projectId, enabled },
+    });
     setToggling((current) => {
       const next = new Set(current);
-      next.delete(serverKey);
+      next.delete(key);
       return next;
     });
     registry.refresh(listAtom);
@@ -622,19 +572,12 @@ function PluginProvidedServers({
         ]
           .filter(Boolean)
           .join(" · ");
-        const hasConnectedTools =
-          server.status?.status === "connected" &&
-          server.status.tools !== undefined &&
-          server.status.tools.length > 0;
-        const checked = hasConnectedTools
-          ? server.status.toolCount > 0
-          : projectId !== null
-            ? true
-            : server.enabledProjectCount > 0;
-        const canToggle =
-          canWriteSettings &&
-          !toggling.has(serverKey) &&
-          (hasConnectedTools || projectId !== null || checked || environmentProjectIds.length > 0);
+        const checked = pluginServerEnabled(
+          pluginsByName.get(server.plugin)?.serverSettings,
+          server.name,
+          projectId,
+        );
+        const canToggle = canManage && !toggling.has(serverKey);
         return (
           <div
             key={serverKey}

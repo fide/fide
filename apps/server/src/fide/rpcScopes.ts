@@ -45,6 +45,8 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fidePluginsOAuthWait]: AuthSettingsWriteScope,
   [WS_METHODS.fidePluginsOAuthSignOut]: AuthSettingsWriteScope,
   [WS_METHODS.fidePluginsListFiles]: AuthFilesystemReadScope,
+  [WS_METHODS.fidePluginsSetServerEnabled]: AuthProvidersManageScope,
+
   [WS_METHODS.fidePluginsSetToolEnabled]: AuthProvidersManageScope,
   [WS_METHODS.fidePluginViewAccess]: AuthProvidersManageScope,
   [WS_METHODS.fidePluginOpenView]: AuthProvidersManageScope,
@@ -56,6 +58,7 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fidePluginsCreateSkill]: AuthFilesystemWriteScope,
   [WS_METHODS.fidePluginsDeleteSkill]: AuthFilesystemWriteScope,
   [WS_METHODS.fidePluginsReadFile]: AuthFilesystemReadScope,
+  [WS_METHODS.fidePluginsNativeMcpIcons]: AuthProvidersManageScope,
   [WS_METHODS.fidePluginsListNativeMcp]: AuthFilesystemReadScope,
   [WS_METHODS.fidePluginsInspectNativeMcp]: AuthProvidersManageScope,
   [WS_METHODS.fidePluginsCallNativeMcpTool]: AuthProvidersManageScope,

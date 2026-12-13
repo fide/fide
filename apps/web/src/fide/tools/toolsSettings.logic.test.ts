@@ -12,6 +12,7 @@ import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  agentMcpExclusions,
   agentSkillSectionHint,
   collectSkillProviders,
   collectSkillRows,
@@ -19,6 +20,7 @@ import {
   filterSkillRowsByProvider,
   groupAgentSkillRows,
   groupUserSkillRows,
+  matchesMcpEntry,
   listMcpServerRows,
   mcpServerEnabledPatch,
   projectOverridePatch,
@@ -480,4 +482,32 @@ describe("tools settings patches", () => {
       mcpServerEnabledPatch(DEFAULT_SERVER_SETTINGS, projectId, "__proto__", false),
     ).toBeNull();
   });
+});
+
+it("rejects stale edits after deletion, replacement, or a switch to an inherited server", () => {
+  const original: McpServerConfig = {
+    enabled: true,
+    transport: { type: "http", url: "https://example.org/mcp", headers: [] },
+  };
+  expect(matchesMcpEntry({ ...original }, original)).toBe(true);
+  expect(matchesMcpEntry(undefined, original)).toBe(false);
+  expect(matchesMcpEntry({ enabled: true }, original)).toBe(false);
+  expect(
+    matchesMcpEntry(
+      { enabled: true, transport: { type: "http", url: "https://example.com/mcp", headers: [] } },
+      original,
+    ),
+  ).toBe(false);
+});
+
+it("keeps an unlisted server recoverable and excludes Fide-owned names", () => {
+  expect(
+    agentMcpExclusions({
+      ...DEFAULT_SERVER_SETTINGS,
+      disabledAgentMcpServers: ["unlisted", "owned"],
+      mcpServers: {
+        owned: { enabled: true, transport: { type: "stdio", command: "echo", args: [], env: [] } },
+      },
+    }),
+  ).toEqual(["unlisted"]);
 });

@@ -2,7 +2,15 @@
 
 Fide can add MCP servers to agent sessions on an environment, manage skills across your agents, and run cross-provider [plugins](./plugins.md). Add, edit, and remove servers in **Settings → Tools** (or open **Tools** in a thread's right panel), or ask an agent to add one—it asks you for any secret in a private card. Either way, a value marked **Secret** goes to Fide's secret store, never into `settings.json`. You can also edit the environment's `<fide-home>/userdata/settings.json` (`~/.fide/userdata/settings.json` by default) directly; Fide reads the file as soon as it's saved, and agent sessions pick up changes when they next start.
 
-**MCP servers found in your agents** in **Settings → Tools** lists the servers Claude, Codex, OpenCode, Cursor, Kiro, Pi, Antigravity, and fx load from their own config files on that environment. On a Fide server you can toggle them on or off, inspect and try their tools, copy or move them into Fide so every agent shares them, or remove them from the agent's config file (Fide backs up the file and preserves comments/formatting). `${NAME}` references come along when copying; literal keys and OAuth sign-ins do not, so you enter or sign in to them again in Fide. On environments running stock T3 Code, Fide only reads and copies those entries without modifying the agent's config files.
+## Find and restore an MCP server
+
+Open **Settings → Tools → MCP servers** or the **Tools** panel in a thread. A startup warning opens **Needs attention** for the affected environment. If a sign-in is available, sign in there or open the original thread. A project shows its own failures and failures that affect the whole environment.
+
+Under **MCP servers found in your agents**, the session switch controls a server name across supported Claude and Codex sessions on that environment, even from a project panel. It leaves the provider file alone. If you turned a server off in chat, find it under **Turned off in Fide sessions** and turn it back on there. A server supplied by Fide settings has its own switch. Codex cannot exclude names containing dots.
+
+Open an agent server to inspect it or change its provider file. Choose the file carefully. Changes can affect tools outside Fide, and a project file may be checked into Git. Copying keeps the original entry. Moving removes it after Fide saves the new one. On environments running stock T3 Code, use **Found in your agents** to restore a server or import it without editing the provider file.
+
+A **Possible match** can mean two accounts use the same address. Check the plugin and agent configurations before turning either off. **Added** indicates a matching configuration in the selected scope. It does not verify the account or workspace.
 
 If `settings.json` isn't valid JSON or holds a value Fide can't read, Fide runs on default settings until the file is fixed. The server log says what it couldn't read.
 

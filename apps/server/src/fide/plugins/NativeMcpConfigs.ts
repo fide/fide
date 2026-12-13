@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Native provider configuration files belong to the host.
+// oxlint-disable effecttsgo/node-builtin-import -- Native provider configuration files belong to the host.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -170,9 +170,12 @@ const canonical = (value: unknown): unknown => {
       .map((key) => [key, canonical(record[key])]),
   );
 };
+const plainReference = /^(?:(?:Bearer|Basic|Token) )?\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}$/u;
 const variables = (value: unknown) =>
   Object.entries(object(value) ?? {}).flatMap(([name, value]) =>
-    typeof value === "string" && name.trim() ? [{ name, value, sensitive: true }] : [],
+    typeof value === "string" && name.trim()
+      ? [{ name, value, sensitive: !plainReference.test(value) }]
+      : [],
   );
 const strings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((part) => typeof part === "string");
@@ -250,8 +253,16 @@ const normalize = (
     value.headers ?? (provider === "codex" ? value.http_headers : undefined),
   );
   const bearer =
-    provider === "codex" && typeof value.bearer_token_env_var === "string" && value.bearer_token_env_var.trim()
-      ? [{ name: "Authorization", value: `Bearer \${${value.bearer_token_env_var}}`, sensitive: false }]
+    provider === "codex" &&
+    typeof value.bearer_token_env_var === "string" &&
+    value.bearer_token_env_var.trim()
+      ? [
+          {
+            name: "Authorization",
+            value: `Bearer \${${value.bearer_token_env_var}}`,
+            sensitive: false,
+          },
+        ]
       : [];
   const envHeaders =
     provider === "codex"
@@ -265,9 +276,8 @@ const normalize = (
     transport: {
       type: "http",
       url,
-      headers: firstByName(
-        [...explicitHeaders, ...bearer, ...envHeaders],
-        (header) => header.toLowerCase(),
+      headers: firstByName([...explicitHeaders, ...bearer, ...envHeaders], (header) =>
+        header.toLowerCase(),
       ),
     },
     ...(value.type === "sse" ? { unsupported: "sse" as const } : {}),

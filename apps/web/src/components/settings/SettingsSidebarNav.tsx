@@ -490,7 +490,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                               setCompactSearchOpen(false);
                               void navigate({
                                 to: "/settings/tools",
-                                search: { machine: environmentId },
+                                search: { machine: environmentId, tab: "mcp" },
                                 replace: true,
                               });
                             }}

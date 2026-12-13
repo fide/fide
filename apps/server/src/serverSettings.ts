@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  isManagedSettingPath,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -1497,6 +1498,18 @@ const make = Effect.gen(function* () {
             settingsPath,
             operation: "read-file",
             cause: parseFailure.value,
+          });
+        }
+        // Per-name patches operate on the stored list, which can differ from the policy's list.
+        if (
+          patch.setAgentMcpServerOff &&
+          isManagedSettingPath(managedPolicy, "disabledAgentMcpServers")
+        ) {
+          return yield* new ServerSettingsError({
+            settingsPath,
+            operation: "write-managed-setting",
+            managedSetting: "disabledAgentMcpServers",
+            managedBy: managedPolicy?.organization,
           });
         }
         // An older client echoes a reference as the redacted marker; restore it before vetting so

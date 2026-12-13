@@ -1,4 +1,7 @@
 import {
+  isSuggestedMcpServerName,
+  type McpServerTransport,
+  pluginServerEnabled,
   activeFidePluginInputs,
   type FidePluginOverlap,
   type ProjectId,
@@ -11,6 +14,33 @@ import * as Result from "effect/Result";
 
 import { resolveRemoteUrl } from "./PluginOAuth.ts";
 import type { InstalledPlugin, PluginError, PluginRecord } from "./PluginRecord.ts";
+
+export function matchingImport(
+  name: string,
+  transport: McpServerTransport,
+  configs: Readonly<Record<string, { readonly transport?: McpServerTransport | undefined }>>,
+) {
+  const variables = (t: McpServerTransport) => (t.type === "http" ? t.headers : t.env);
+  return Object.entries(configs).find(([candidate, { transport: saved }]) => {
+    if (!saved || !isSuggestedMcpServerName(name, candidate)) return false;
+    if (
+      transport.type === "http"
+        ? saved.type !== "http" || transport.url !== saved.url
+        : saved.type !== "stdio" ||
+          saved.command !== transport.command ||
+          JSON.stringify(saved.args) !== JSON.stringify(transport.args)
+    )
+      return false;
+    const own = variables(saved),
+      found = variables(transport);
+    return (
+      own.length === found.length &&
+      found.every((v) =>
+        own.some((s) => s.name === v.name && (v.sensitive ? s.sensitive : s.value === v.value)),
+      )
+    );
+  })?.[0];
+}
 
 export function httpEndpoint(value: string): string | undefined {
   const url = URL.parse(value);
@@ -44,13 +74,19 @@ export function stdioEndpoint(
 }
 
 export const pluginMcpEndpoints = Effect.fn("PluginOverlap.pluginMcpEndpoints")(function* (input: {
+  readonly projectId?: ProjectId | undefined;
   readonly plugins: readonly InstalledPlugin[];
   readonly record: PluginRecord["Service"];
   readonly stateDir: string;
   readonly path: Path.Path;
 }) {
   const { plugins, record, stateDir, path } = input;
-  const endpoints: { endpoint: string; plugin: string; pluginServer: string }[] = [];
+  const endpoints: {
+    endpoint: string;
+    plugin: string;
+    pluginServer: string;
+    enabledHere?: boolean;
+  }[] = [];
   for (const plugin of plugins) {
     if (Result.isFailure(plugin.definition)) continue;
     const definition = plugin.definition.success;
@@ -72,7 +108,18 @@ export const pluginMcpEndpoints = Effect.fn("PluginOverlap.pluginMcpEndpoints")(
         if (Result.isSuccess(url)) endpoint = httpEndpoint(url.success);
       }
       if (endpoint === undefined) continue;
-      endpoints.push({ endpoint, plugin: plugin.name, pluginServer: server.name });
+      endpoints.push({
+        endpoint,
+        plugin: plugin.name,
+        pluginServer: server.name,
+        ...(input.projectId === undefined
+          ? {}
+          : {
+              enabledHere:
+                plugin.enabledProjectIds.includes(input.projectId) &&
+                pluginServerEnabled(plugin.serverSettings, server.name, input.projectId),
+            }),
+      });
     }
   }
   return endpoints;
@@ -109,7 +156,8 @@ export const overlapsForProject = Effect.fn("PluginOverlap.forProject")(function
     ...input,
     plugins: (yield* plugins).filter((plugin) => plugin.enabledProjectIds.includes(projectId)),
   });
-  for (const { endpoint, plugin, pluginServer } of endpoints) {
+  for (const { endpoint, plugin, pluginServer, enabledHere } of endpoints) {
+    if (enabledHere === false) continue;
     for (const standaloneServer of standalone.get(endpoint) ?? []) {
       overlaps.push({ plugin, pluginServer, standaloneServer });
     }

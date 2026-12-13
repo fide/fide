@@ -1,4 +1,6 @@
+import { McpServerIcons } from "../mcp/McpServerIcons.ts";
 import {
+  AuthProvidersManageScope,
   type FideAccessSetModeInput,
   FideAuthError,
   FideBuiltinToolsError,
@@ -63,8 +65,10 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const threadSuggestionStore = yield* ThreadSuggestionStore;
   const providerCredentials = yield* FideProviderCredentials;
+  const icons = yield* Effect.serviceOption(McpServerIcons);
   return Layer.mergeAll(
     Layer.succeed(EventSinkV2, yield* EventSinkV2),
+    ...(Option.isSome(icons) ? [Layer.succeed(McpServerIcons, icons.value)] : []),
     Layer.succeed(TaskFolderStore, yield* TaskFolderStore),
     Layer.succeed(FideDatabase, yield* FideDatabase),
     Layer.succeed(PluginRecord.PluginRecord, pluginRecord),
@@ -164,6 +168,9 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
                 : Effect.succeed(project.value.workspaceRoot),
             ),
           ),
+        icons: currentSession.scopes.includes(AuthProvidersManageScope)
+          ? Option.getOrUndefined(yield* Effect.serviceOption(McpServerIcons))
+          : undefined,
         hostEnv: hostEnvironment,
         spawner: pluginSpawner,
         httpClient: pluginHttpClient,
@@ -178,6 +185,9 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       getProviders: providerRegistry.getProviders,
       commercialDenial: (instanceId) =>
         turnGuard.commercialDenial(instanceId).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Fide environment access check failed", error._tag),
+          ),
           Effect.mapError(
             () =>
               new FideClientError({
@@ -192,6 +202,9 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       projectExists: (projectId) =>
         projectStore.getShell(projectId).pipe(
           Effect.map(Option.isSome),
+          Effect.tapError((error) =>
+            Effect.logWarning("Fide environment access check failed", error._tag),
+          ),
           Effect.mapError(
             () =>
               new FideBuiltinToolsError({ message: "Could not read this environment's projects." }),
@@ -244,6 +257,9 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       ),
     [WS_METHODS.fideProvidersEligibility]: (input: FideProviderEligibilityInput) =>
       turnGuard.eligibility(input).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Fide environment access check failed", error._tag),
+        ),
         Effect.mapError(
           () =>
             new FideProviderEligibilityError({

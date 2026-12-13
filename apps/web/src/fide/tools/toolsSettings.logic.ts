@@ -1,3 +1,4 @@
+import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import {
   type McpServerConfig,
   type McpServerProjectOverride,
@@ -89,6 +90,9 @@ export function validateToolsSearch(raw: Record<string, unknown>): ToolsSearch {
     ...(skill === undefined || skillPath === undefined ? {} : { skillPath }),
   };
 }
+
+export const agentMcpExclusions = (settings: ServerSettings) =>
+  settings.disabledAgentMcpServers.filter((name) => isAgentMcpServerOff(settings, name));
 
 // ── Settings patches ───────────────────────────────────────────────
 
@@ -507,6 +511,16 @@ export type McpServerOrigin =
   | "project"
   /** The environment's server, switched on or off for the project. */
   | "project-switch";
+
+export function matchesMcpEntry(
+  current: McpServerProjectOverride | undefined,
+  original: McpServerConfig,
+) {
+  return (
+    current?.enabled === original.enabled &&
+    JSON.stringify(current.transport) === JSON.stringify(original.transport)
+  );
+}
 
 export interface McpServerRow {
   readonly name: string;

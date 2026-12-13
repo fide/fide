@@ -246,6 +246,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.fidePluginsOAuthWait]: "server",
   [WS_METHODS.fidePluginsOAuthSignOut]: "server",
   [WS_METHODS.fidePluginsListFiles]: "server",
+  [WS_METHODS.fidePluginsSetServerEnabled]: "server",
+
   [WS_METHODS.fidePluginsSetToolEnabled]: "server",
   [WS_METHODS.fidePluginViewAccess]: "server",
   [WS_METHODS.fidePluginOpenView]: "server",
@@ -257,6 +259,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.fidePluginsCreateSkill]: "server",
   [WS_METHODS.fidePluginsDeleteSkill]: "server",
   [WS_METHODS.fidePluginsReadFile]: "server",
+  [WS_METHODS.fidePluginsNativeMcpIcons]: "server",
   [WS_METHODS.fidePluginsListNativeMcp]: "server",
   [WS_METHODS.fidePluginsInspectNativeMcp]: "server",
   [WS_METHODS.fidePluginsCallNativeMcpTool]: "server",

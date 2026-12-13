@@ -958,10 +958,11 @@ function EditControl({
   );
 }
 
-function AgentMcpServerRows({
+export function AgentMcpServerRows({
   environmentId,
   configs,
   serversOff,
+  renderSessionControl,
   projectOverrides,
   canSwitch,
   canAdd,
@@ -973,6 +974,7 @@ function AgentMcpServerRows({
   readonly configs: Readonly<Record<string, McpServerConfig>>;
   /** The agents' own servers T3's agent sessions skip, by name. */
   readonly serversOff: ReadonlyArray<string>;
+  readonly renderSessionControl?: (server: AgentMcpServer) => ReactNode;
   readonly projectOverrides: ServerSettings["projectSettingsOverrides"];
   readonly canSwitch: boolean;
   readonly canAdd: boolean;
@@ -1208,6 +1210,7 @@ function AgentMcpServerRows({
               </div>
 
               <div className="col-start-2 row-span-3 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
+                {!off && renderSessionControl?.(server)}
                 {off ? (
                   turnedOff(server.name)
                 ) : added ? (

@@ -2,7 +2,8 @@
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import * as NativeConfigs from "./NativeMcpConfigs.ts";
+import { assert, it, vi } from "@effect/vitest";
 import { FidePluginError, ProjectId, ThreadId, WS_METHODS } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -19,7 +20,11 @@ import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvo
 import * as McpToolExposure from "../../mcp/McpToolExposure.ts";
 import { recordClaudeLoadedPlugins } from "./ClaudeLoadedPlugins.ts";
 import { PluginRecord } from "./PluginRecord.ts";
-import { makePluginRpcHandlers, type PluginProjectContext } from "./PluginRpc.ts";
+import {
+  toFidePluginEntry,
+  makePluginRpcHandlers,
+  type PluginProjectContext,
+} from "./PluginRpc.ts";
 import * as PluginSkills from "./PluginSkills.ts";
 import type { PluginSource } from "./PluginSource.ts";
 import * as PluginTools from "./PluginTools.ts";
@@ -104,13 +109,14 @@ const setup = Effect.gen(function* () {
       Layer.provideMerge(PluginTools.PluginToolCatalog.layer),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(PluginRecord.layer),
-      Layer.provide(ServerSettingsService.layerTest()),
+      Layer.provideMerge(ServerSettingsService.layerTest()),
       Layer.provideMerge(ServerConfig.ServerConfig.layerTest(process.cwd(), base)),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(NodeServices.layer),
     ),
   );
   return {
+    settings: Context.get(context, ServerSettingsService),
     server: Context.get(context, McpServer.McpServer),
     record: Context.get(context, PluginRecord),
     tools: Context.get(context, PluginTools.PluginTools),
@@ -349,6 +355,189 @@ it.effect("calls a hook's tool on its server even though agents are not offered 
           input: { who: "Chris" },
         }),
       );
+    }),
+  ),
+);
+
+it.effect("lists all possible owners and looks up each native icon by origin only", () =>
+  run(
+    Effect.gen(function* () {
+      const { record, settings } = yield* setup;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* fs.makeTempDirectoryScoped();
+      const endpoint = "https://a.example/mcp";
+      for (const name of ["alpha", "beta", "gamma"]) {
+        const root = yield* fs.makeTempDirectoryScoped();
+        yield* fs.writeFileString(
+          path.join(root, "plugin.json"),
+          JSON.stringify({
+            $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            name,
+            version: "1.0.0",
+            description: "Fixture.",
+          }),
+        );
+        yield* fs.writeFileString(
+          path.join(root, "mcp.json"),
+          JSON.stringify({
+            $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            mcpServers: { shared: { type: "streamable-http", url: endpoint } },
+          }),
+        );
+        yield* record.install({
+          root,
+          enabledProjectIds: [name === "alpha" ? projectB : projectA],
+        });
+      }
+      yield* fs.writeFileString(
+        path.join(homeDir, ".claude.json"),
+        JSON.stringify({
+          mcpServers: {
+            shared: {
+              url: endpoint + "?key=private-query",
+              headers: { Authorization: "private-header" },
+            },
+          },
+        }),
+      );
+      yield* fs.writeFileString(
+        path.join(homeDir, ".mcp.json"),
+        JSON.stringify({ mcpServers: { shared: { url: "https://b.example/mcp" } } }),
+      );
+      const scan = NativeConfigs.scanNativeMcp;
+      const spy = vi
+        .spyOn(NativeConfigs, "scanNativeMcp")
+        .mockImplementation((options) => scan({ ...options, homeDir, env: {} }));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          spy.mockRestore();
+        }),
+      );
+      const calls: string[] = [];
+      const handlers = (icons?: PluginProjectContext["icons"]) =>
+        makePluginRpcHandlers(record, {} as PluginSource["Service"], {
+          settings,
+          path,
+          stateDir: homeDir,
+          projectRoot: () => Effect.succeed(homeDir),
+          icons,
+        });
+      const input = { projectId: projectA };
+      const reader = handlers();
+      const plain = yield* reader[WS_METHODS.fidePluginsListNativeMcp](input);
+      assert.deepStrictEqual(yield* reader[WS_METHODS.fidePluginsNativeMcpIcons](input), {});
+      assert.lengthOf(plain.servers, 2);
+      assert.isTrue(!("hasIconLookups" in plain));
+      assert.equal(spy.mock.calls.length, 1);
+      const manager = handlers({
+        iconFor: (origin, headers) =>
+          Effect.sync(() => {
+            assert.isUndefined(headers);
+            calls.push(origin);
+            return origin;
+          }),
+      });
+      const result = yield* manager[WS_METHODS.fidePluginsListNativeMcp](input);
+      assert.isEmpty(calls);
+      const icons = yield* manager[WS_METHODS.fidePluginsNativeMcpIcons](input);
+      assert.equal(spy.mock.calls.length, 2);
+      assert.deepStrictEqual(calls.toSorted(), ["https://a.example", "https://b.example"]);
+      assert.isFalse(JSON.stringify(result).includes("private-"));
+      const user = result.servers.find((s) => s.scope === "user");
+      assert.equal(icons[user!.fingerprint], "https://a.example");
+      assert.equal(
+        icons[result.servers.find((s) => s.scope === "project")!.fingerprint],
+        "https://b.example",
+      );
+      assert.deepStrictEqual(user?.pluginMatches?.map((m) => [m.plugin, m.enabledHere]).sort(), [
+        ["alpha", false],
+        ["beta", true],
+        ["gamma", true],
+      ]);
+    }),
+  ),
+);
+
+it.effect("keeps server scope separate from tool choices and plugin membership", () =>
+  run(
+    Effect.gen(function* () {
+      const { server, record, tools, catalog } = yield* setup;
+      const root = yield* writePlugin;
+      yield* record.install({ root, enabledProjectIds: [projectA, projectB] });
+      yield* tools.sync;
+      const rpc = makePluginRpcHandlers(
+        record,
+        {} as PluginSource["Service"],
+        unusedProjectContext,
+        catalog,
+      );
+      const toggle = (projectId: typeof projectA | null, enabled: boolean) =>
+        rpc[WS_METHODS.fidePluginsSetServerEnabled]({
+          name: "greeter",
+          server: "greeter",
+          projectId,
+          enabled,
+        });
+      const observer = makePluginRpcHandlers(
+        record,
+        {} as PluginSource["Service"],
+        unusedProjectContext,
+        catalog,
+      );
+      const resource = server.resources.find(
+        ({ resource }) => resource.uri === "ui://greeter/view",
+      );
+      if (!resource) return assert.fail("Missing agent resource");
+      const visibleResource = (projectId: ProjectId) =>
+        Effect.sync(() =>
+          Context.getOrUndefined(
+            resource.annotations,
+            McpSchema.EnabledWhen,
+          )?.({ protocolVersion: "", capabilities: {} }),
+        ).pipe(Effect.provideService(McpInvocationContext, asThreadIn(projectId)));
+      assert.isTrue(yield* visibleResource(projectA));
+      yield* toggle(projectA, false);
+      assert.isFalse(yield* visibleResource(projectA));
+      assert.isTrue(yield* visibleResource(projectB));
+      const refused = yield* server
+        .findResource("ui://greeter/view")
+        .pipe(
+          Effect.provideService(McpInvocationContext, asThreadIn(projectA)),
+          Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          Effect.flip,
+        );
+      assert.include(refused.message, "not found");
+      const scoped = toFidePluginEntry((yield* record.list())[0]!, catalog, new Set([projectB]));
+      assert.deepStrictEqual(scoped.enabledProjectIds, [projectB]);
+      assert.isUndefined(scoped.serverSettings);
+      const observed = yield* observer[WS_METHODS.fidePluginsList]({});
+      assert.deepStrictEqual(observed.plugins[0]?.serverSettings, [
+        { server: "greeter", projectId: projectA, enabled: false },
+      ]);
+      const fs = yield* FileSystem.FileSystem;
+      const file = (yield* Path.Path).join(root, "plugin.json");
+      const original = yield* fs.readFileString(file);
+      yield* fs.writeFileString(file, original.replace('["greet"]', '["greet","hidden"]'));
+      yield* tools.sync;
+      assert.isTrue(yield* visibleIn(server, "greeter__hidden", projectB));
+      assert.isFalse(yield* visibleIn(server, "greeter__hidden", projectA));
+      assert.isFalse(yield* visibleIn(server, "greeter__greet", projectA));
+      yield* Effect.flip(call(server, "greeter__greet", {}, projectA));
+      assert.deepStrictEqual(catalog.forProject(projectA), []);
+      assert.isTrue(yield* visibleIn(server, "greeter__greet", projectB));
+      yield* toggle(null, false);
+      assert.isFalse(yield* visibleIn(server, "greeter__greet", projectB));
+      yield* toggle(null, true);
+      assert.isFalse(yield* visibleIn(server, "greeter__greet", projectA));
+      yield* record.setToolEnabled({ name: "greeter", toolName: "greet", enabled: false });
+      const entry = yield* toggle(projectA, true);
+      assert.isTrue(yield* visibleResource(projectA));
+      assert.isUndefined(entry.serverSettings);
+      assert.deepStrictEqual(entry.disabledTools, ["greet"]);
+      assert.deepStrictEqual(entry.enabledProjectIds, [projectA, projectB]);
+      assert.isTrue(yield* visibleIn(server, "greeter__hidden", projectA));
+      assert.isFalse(yield* visibleIn(server, "greeter__greet", projectA));
     }),
   ),
 );
@@ -1239,7 +1428,7 @@ it.effect(
         yield* Effect.flip(invoke({ ...request, projectId: projectB }));
         const opened = yield* open(target);
         assert.equal(opened.html, "<p>Board</p>");
-        assert.isString(opened.contentHash);
+        if (!opened.contentHash) return assert.fail("Expected a content hash");
         const cachedHit = yield* open({ ...target, knownContentHash: opened.contentHash });
         assert.equal(cachedHit.unchanged, true);
         assert.equal(cachedHit.html, "");
@@ -1247,6 +1436,7 @@ it.effect(
         // Remote ui:// views bypass conditional HTML caching.
         const remoteFirst = yield* open({ ...target, plugin: "greeter", viewId: "remote" });
         assert.equal(remoteFirst.html, "<p>Remote</p>");
+        if (!remoteFirst.contentHash) return assert.fail("Expected a remote content hash");
         const remoteSecond = yield* open({
           ...target,
           plugin: "greeter",

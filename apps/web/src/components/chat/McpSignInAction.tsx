@@ -1,5 +1,6 @@
 import {
   AuthSettingsWriteScope,
+  isManagedSettingPath,
   type EnvironmentId,
   type McpStartupFailure,
   type ProviderThreadId,
@@ -46,7 +47,9 @@ export function McpSignInAction({
     threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt }),
   );
   const canDismiss = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const settings = config?.settings;
+  const locked = isManagedSettingPath(config?.managedPolicy, "disabledAgentMcpServers");
   const dismissedServers = settings?.dismissedMcpSignIns;
   // A server T3 gives agents is switched in Settings → Tools; the agent's own one is turned off.
   // Codex config overrides split keys on every dot, so a dotted name cannot be turned off there.
@@ -72,11 +75,18 @@ export function McpSignInAction({
             target={{ threadId, providerThreadId }}
             server={server}
           />
-          {canDismiss && settings != null && ownServer ? (
+          {canDismiss && !locked && settings != null && ownServer ? (
             <InlineButton
               aria-label={gt`Turn off ${{ server }} for agents in T3 Code`}
               onClick={(event) => {
                 event.stopPropagation();
+                if (config?.environment.capabilities.agentMcpServerUpdates) {
+                  void updateSettings({
+                    environmentId,
+                    input: { patch: { setAgentMcpServerOff: { name: server, off: true } } },
+                  });
+                  return;
+                }
                 void writeAgentMcpServerOff(
                   environmentId,
                   settings.disabledAgentMcpServers,

@@ -15,6 +15,7 @@ import {
   type FidePluginsCreateSkillInput,
   type FidePluginsDeleteSkillInput,
   type FidePluginsApproveHooksInput,
+  type FidePluginsSetServerEnabledInput,
   type FidePluginsSetToolEnabledInput,
   type FidePluginsWriteSkillFileInput,
   type FidePluginsDiscardInput,
@@ -45,6 +46,7 @@ import * as Result from "effect/Result";
 import type { HttpClient } from "effect/http";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import type { McpServerIcons } from "../../mcp/McpServerIcons.ts";
 import type { ServerSettingsService } from "../../serverSettings.ts";
 import {
   callStandaloneMcpTool,
@@ -62,6 +64,7 @@ import { moveNativeMcpToFide, removeNativeMcp, setNativeMcpEnabled } from "./Nat
 import {
   httpEndpoint,
   stdioEndpoint,
+  matchingImport,
   pluginMcpEndpoints,
   overlapsForProject,
 } from "./PluginOverlap.ts";
@@ -101,38 +104,52 @@ const toSummary = (definition: PluginDefinition) => ({
 export const toFidePluginEntry = (
   plugin: InstalledPlugin,
   catalog?: PluginToolCatalog["Service"],
-): FidePluginEntry => ({
-  name: plugin.name,
-  root: plugin.root,
-  ...(plugin.version === undefined ? {} : { version: plugin.version }),
-  ...(plugin.source === undefined ? {} : { source: plugin.source }),
-  ...(plugin.digest === undefined ? {} : { digest: plugin.digest }),
-  ...(plugin.hooksFingerprint === undefined
-    ? {}
-    : { hooksFingerprint: plugin.hooksFingerprint, hooksPendingReview: plugin.hooksPendingReview }),
-  ...(plugin.approvedHooksFingerprint === undefined
-    ? {}
-    : { approvedHooksFingerprint: plugin.approvedHooksFingerprint }),
-  inputs: plugin.inputs,
-  redactedInputs: [...plugin.redactedInputs],
-  ...(plugin.viewFingerprint
-    ? {
-        viewFingerprint: plugin.viewFingerprint,
-        viewsPendingReview: plugin.enabledProjectIds.filter(
-          (id) => plugin.viewGrants?.[id] !== plugin.viewFingerprint,
-        ),
-      }
-    : {}),
-  enabledProjectIds: plugin.enabledProjectIds,
-  ...(plugin.disabledTools?.length ? { disabledTools: plugin.disabledTools } : {}),
-  ...(plugin.toolOverrides === undefined ? {} : { toolOverrides: plugin.toolOverrides }),
-  installedAt: plugin.installedAt,
-  definition: Result.match(plugin.definition, {
-    onFailure: (error) => ({ status: "unavailable" as const, problem: error.message }),
-    onSuccess: toSummary,
-  }),
-  ...(catalog === undefined ? {} : { runtime: catalog.runtimeFor(plugin) }),
-});
+  projectScope: ReadonlySet<ProjectId> | null = null,
+): FidePluginEntry => {
+  const enabledProjectIds =
+    projectScope === null
+      ? plugin.enabledProjectIds
+      : plugin.enabledProjectIds.filter((id) => projectScope.has(id));
+  const serverSettings = plugin.serverSettings?.filter(
+    (s) => s.projectId === null || projectScope === null || projectScope.has(s.projectId),
+  );
+  return {
+    name: plugin.name,
+    root: plugin.root,
+    ...(plugin.version === undefined ? {} : { version: plugin.version }),
+    ...(plugin.source === undefined ? {} : { source: plugin.source }),
+    ...(plugin.digest === undefined ? {} : { digest: plugin.digest }),
+    ...(plugin.hooksFingerprint === undefined
+      ? {}
+      : {
+          hooksFingerprint: plugin.hooksFingerprint,
+          hooksPendingReview: plugin.hooksPendingReview,
+        }),
+    ...(plugin.approvedHooksFingerprint === undefined
+      ? {}
+      : { approvedHooksFingerprint: plugin.approvedHooksFingerprint }),
+    inputs: plugin.inputs,
+    redactedInputs: [...plugin.redactedInputs],
+    ...(plugin.viewFingerprint
+      ? {
+          viewFingerprint: plugin.viewFingerprint,
+          viewsPendingReview: enabledProjectIds.filter(
+            (id) => plugin.viewGrants?.[id] !== plugin.viewFingerprint,
+          ),
+        }
+      : {}),
+    enabledProjectIds,
+    ...(serverSettings?.length ? { serverSettings } : {}),
+    ...(plugin.disabledTools?.length ? { disabledTools: plugin.disabledTools } : {}),
+    ...(plugin.toolOverrides === undefined ? {} : { toolOverrides: plugin.toolOverrides }),
+    installedAt: plugin.installedAt,
+    definition: Result.match(plugin.definition, {
+      onFailure: (error) => ({ status: "unavailable" as const, problem: error.message }),
+      onSuccess: toSummary,
+    }),
+    ...(catalog === undefined ? {} : { runtime: catalog.runtimeFor(plugin) }),
+  };
+};
 
 export const toPrepareResult = (prepared: PreparedPlugin): FidePluginsPrepareResult => ({
   name: prepared.definition.name,
@@ -150,6 +167,7 @@ const toRpcError = (error: PluginError | PluginOAuthError) =>
 
 /** What plugin overlap & inspection RPCs read from the local server. */
 export interface PluginProjectContext {
+  readonly icons?: McpServerIcons["Service"] | undefined;
   readonly getViewProject?: (threadId: ThreadId) => Effect.Effect<ProjectId, FidePluginError>;
   readonly settings: ServerSettingsService["Service"];
   readonly stateDir: string;
@@ -194,6 +212,8 @@ export const makePluginRpcHandlers = (
           new FidePluginError({ message: "Plugin OAuth is unavailable on this environment." }),
         )
       : run(oauth).pipe(Effect.mapError(toRpcError));
+  // Only origins discovered on this connection can be contacted. Never accept a URL from a client.
+  const nativeOrigins = new Map<ProjectId | undefined, Map<string, string>>();
   const nativeOptions = Effect.fn("PluginRpc.nativeOptions")(function* (projectId?: ProjectId) {
     if (projectId === undefined) return { env: projectContext.hostEnv, projectRoot: undefined };
     if (projectContext.projectRoot === undefined) {
@@ -224,6 +244,7 @@ export const makePluginRpcHandlers = (
     }: FidePluginsOverlapsInput) {
       const { settings, stateDir, path } = projectContext;
       const snapshot = yield* settings.getSettings.pipe(
+        Effect.tapError((error) => Effect.logWarning("Could not read MCP settings", error._tag)),
         Effect.mapError(
           () => new FidePluginError({ message: "Could not read standalone MCP settings." }),
         ),
@@ -322,21 +343,52 @@ export const makePluginRpcHandlers = (
       ),
     [WS_METHODS.fidePluginsSetProjectEnabled]: (input: FidePluginsSetProjectEnabledInput) =>
       withRecord((service) => service.setProjectEnabled(input).pipe(Effect.map(toEntry))),
+    [WS_METHODS.fidePluginsNativeMcpIcons]: Effect.fn("PluginRpc.nativeMcpIcons")(function* (
+      input: FidePluginsListNativeMcpInput,
+    ) {
+      const icons = projectContext.icons;
+      const origins = nativeOrigins.get(input.projectId);
+      if (!icons || !origins) return {};
+      const found = new Map(
+        yield* Effect.forEach(
+          new Set(origins.values()),
+          (origin) => icons.iconFor(origin).pipe(Effect.map((icon) => [origin, icon] as const)),
+          { concurrency: 4 },
+        ),
+      );
+      const result: Record<string, string> = {};
+      for (const [key, origin] of origins) {
+        const icon = found.get(origin);
+        if (icon) result[key] = icon;
+      }
+      return result;
+    }),
     [WS_METHODS.fidePluginsListNativeMcp]: Effect.fn("PluginRpc.listNativeMcp")(function* (
       input: FidePluginsListNativeMcpInput,
     ) {
       const options = yield* nativeOptions(input.projectId);
       const { entries, issues } = yield* scanNativeMcp(options);
+      nativeOrigins.delete(input.projectId);
       if (entries.length === 0) return { servers: [], issues };
       const endpoints = yield* withRecord(() =>
         Effect.gen(function* () {
           return yield* pluginMcpEndpoints({
             ...projectContext,
+            projectId: input.projectId,
             plugins: yield* record.list(),
             record,
           });
         }),
       );
+      const snapshot = yield* projectContext.settings.getSettings.pipe(
+        Effect.tapError((error) => Effect.logWarning("Could not read MCP settings", error._tag)),
+        Effect.mapError(() => new FidePluginError({ message: "Could not read MCP settings." })),
+      );
+      const configs =
+        input.projectId === undefined
+          ? snapshot.mcpServers
+          : (snapshot.projectSettingsOverrides[input.projectId]?.mcpServers ?? {});
+      const origins = new Map<string, string>();
       const servers = entries.map(({ server, transport }) => {
         const endpoint =
           transport.type === "http"
@@ -347,15 +399,24 @@ export const makePluginRpcHandlers = (
                 projectContext.path,
                 server.scope === "project" ? options.projectRoot : undefined,
               );
-        const overlap =
-          endpoint === undefined
-            ? undefined
-            : endpoints.find((candidate) => candidate.endpoint === endpoint);
-        return overlap === undefined
-          ? server
-          : { ...server, overlapsPlugin: `${overlap.plugin}/${overlap.pluginServer}` };
+        const pluginMatches = endpoints
+          .filter((e) => e.endpoint === endpoint)
+          .map((e) => ({
+            plugin: e.plugin,
+            server: e.pluginServer,
+            ...(e.enabledHere === undefined ? {} : { enabledHere: e.enabledHere }),
+          }));
+        const addedAs = matchingImport(server.name, transport, configs);
+        const origin = transport.type === "http" ? URL.parse(transport.url)?.origin : undefined;
+        if (origin && projectContext.icons) origins.set(server.fingerprint, origin);
+        return {
+          ...server,
+          ...(addedAs ? { addedAs } : {}),
+          ...(pluginMatches.length ? { pluginMatches } : {}),
+        };
       });
-      return { servers, issues };
+      if (origins.size) nativeOrigins.set(input.projectId, origins);
+      return { servers, issues, ...(origins.size ? { hasIconLookups: true } : {}) };
     }),
     [WS_METHODS.fidePluginsInspectNativeMcp]: Effect.fn("PluginRpc.inspectNativeMcp")(function* (
       input: FidePluginsInspectNativeMcpInput,
@@ -394,6 +455,13 @@ export const makePluginRpcHandlers = (
       input: FidePluginsSetToolOverrideInput,
     ) {
       const updated = yield* withRecord((service) => service.setToolOverride(input));
+      if (catalog !== undefined) yield* catalog.sync();
+      return toEntry(updated);
+    }),
+    [WS_METHODS.fidePluginsSetServerEnabled]: Effect.fn("PluginRpc.setServerEnabled")(function* (
+      input: FidePluginsSetServerEnabledInput,
+    ) {
+      const updated = yield* withRecord((service) => service.setServerEnabled(input));
       if (catalog !== undefined) yield* catalog.sync();
       return toEntry(updated);
     }),

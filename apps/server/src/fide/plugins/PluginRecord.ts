@@ -5,6 +5,9 @@ import {
   type FidePluginHook,
   FidePluginSource,
   FidePluginToolOverrides,
+  FidePluginServerSettings,
+  pluginServerEnabled,
+  type FidePluginsSetServerEnabledInput,
   type FidePluginsSetToolOverrideInput,
   ProjectId,
   isFidePluginInputActive,
@@ -68,6 +71,7 @@ const PluginRow = Schema.Struct({
   approved_hooks_fingerprint: Schema.NullOr(Schema.String),
   inputs_json: Schema.fromJsonString(Schema.Record(Schema.String, InputValue)),
   enabled_project_ids_json: Schema.fromJsonString(Schema.Array(ProjectId)),
+  server_settings_json: Schema.NullOr(Schema.fromJsonString(FidePluginServerSettings)),
   disabled_tools_json: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.String))),
   tool_overrides_json: Schema.NullOr(Schema.fromJsonString(FidePluginToolOverrides)),
   installed_at: Schema.String,
@@ -84,6 +88,7 @@ interface StoredPlugin {
   readonly approvedHooksFingerprint?: string;
   readonly inputs: InputValues;
   readonly enabledProjectIds: ReadonlyArray<ProjectId>;
+  readonly serverSettings?: typeof FidePluginServerSettings.Type;
   readonly disabledTools?: ReadonlyArray<string>;
   readonly toolOverrides?: typeof FidePluginToolOverrides.Type;
   readonly installedAt: string;
@@ -102,6 +107,7 @@ const fromPluginRow = (row: typeof PluginRow.Type): StoredPlugin => ({
   ...(row.connection_revision === null ? {} : { connectionRevision: row.connection_revision }),
   inputs: row.inputs_json,
   enabledProjectIds: row.enabled_project_ids_json,
+  ...(row.server_settings_json === null ? {} : { serverSettings: row.server_settings_json }),
   ...(row.disabled_tools_json === null ? {} : { disabledTools: row.disabled_tools_json }),
   ...(row.tool_overrides_json === null ? {} : { toolOverrides: row.tool_overrides_json }),
   installedAt: row.installed_at,
@@ -118,6 +124,7 @@ const toPluginRow = (plugin: StoredPlugin): typeof PluginRow.Type => ({
   connection_revision: plugin.connectionRevision ?? null,
   inputs_json: plugin.inputs,
   enabled_project_ids_json: plugin.enabledProjectIds,
+  server_settings_json: plugin.serverSettings ?? null,
   disabled_tools_json: plugin.disabledTools ?? null,
   tool_overrides_json: plugin.toolOverrides ?? null,
   installed_at: plugin.installedAt,
@@ -471,6 +478,9 @@ export class PluginRecord extends Context.Service<
     readonly setToolOverride: (
       input: FidePluginsSetToolOverrideInput,
     ) => Effect.Effect<InstalledPlugin, PluginError>;
+    readonly setServerEnabled: (
+      input: FidePluginsSetServerEnabledInput,
+    ) => Effect.Effect<InstalledPlugin, PluginError>;
     readonly setToolEnabled: (input: {
       readonly name: string;
       readonly toolName: string;
@@ -539,11 +549,11 @@ export class PluginRecord extends Context.Service<
         execute: (row) => sql`
           INSERT INTO plugins (
             name, root, source_json, digest, version, approved_hooks_fingerprint, inputs_json,
-            view_grants_json, connection_revision, enabled_project_ids_json, disabled_tools_json, tool_overrides_json, installed_at
+            view_grants_json, connection_revision, enabled_project_ids_json, server_settings_json, disabled_tools_json, tool_overrides_json, installed_at
           ) VALUES (
             ${row.name}, ${row.root}, ${row.source_json}, ${row.digest}, ${row.version},
             ${row.approved_hooks_fingerprint}, ${row.inputs_json}, ${row.view_grants_json}, ${row.connection_revision}, ${row.enabled_project_ids_json},
-            ${row.disabled_tools_json}, ${row.tool_overrides_json}, ${row.installed_at}
+            ${row.server_settings_json}, ${row.disabled_tools_json}, ${row.tool_overrides_json}, ${row.installed_at}
           )
         `,
       });
@@ -560,6 +570,7 @@ export class PluginRecord extends Context.Service<
             view_grants_json = ${row.view_grants_json},
             connection_revision = ${row.connection_revision},
             enabled_project_ids_json = ${row.enabled_project_ids_json},
+            server_settings_json = ${row.server_settings_json},
             disabled_tools_json = ${row.disabled_tools_json},
             tool_overrides_json = ${row.tool_overrides_json},
             installed_at = ${row.installed_at}
@@ -573,6 +584,9 @@ export class PluginRecord extends Context.Service<
 
       const readSecrets = (name: string): Effect.Effect<InputValues, PluginRecordError> =>
         secrets.get(secretKey(name)).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Plugin secret operation failed", error._tag),
+          ),
           Effect.mapError(
             () =>
               new PluginRecordError({
@@ -584,6 +598,9 @@ export class PluginRecord extends Context.Service<
               onNone: () => Effect.succeed({} as InputValues),
               onSome: (bytes) =>
                 decodeSecretInputs(secretDecoder.decode(bytes)).pipe(
+                  Effect.tapError((error) =>
+                    Effect.logWarning("Plugin secret operation failed", error._tag),
+                  ),
                   Effect.mapError(
                     () =>
                       new PluginRecordError({
@@ -602,6 +619,9 @@ export class PluginRecord extends Context.Service<
         Object.keys(values).length === 0
           ? removeSecrets(name)
           : secrets.set(secretKey(name), secretEncoder.encode(JSON.stringify(values))).pipe(
+              Effect.tapError((error) =>
+                Effect.logWarning("Plugin secret operation failed", error._tag),
+              ),
               Effect.mapError(
                 () =>
                   new PluginRecordError({
@@ -612,6 +632,9 @@ export class PluginRecord extends Context.Service<
 
       const removeSecrets = (name: string): Effect.Effect<void, PluginRecordError> =>
         secrets.remove(secretKey(name)).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Plugin secret operation failed", error._tag),
+          ),
           Effect.mapError(
             () =>
               new PluginRecordError({
@@ -899,6 +922,9 @@ export class PluginRecord extends Context.Service<
               yield* remove(name);
               // After saving, so a failed save never leaves an installed plugin without its secrets.
               yield* removeSecrets(name).pipe(
+                Effect.tapError((error) =>
+                  Effect.logWarning("Plugin secret operation failed", error._tag),
+                ),
                 Effect.mapError(
                   () =>
                     new PluginRecordError({
@@ -907,6 +933,9 @@ export class PluginRecord extends Context.Service<
                 ),
               );
               yield* secrets.remove(pluginOAuthSecretKey(name)).pipe(
+                Effect.tapError((error) =>
+                  Effect.logWarning("Plugin secret operation failed", error._tag),
+                ),
                 Effect.mapError(
                   () =>
                     new PluginRecordError({
@@ -962,6 +991,36 @@ export class PluginRecord extends Context.Service<
           );
         }),
 
+        setServerEnabled: Effect.fn("PluginRecord.setServerEnabled")(function* ({
+          name,
+          server,
+          projectId,
+          enabled,
+        }) {
+          return yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const stored = yield* find(yield* load, name);
+              const definition = yield* read(stored.root);
+              if (Result.isFailure(definition)) return yield* definition.failure;
+              if (
+                !definition.success.mcpServers.some((s) => s.name === server) ||
+                (projectId !== null && !stored.enabledProjectIds.includes(projectId))
+              )
+                return yield* new PluginRecordError({
+                  problem: "This plugin server is no longer available in the selected scope.",
+                });
+              const { serverSettings, ...rest } = stored;
+              const settings = (serverSettings ?? []).filter(
+                (s) => s.server !== server || s.projectId !== projectId,
+              );
+              if (enabled !== pluginServerEnabled(settings, server, null))
+                settings.push({ server, projectId, enabled });
+              const next = { ...rest, ...(settings.length ? { serverSettings: settings } : {}) };
+              yield* update(next);
+              return toInstalled(next, definition, yield* readSecrets(name));
+            }),
+          );
+        }),
         setToolEnabled: Effect.fn("PluginRecord.setToolEnabled")(function* (input) {
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {

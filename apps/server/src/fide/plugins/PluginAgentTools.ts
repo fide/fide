@@ -122,17 +122,7 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
       const catalog = yield* PluginToolCatalog;
       const plugins = yield* record.list().pipe(Effect.mapError(failure));
       const { projectScope } = yield* ProjectBoundaryGuard.currentBoundary;
-      const entries = plugins.map((plugin) => toFidePluginEntry(plugin, catalog));
-      // A project-limited caller sees only whether each plugin is on for its own project.
-      return {
-        plugins:
-          projectScope === null
-            ? entries
-            : entries.map((entry) => ({
-                ...entry,
-                enabledProjectIds: entry.enabledProjectIds.filter((id) => projectScope.has(id)),
-              })),
-      };
+      return { plugins: plugins.map((plugin) => toFidePluginEntry(plugin, catalog, projectScope)) };
     }),
   ),
   fide_plugin_prepare: McpToolAccess.writesEnvironment(({ source }) =>
@@ -160,7 +150,11 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
               record.install({ root, source, ...options }),
             )
       ).pipe(Effect.mapError(failure));
-      return toFidePluginEntry(installed, catalog);
+      return toFidePluginEntry(
+        installed,
+        catalog,
+        (yield* ProjectBoundaryGuard.currentBoundary).projectScope,
+      );
     }),
   ),
   fide_plugin_set_enabled: McpToolAccess.writesEnvironment((input) =>
@@ -173,7 +167,11 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
       const updated = yield* record
         .setProjectEnabled({ name, projectId, enabled })
         .pipe(Effect.mapError(failure));
-      return toFidePluginEntry(updated, catalog);
+      return toFidePluginEntry(
+        updated,
+        catalog,
+        (yield* ProjectBoundaryGuard.currentBoundary).projectScope,
+      );
     }),
   ),
   fide_plugin_uninstall: McpToolAccess.writesEnvironment(({ name }) =>

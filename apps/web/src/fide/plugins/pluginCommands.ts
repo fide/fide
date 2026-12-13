@@ -6,6 +6,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 
+import { request } from "@t3tools/client-runtime/rpc";
+import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
@@ -109,6 +111,10 @@ export const pluginFile = createEnvironmentRpcQueryAtomFamily(connectionAtomRunt
   tag: WS_METHODS.fidePluginsReadFile,
   idleTtlMs: 30_000,
 });
+export const setServerEnabledCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:set-server-enabled",
+  tag: WS_METHODS.fidePluginsSetServerEnabled,
+});
 export const setToolEnabledCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-command:fide-plugins:set-tool-enabled",
   tag: WS_METHODS.fidePluginsSetToolEnabled,
@@ -133,6 +139,19 @@ export const deleteSkillCommand = createEnvironmentRpcCommand(connectionAtomRunt
 export const nativeMcpList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:fide-plugins:list-native-mcp",
   tag: WS_METHODS.fidePluginsListNativeMcp,
+  execute: Effect.fn(function* (input, emit) {
+    const list = yield* request(WS_METHODS.fidePluginsListNativeMcp, input);
+    if (!list.hasIconLookups) return list;
+    yield* emit(list);
+    const icons = yield* request(WS_METHODS.fidePluginsNativeMcpIcons, input);
+    return {
+      ...list,
+      servers: list.servers.map((server) => {
+        const icon = icons[server.fingerprint];
+        return icon ? { ...server, icon } : server;
+      }),
+    };
+  }),
   idleTtlMs: 30_000,
 });
 export const nativeMcpInspection = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {

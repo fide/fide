@@ -1,6 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
+  suggestMcpServerName,
   AuthFilesystemWriteScope,
+  isManagedSettingPath,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   type EnvironmentId,
@@ -45,7 +47,10 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
-import { Switch } from "~/components/ui/switch";
+import { AgentMcpServerRows } from "~/components/settings/ToolsSettingsPanel";
+import { useMcpServerDialog } from "~/components/settings/McpServerDialog";
+import { useManagedPolicy } from "~/state/managedPolicy";
+import { FideSessionSwitch } from "../tools/FideMcpRecovery";
 import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -86,6 +91,9 @@ import { useAskAgent } from "./useAskAgent";
 
 const UNSUPPORTED_NATIVE_TEXT =
   "This environment's server can't change provider MCP configs. Update Fide there first.";
+
+const supportsSessionSwitch = (driver: string, name: string) =>
+  driver === "claude" || (driver === "codex" && !name.includes("."));
 
 const nativeSource = (server: FideNativeMcpServer, projectId: ProjectId | null) => ({
   filePath: server.filePath,
@@ -152,44 +160,26 @@ export type NativeMcpPageMode = "inspect" | "transfer";
  * moving one into Fide open its page through `onOpen`.
  */
 export function FideNativeMcpSection({
+  onOpenPlugin,
   environmentId,
   projectId,
   onOpen,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId | null;
+  readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
   readonly onOpen: (server: FideNativeMcpServer, mode: NativeMcpPageMode) => void;
 }) {
   const registry = useContext(RegistryContext);
   const listAtom = nativeListAtom(environmentId, projectId);
   const result = useAtomValue(listAtom);
-  const agentMcpResult = useAtomValue(
-    serverEnvironment.agentMcpServers({ environmentId, input: {} }),
-  );
-  const actions = useNativeMcpActions(environmentId);
-  const runSetEnabled = useAtomCommand(setNativeMcpEnabledCommand, pluginCommandOptions);
-  const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
   const [providerFilter, setProviderFilter] = useState<string>("all");
   const askAgent = useAskAgent();
 
-  const iconByName = new Map<string, string>();
-  const iconByAddress = new Map<string, string>();
-  if (AsyncResult.isSuccess(agentMcpResult)) {
-    for (const entry of agentMcpResult.value.servers) {
-      if (!entry.icon) continue;
-      if (!iconByName.has(entry.name)) iconByName.set(entry.name, entry.icon);
-      if (entry.transport?.type === "http") {
-        iconByAddress.set(entry.transport.url, entry.icon);
-      }
-    }
-  }
-  const iconFor = (server: FideNativeMcpServer): string | undefined =>
-    iconByAddress.get(server.summary) ?? iconByName.get(server.name);
-
-  if (AsyncResult.isFailure(result) && isUnsupportedPluginRpc(result.cause)) return null;
+  if (AsyncResult.isFailure(result) && isUnsupportedPluginRpc(result.cause))
+    return <FideStockAgentServers environmentId={environmentId} projectId={projectId} />;
   const refresh = () => {
     registry.refresh(listAtom);
-    registry.refresh(serverEnvironment.agentMcpServers({ environmentId, input: {} }));
   };
   const refreshButton = (
     <Tooltip>
@@ -231,6 +221,12 @@ export function FideNativeMcpSection({
   const visibleServers = sortNativeMcpServers(
     activeFilter === "all" ? servers : servers.filter((server) => server.provider === activeFilter),
   );
+  const sessionRows = new Map<string, string>();
+  for (const server of visibleServers) {
+    if (!sessionRows.has(server.name) && supportsSessionSwitch(server.provider, server.name)) {
+      sessionRows.set(server.name, server.id);
+    }
+  }
   const headerAction = (
     <div className="flex items-center gap-2">
       {providers.length >= 2 ? (
@@ -263,34 +259,10 @@ export function FideNativeMcpSection({
     </div>
   );
 
-  const toggleEnabled = async (server: FideNativeMcpServer, nextEnabled: boolean) => {
-    setToggling((current) => new Set(current).add(server.id));
-    const outcome = await runSetEnabled({
-      environmentId,
-      input: { ...nativeMutation(server, projectId), enabled: nextEnabled },
-    });
-    setToggling((current) => {
-      const next = new Set(current);
-      next.delete(server.id);
-      return next;
-    });
-    if (outcome._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title: `Could not update ${server.name}`,
-        description: isUnsupportedPluginRpc(outcome.cause)
-          ? UNSUPPORTED_NATIVE_TEXT
-          : failureMessage(outcome),
-      });
-      return;
-    }
-    refresh();
-  };
-
   return (
     <SettingsSection
       title="MCP servers found in your agents"
-      description="Servers from your agents' own configs. Open one to inspect, copy to Fide, or remove it."
+      description="Switches affect a name across Claude and Codex sessions in this environment. Open a server to change its provider file."
       headerAction={headerAction}
     >
       {sortNativeMcpIssues(issues).map((issue) => (
@@ -340,17 +312,17 @@ export function FideNativeMcpSection({
         </div>
       ) : null}
       {visibleServers.map((server) => {
-        const canToggle = actions.remove && !toggling.has(server.id);
+        const supported = sessionRows.get(server.name) === server.id;
         const fromSuffix =
           server.scope === "project" ? nativeMcpScopeLabel(server.scope) : undefined;
         const rowCells = (
           <div className="grid min-w-0 flex-1 grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,11rem)] sm:gap-4">
             <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-              <McpServerIcon icon={iconFor(server)} command={server.transportType === "stdio"} />
+              <McpServerIcon icon={server.icon} command={server.transportType === "stdio"} />
               <span className="truncate">{server.name}</span>
               {server.disabled === true ? (
                 <Badge variant="outline" size="sm">
-                  Disabled
+                  Off in file
                 </Badge>
               ) : null}
               {server.unsupported === "sse" ? (
@@ -358,7 +330,12 @@ export function FideNativeMcpSection({
                   SSE
                 </Badge>
               ) : null}
-              {server.overlapsPlugin !== undefined ? (
+              {server.addedAs && (
+                <Badge variant="outline" size="sm">
+                  Added as {server.addedAs}
+                </Badge>
+              )}
+              {server.pluginMatches?.length ? (
                 <Badge variant="warning" size="sm">
                   Overlap
                 </Badge>
@@ -384,14 +361,36 @@ export function FideNativeMcpSection({
             >
               {rowCells}
             </button>
+            {server.pluginMatches?.map((match) => (
+              <Button
+                key={JSON.stringify([match.plugin, match.server])}
+                className="relative z-10"
+                size="xs"
+                variant="ghost"
+                disabled={!onOpenPlugin}
+                onClick={() => onOpenPlugin?.(match.plugin, environmentId)}
+              >
+                Possible match · {match.plugin}/{match.server}{" "}
+                {match.enabledHere === false
+                  ? "(off here)"
+                  : match.enabledHere
+                    ? "(enabled here)"
+                    : "(installed)"}
+              </Button>
+            ))}
             <div className="flex shrink-0 items-center justify-end gap-2 sm:w-16">
               <div className="relative z-10 flex items-center">
-                <Switch
-                  aria-label={`${server.name} agent server`}
-                  checked={server.disabled !== true}
-                  disabled={!canToggle}
-                  onCheckedChange={(next) => void toggleEnabled(server, next)}
-                />
+                {!supported && supportsSessionSwitch(server.provider, server.name) && (
+                  <Tooltip>
+                    <TooltipTrigger render={<span className="text-xs text-muted-foreground" />}>
+                      Shared
+                    </TooltipTrigger>
+                    <TooltipPopup>Uses the switch on the first row with this name</TooltipPopup>
+                  </Tooltip>
+                )}
+                {supported && (
+                  <FideSessionSwitch environmentId={environmentId} name={server.name} />
+                )}
               </div>
               <ChevronRightIcon
                 aria-hidden
@@ -430,6 +429,32 @@ export function FideNativeMcpPage({
   const listAtom = nativeListAtom(environmentId, projectId);
   const result = useAtomValue(listAtom);
   const actions = useNativeMcpActions(environmentId);
+  const runSetEnabled = useAtomCommand(setNativeMcpEnabledCommand, pluginCommandOptions);
+  const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
+  const toggleEnabled = async (server: FideNativeMcpServer, nextEnabled: boolean) => {
+    setToggling((current) => new Set(current).add(server.id));
+    const outcome = await runSetEnabled({
+      environmentId,
+      input: { ...nativeMutation(server, projectId), enabled: nextEnabled },
+    });
+    setToggling((current) => {
+      const next = new Set(current);
+      next.delete(server.id);
+      return next;
+    });
+    if (outcome._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: `Could not update ${server.name}`,
+        description: isUnsupportedPluginRpc(outcome.cause)
+          ? UNSUPPORTED_NATIVE_TEXT
+          : failureMessage(outcome),
+      });
+      return;
+    }
+    registry.refresh(listAtom);
+  };
+
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [activeMode, setActiveMode] = useState<NativeMcpPageMode>(mode);
   const [removing, setRemoving] = useState(false);
@@ -499,6 +524,19 @@ export function FideNativeMcpPage({
   const canAdd = actions.copy && server.unsupported === undefined;
   const manageActions = (
     <>
+      {actions.remove && (
+        <div>
+          {server.scope === "project" && <ProjectFileWarning filePath={server.filePath} />}
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={toggling.has(server.id)}
+            onClick={() => void toggleEnabled(server, server.disabled === true)}
+          >
+            {server.disabled ? "Enable" : "Disable"} in provider file
+          </Button>
+        </div>
+      )}
       {canAdd ? (
         <Button size="xs" variant="outline" onClick={() => setActiveMode("transfer")}>
           <FolderInputIcon className="size-3.5" />
@@ -832,7 +870,19 @@ function NativeMcpTransferPage({
 }) {
   const id = useId();
   const run = useAtomCommand(moveNativeMcpToFideCommand, pluginCommandOptions);
-  const [name, setName] = useState(server.name);
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const [name, setName] = useState(() =>
+    suggestMcpServerName(
+      server.name,
+      new Set(
+        Object.keys(
+          (projectId === null
+            ? settings?.mcpServers
+            : settings?.projectSettingsOverrides[projectId]?.mcpServers) ?? {},
+        ),
+      ),
+    ),
+  );
   const [removeFromProvider, setRemoveFromProvider] = useState(false);
   const provider = nativeMcpProviderLabel(server.provider);
   const [saving, setSaving] = useState(false);
@@ -1026,5 +1076,51 @@ function NativeMcpRemoveDialog({
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
+  );
+}
+
+function FideStockAgentServers({
+  environmentId,
+  projectId,
+}: {
+  environmentId: EnvironmentId;
+  projectId: ProjectId | null;
+}) {
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const manage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const write = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const policy = useManagedPolicy(environmentId);
+  const configs = settings?.mcpServers ?? {};
+  const dialog = useMcpServerDialog({ environmentId, names: new Set(Object.keys(configs)) });
+  if (!manage || !settings) return null;
+  const locked = policy?.lockedSettings.includes("mcpServers") === true;
+  return (
+    <>
+      <AgentMcpServerRows
+        environmentId={environmentId}
+        configs={configs}
+        projectOverrides={settings.projectSettingsOverrides}
+        serversOff={settings.disabledAgentMcpServers}
+        renderSessionControl={(server) =>
+          server.sources.some(({ driver }) => supportsSessionSwitch(driver, server.name)) ? (
+            <span className="mr-2">
+              <FideSessionSwitch environmentId={environmentId} name={server.name} />
+            </span>
+          ) : null
+        }
+        canSwitch={write && !isManagedSettingPath(policy, "disabledAgentMcpServers")}
+        canAdd={write && projectId === null && !locked}
+        addLockedReason={locked ? `Managed by ${policy?.organization}` : undefined}
+        editDisabledReason={
+          !write
+            ? "Requires settings access."
+            : projectId !== null
+              ? "Select All projects to import."
+              : undefined
+        }
+        onImport={dialog.importServer}
+      />
+      {dialog.dialog}
+    </>
   );
 }

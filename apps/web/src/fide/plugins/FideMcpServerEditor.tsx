@@ -47,9 +47,12 @@ export function FideMcpServerEditor({
   readonly scopeLabel: string;
   readonly initial: { readonly name: string; readonly config: McpServerConfig } | null;
   readonly takenNames: ReadonlySet<string>;
-  readonly onSave: (server: { name: string; config: McpServerConfig }) => void;
+  readonly onSave: (server: { name: string; config: McpServerConfig }) => Promise<void>;
   readonly onCancel: () => void;
 }) {
+  const [opened] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const changed = !saving && JSON.stringify(opened) !== JSON.stringify(initial);
   const [draft, setDraft] = useState<McpServerDraft>(() =>
     initial ? draftOf(initial.name, initial.config.transport) : draftOf(""),
   );
@@ -104,12 +107,17 @@ export function FideMcpServerEditor({
       setJsonError(parsed.message);
       return;
     }
+    if (initial && parsed.draft.name.trim() !== initial.name) {
+      setJsonError("The name cannot be changed while editing.");
+      return;
+    }
     setDraft(parsed.draft);
     setJsonError(null);
     setMode("form");
   };
 
-  const submit = () => {
+  const submit = async () => {
+    if (saving || changed) return;
     let activeDraft = draft;
     if (mode === "json") {
       const parsed = applyMcpServerJsonToDraft(jsonText, draft);
@@ -129,10 +137,15 @@ export function FideMcpServerEditor({
       }
       return;
     }
-    onSave({
+    if (initial && activeDraft.name.trim() !== initial.name) {
+      setJsonError("The name cannot be changed while editing.");
+      return;
+    }
+    setSaving(true);
+    await onSave({
       name: activeDraft.name.trim(),
       config: configOf(activeDraft, initial?.config),
-    });
+    }).finally(() => setSaving(false));
   };
 
   return (
@@ -159,7 +172,7 @@ export function FideMcpServerEditor({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          void submit();
         }}
       >
         {mode === "json" ? (
@@ -401,11 +414,18 @@ export function FideMcpServerEditor({
             ) : null}
           </>
         )}
+        {changed && (
+          <p role="alert">
+            This server changed elsewhere. Reopen it to edit the latest configuration.
+          </p>
+        )}
         <FideToolsDetailFooter>
-          <Button type="button" variant="outline" onClick={onCancel}>
+          <Button type="button" disabled={saving} variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit">{initial ? "Save" : "Add server"}</Button>
+          <Button type="submit" disabled={saving || changed}>
+            {initial ? "Save" : "Add server"}
+          </Button>
         </FideToolsDetailFooter>
       </form>
     </FideToolsDetailPage>

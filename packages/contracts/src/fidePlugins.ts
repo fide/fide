@@ -233,6 +233,26 @@ export const FidePluginToolOverride = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
 });
 export type FidePluginToolOverride = typeof FidePluginToolOverride.Type;
+export const FidePluginServerSettings = Schema.Array(
+  Schema.Struct({
+    server: TrimmedNonEmptyString,
+    projectId: Schema.NullOr(ProjectId),
+    enabled: Schema.Boolean,
+  }),
+);
+
+export function pluginServerEnabled(
+  settings: typeof FidePluginServerSettings.Type | undefined,
+  server: string,
+  projectId: ProjectId | null,
+) {
+  return (
+    settings?.find((s) => s.server === server && s.projectId === projectId)?.enabled ??
+    settings?.find((s) => s.server === server && s.projectId === null)?.enabled ??
+    true
+  );
+}
+
 export const FidePluginToolOverrides = Schema.Record(Schema.String, FidePluginToolOverride);
 
 /** Fide events a plugin hook can subscribe to; each has a payload schema below. */
@@ -465,6 +485,7 @@ export const FidePluginEntry = Schema.Struct({
   /** Keys of sensitive inputs stored on this environment; values are never sent to clients. */
   redactedInputs: Schema.optionalKey(Schema.Array(Schema.String)),
   enabledProjectIds: Schema.Array(ProjectId),
+  serverSettings: Schema.optionalKey(FidePluginServerSettings),
   disabledTools: Schema.optionalKey(Schema.Array(Schema.String)),
   toolOverrides: Schema.optionalKey(FidePluginToolOverrides),
   installedAt: Schema.String,
@@ -714,6 +735,14 @@ export const FidePluginsInspectMcpServerResult = Schema.Struct({
 });
 export type FidePluginsInspectMcpServerResult = typeof FidePluginsInspectMcpServerResult.Type;
 
+export const FidePluginsSetServerEnabledInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  server: TrimmedNonEmptyString,
+  projectId: Schema.NullOr(ProjectId),
+  enabled: Schema.Boolean,
+});
+export type FidePluginsSetServerEnabledInput = typeof FidePluginsSetServerEnabledInput.Type;
+
 export const FidePluginsSetToolEnabledInput = Schema.Struct({
   name: TrimmedNonEmptyString,
   toolName: TrimmedNonEmptyString,
@@ -771,7 +800,17 @@ export const FideNativeMcpServer = Schema.Struct({
   hasSecrets: Schema.Boolean,
   disabled: Schema.optionalKey(Schema.Boolean),
   fingerprint: Schema.String,
-  overlapsPlugin: Schema.optionalKey(Schema.String),
+  icon: Schema.optionalKey(Schema.String),
+  addedAs: Schema.optionalKey(Schema.String),
+  pluginMatches: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        plugin: Schema.String,
+        server: Schema.String,
+        enabledHere: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+  ),
   droppedKeys: Schema.optionalKey(Schema.Array(Schema.String)),
   unsupported: Schema.optionalKey(Schema.Literals(["sse"])),
 });
@@ -798,6 +837,7 @@ const nativeMcpMutation = {
 export const FidePluginsListNativeMcpInput = Schema.Struct(nativeMcpProject);
 export type FidePluginsListNativeMcpInput = typeof FidePluginsListNativeMcpInput.Type;
 export const FidePluginsListNativeMcpResult = Schema.Struct({
+  hasIconLookups: Schema.optionalKey(Schema.Boolean),
   servers: Schema.Array(FideNativeMcpServer),
   issues: Schema.Array(FideNativeMcpConfigIssue),
 });
@@ -975,6 +1015,7 @@ export const FIDE_PLUGINS_WS_METHODS = {
   fidePluginWatchView: "fide.plugins.watchView",
   fidePluginViewCall: "fide.plugins.viewCall",
   fidePluginGrantEditAccess: "fide.plugins.grantEditAccess",
+  fidePluginsNativeMcpIcons: "fide.plugins.nativeMcpIcons",
   fidePluginsListNativeMcp: "fide.plugins.listNativeMcp",
   fidePluginsInspectNativeMcp: "fide.plugins.inspectNativeMcp",
   fidePluginsCallNativeMcpTool: "fide.plugins.callNativeMcpTool",
@@ -999,6 +1040,8 @@ export const FIDE_PLUGINS_WS_METHODS = {
   fidePluginsOAuthWait: "fide.plugins.oauth.wait",
   fidePluginsOAuthSignOut: "fide.plugins.oauth.signOut",
   fidePluginsListFiles: "fide.plugins.listFiles",
+  fidePluginsSetServerEnabled: "fide.plugins.setServerEnabled",
+
   fidePluginsSetToolEnabled: "fide.plugins.setToolEnabled",
   fidePluginsCallTool: "fide.plugins.callTool",
   fidePluginsWriteSkillFile: "fide.plugins.writeSkillFile",
@@ -1011,6 +1054,11 @@ export const FIDE_PLUGINS_WS_METHODS = {
 const rpcError = Schema.Union([FidePluginError, EnvironmentAuthorizationError]);
 
 export const FidePluginsRpcs = [
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsNativeMcpIcons, {
+    payload: FidePluginsListNativeMcpInput,
+    success: Schema.Record(Schema.String, Schema.String),
+    error: rpcError,
+  }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsListNativeMcp, {
     payload: FidePluginsListNativeMcpInput,
     success: FidePluginsListNativeMcpResult,
@@ -1127,6 +1175,11 @@ export const FidePluginsRpcs = [
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsListFiles, {
     payload: FidePluginsListFilesInput,
     success: FidePluginsListFilesResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsSetServerEnabled, {
+    payload: FidePluginsSetServerEnabledInput,
+    success: FidePluginEntry,
     error: rpcError,
   }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsSetToolEnabled, {

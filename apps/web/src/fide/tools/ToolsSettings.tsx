@@ -9,17 +9,18 @@ import {
   type McpGatewayServer,
   type McpServerConfig,
   mcpServerTransportSummary,
-  type McpServerProjectOverride,
   type ProjectId,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import { FideMcpRecovery, useMcpFailures } from "./FideMcpRecovery";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
 import { mergeProjectDisabledSkills } from "@t3tools/shared/projectSettings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { RegistryContext } from "@effect/atom-react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 
 import {
   FIDE_BUILTIN_MCP_SERVER_NAME,
@@ -104,6 +105,7 @@ import {
   filterSkillRowsByProvider,
   groupAgentSkillRows,
   groupUserSkillRows,
+  matchesMcpEntry,
   listMcpServerRows,
   mcpServerEnabledPatch,
   type McpServerRow,
@@ -183,6 +185,12 @@ interface TargetAccess {
   readonly canWriteProjectEntry: boolean;
 }
 
+function serverPath(projectId: ProjectId | null, name: string) {
+  return projectId === null
+    ? `mcpServers.${name}`
+    : `projectSettingsOverrides.${projectId}.mcpServers.${name}`;
+}
+
 /**
  * Per-target write permissions. The server checks every write; this keeps controls honest
  * per environment. A project write resends the project's whole entry, so once a project
@@ -215,6 +223,7 @@ function useToolsAccessLookup() {
  * last wrote, not the last push: a second click before the first save returns must not undo it.
  */
 function usePersistToolsPatch() {
+  const registry = useContext(RegistryContext);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: "update tools",
   });
@@ -231,7 +240,7 @@ function usePersistToolsPatch() {
       readonly projectId: ProjectId | null;
     }) => ServerSettingsPatch | null,
   ) => {
-    const pushed = target.settings;
+    const pushed = registry.get(serverEnvironment.settingsValueAtom(target.environmentId));
     if (!pushed) return;
     const pending = written.current.get(target.environmentId);
     // Once the server pushes newer settings, they are the base again.
@@ -242,7 +251,12 @@ function usePersistToolsPatch() {
       base: pushed,
       next: applyServerSettingsPatch(settings, patch),
     });
-    void updateSettings({ environmentId: target.environmentId, input: { patch } });
+    return updateSettings({ environmentId: target.environmentId, input: { patch } }).then(
+      (outcome) => {
+        if (outcome._tag === "Failure") written.current.delete(target.environmentId);
+        return outcome._tag === "Success";
+      },
+    );
   };
 }
 
@@ -342,6 +356,7 @@ export function ToolsSettings({
   readonly onTabChange: (tab: ToolsTab) => void;
 }) {
   const targets = useToolsTargets();
+  const failures = useMcpFailures(targets);
   const uniqueEnvironmentIds = [...new Set(targets.map((target) => target.environmentId))];
   const pluginCount = useFidePluginCount(uniqueEnvironmentIds);
   const environmentProviders = useEnvironmentProviders(
@@ -391,7 +406,12 @@ export function ToolsSettings({
         {pluginCount !== null ? <TabCount count={pluginCount} /> : null}
       </Toggle>
       <Toggle value="mcp">
-        MCP servers
+        MCP servers{" "}
+        {failures.length > 0 && (
+          <Badge variant="warning" size="sm">
+            Needs attention
+          </Badge>
+        )}
         {mcpCount !== null ? <TabCount count={mcpCount} /> : null}
       </Toggle>
       <Toggle value="skills">
@@ -954,68 +974,79 @@ function McpServersPanel({
       ? settings.mcpServers
       : (settings.projectSettingsOverrides[targetProject]?.mcpServers ?? {});
 
-  const addServer = (target: ToolsTarget, name: string, config: McpServerConfig) => {
-    persist(target, ({ settings, projectId }) => {
-      if (projectId === null) {
-        return { mcpServers: { [name]: config } };
-      }
-      return projectOverridePatch(settings, projectId, "mcpServers", {
-        ...serversAt(settings, projectId),
-        [name]: config,
-      });
-    });
-    if (target.projectId === null && config.transport.type === "http") {
-      setSignInNext({ environmentId: target.environmentId, name });
+  const registry = useContext(RegistryContext);
+  const current = (target: ToolsTarget, row: McpServerRow) => {
+    const config = registry.get(serverEnvironment.configValueAtom(target.environmentId));
+    const access = accessFor(target);
+    if (
+      !access.canWriteSettings ||
+      !access.canManageServers ||
+      isManagedSettingPath(config?.managedPolicy, serverPath(target.projectId, row.name))
+    ) {
+      toastManager.add({ type: "error", title: "You can no longer change this server." });
+      return false;
     }
+    const snapshot = config?.settings;
+    if (snapshot && matchesMcpEntry(serversAt(snapshot, target.projectId)[row.name], row.config))
+      return true;
+    toastManager.add({
+      type: "error",
+      title: "Server changed or was removed. Reopen it before saving.",
+    });
+    return false;
   };
-
-  const editServer = async (
+  const release = async (target: ToolsTarget, row: McpServerRow) => {
+    if (!current(target, row)) return false;
+    if (row.config.transport.type !== "http") return true;
+    const result = await signOut({
+      environmentId: target.environmentId,
+      input: { server: row.name, removingFrom: target.projectId },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: `Couldn’t sign out of ${row.name}`,
+        description: formatEnvironmentQueryError(result.cause),
+      });
+      return false;
+    }
+    return current(target, row);
+  };
+  const saveServer = async (
     target: ToolsTarget,
-    previousRow: McpServerRow,
+    row: McpServerRow | null,
     name: string,
     config: McpServerConfig,
   ) => {
-    const previous = previousRow.config.transport;
-    const moved =
-      target.projectId === null &&
-      previous.type === "http" &&
-      (name !== previousRow.name ||
-        config.transport.type !== "http" ||
-        config.transport.url !== previous.url);
-    if (moved) {
-      const signedOut = await signOut({
-        environmentId: target.environmentId,
-        input: { server: previousRow.name },
-      });
-      if (signedOut._tag === "Failure") {
+    if (row) {
+      if (row.name !== name || !current(target, row)) return;
+      const before = row.config.transport;
+      if (
+        before.type === "http" &&
+        (config.transport.type !== "http" || before.url !== config.transport.url) &&
+        !(await release(target, row))
+      )
+        return;
+    }
+    const saved = await persist(target, ({ settings, projectId }) => {
+      const existing = serversAt(settings, projectId);
+      if (
+        row ? !matchesMcpEntry(existing[name], row.config) : existing[name]?.transport !== undefined
+      ) {
         toastManager.add({
           type: "error",
-          title: `Couldn't sign out of ${previousRow.name}`,
-          description: formatEnvironmentQueryError(signedOut.cause),
+          title: "The server configuration changed. Reopen it before saving.",
         });
-        return;
+        return null;
       }
-    }
-    persist(target, ({ settings, projectId }) => {
-      const existing = serversAt(settings, projectId);
-      const saved = Object.hasOwn(existing, previousRow.name)
-        ? existing[previousRow.name]
-        : undefined;
-      if (saved?.transport === undefined) return null;
-      const server = { enabled: saved.enabled, transport: config.transport };
-      if (projectId === null) {
-        return {
-          mcpServers: {
-            ...(previousRow.name !== name ? { [previousRow.name]: null } : {}),
-            [name]: server,
-          },
-        };
-      }
-      const entries: Record<string, McpServerProjectOverride> = { ...existing };
-      if (previousRow.name !== name) delete entries[previousRow.name];
-      entries[name] = server;
-      return projectOverridePatch(settings, projectId, "mcpServers", entries);
+      return projectId === null
+        ? { mcpServers: { [name]: config } }
+        : projectOverridePatch(settings, projectId, "mcpServers", { ...existing, [name]: config });
     });
+    if (!saved) return;
+    if (!row && target.projectId === null && config.transport.type === "http")
+      setSignInNext({ environmentId: target.environmentId, name });
+    backToList();
   };
 
   const setEnabled = (target: ToolsTarget, row: McpServerRow, enabled: boolean) =>
@@ -1027,33 +1058,30 @@ function McpServersPanel({
   const dropEntry = (target: ToolsTarget, row: McpServerRow) =>
     persist(target, ({ settings, projectId }) => {
       const existing = serversAt(settings, projectId);
-      if (!Object.hasOwn(existing, row.name)) return null;
+      const entry = existing[row.name];
+      if (
+        row.origin === "project-switch"
+          ? !entry || entry.transport !== undefined || entry.enabled !== row.config.enabled
+          : !matchesMcpEntry(entry, row.config)
+      ) {
+        toastManager.add({
+          type: "error",
+          title: "Server changed or was removed. Reopen it before trying again.",
+        });
+        return null;
+      }
       if (projectId === null) return { mcpServers: { [row.name]: null } };
-      const entries: Record<string, McpServerProjectOverride> = { ...existing };
-      delete entries[row.name];
-      return projectOverridePatch(settings, projectId, "mcpServers", entries);
+      return { removeProjectMcpServer: { projectId, name: row.name } };
     });
 
   const confirmRemove = async () => {
-    if (!removing) return;
+    if (!removing || removingBusy) return;
     const { target, row } = removing;
-    if (target.projectId === null && row.config.transport.type === "http") {
-      setRemovingBusy(true);
-      const signedOut = await signOut({
-        environmentId: target.environmentId,
-        input: { server: row.name },
-      });
-      setRemovingBusy(false);
-      if (signedOut._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: `Couldn't remove ${row.name}`,
-          description: formatEnvironmentQueryError(signedOut.cause),
-        });
-        return;
-      }
-    }
-    dropEntry(target, row);
+    setRemovingBusy(true);
+    const removed = await release(target, row)
+      .then((released) => (released ? dropEntry(target, row) : false))
+      .finally(() => setRemovingBusy(false));
+    if (!removed) return;
     setRemoving(null);
     if (selected?.server === row.name) backToList();
   };
@@ -1170,10 +1198,7 @@ function McpServersPanel({
             scopeLabel={scopeLabelFor(target)}
             row={null}
             takenNames={takenNames(null)}
-            onSave={({ name, config }) => {
-              addServer(target, name, config);
-              backToList();
-            }}
+            onSave={({ name, config }) => saveServer(target, null, name, config)}
             onCancel={backToList}
           />
         ) : (
@@ -1198,10 +1223,7 @@ function McpServersPanel({
               scopeLabel={scopeLabelFor(target)}
               row={row}
               takenNames={takenNames(row.name)}
-              onSave={({ name, config }) => {
-                void editServer(target, row, name, config);
-                backToList();
-              }}
+              onSave={({ name, config }) => saveServer(target, row, name, config)}
               onCancel={backToList}
             />
           ) : (
@@ -1213,7 +1235,13 @@ function McpServersPanel({
           ),
       };
     }
-    const canEditThisRow = canEditServers && (!isProjectScope || row.origin === "project");
+    const canEditThisRow =
+      canEditServers &&
+      (!isProjectScope || row.origin === "project") &&
+      !isManagedSettingPath(
+        target.environment.serverConfig?.managedPolicy,
+        serverPath(target.projectId, row.name),
+      );
     return {
       size: "lg",
       node: (
@@ -1387,15 +1415,14 @@ function McpServerEditPage({
   readonly scopeLabel: string;
   readonly row: McpServerRow | null;
   readonly takenNames: ReadonlySet<string>;
-  readonly onSave: (server: { name: string; config: McpServerConfig }) => void;
+  readonly onSave: (server: { name: string; config: McpServerConfig }) => Promise<void>;
   readonly onCancel: () => void;
 }) {
   const policy = useManagedPolicy(target.environmentId);
   const locked =
-    !isProjectScope &&
-    (row === null
-      ? policy?.lockedSettings.includes("mcpServers") === true
-      : isManagedSettingPath(policy, `mcpServers.${row.name}`));
+    row === null
+      ? !isProjectScope && policy?.lockedSettings.includes("mcpServers") === true
+      : isManagedSettingPath(policy, serverPath(target.projectId, row.name));
   if (locked) {
     return (
       <ToolsDetailUnavailable title={row?.name ?? "Add an MCP server"}>
@@ -1455,9 +1482,7 @@ function McpTargetSection({
   const policy = useManagedPolicy(target.environmentId);
   const managedNotice = policy && `Managed by ${policy.organization}.`;
   const lockedReason = (name: string) =>
-    !isProjectScope && isManagedSettingPath(policy, `mcpServers.${name}`)
-      ? managedNotice
-      : undefined;
+    isManagedSettingPath(policy, serverPath(target.projectId, name)) ? managedNotice : undefined;
 
   const canEditServers = access.canWriteSettings && access.canManageServers;
   // The environment's own switch is part of the server definition.
@@ -1573,6 +1598,18 @@ function McpTargetSection({
       </SettingsSection>
     ) : null;
 
+  const recovery = (
+    <FideMcpRecovery
+      stock={!hasBuiltin}
+      environmentId={target.environmentId}
+      projectId={target.projectId}
+      label={target.cwd ?? target.label}
+      onInspect={(name) => {
+        const row = ownRows.find((r) => r.name === name);
+        if (row) onInspect(row);
+      }}
+    />
+  );
   const overlaps = (
     <FideToolsOverlaps
       environmentId={target.environmentId}
@@ -1588,6 +1625,7 @@ function McpTargetSection({
       <div className="space-y-3">
         <EnvironmentHeading target={target} showCwd={duplicateEnvironment} action={addButton} />
         <div className="space-y-4">
+          {recovery}
           {ownSection}
           {inheritedSection}
           {overlaps}
@@ -1598,6 +1636,7 @@ function McpTargetSection({
 
   return (
     <div className="space-y-6">
+      {recovery}
       {ownSection}
       {inheritedSection}
       {overlaps}

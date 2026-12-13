@@ -1897,6 +1897,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
       },
     };
 
+    it.effect("session names are serialized and independently restorable", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const change = (name: string, off: boolean) =>
+          service.updateSettings({ setAgentMcpServerOff: { name, off } });
+        yield* Effect.all([change("one", true), change("two", true)], { concurrency: "unbounded" });
+        assert.deepStrictEqual((yield* service.getSettings).disabledAgentMcpServers.toSorted(), [
+          "one",
+          "two",
+        ]);
+        yield* change("one", false);
+        assert.deepStrictEqual((yield* service.getSettings).disabledAgentMcpServers, ["two"]);
+      }).pipe(Effect.provide(layerServerSettings())),
+    );
+    it.effect("session exclusions stay locked in both directions", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        for (const [name, off] of [
+          ["one", false],
+          ["two", true],
+        ] as const) {
+          const rejection = yield* Effect.flip(
+            service.updateSettings({ setAgentMcpServerOff: { name, off } }),
+          );
+          assert.equal(rejection.managedSetting, "disabledAgentMcpServers");
+        }
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            schemaVersion: 1,
+            organization: "Example",
+            settings: { disabledAgentMcpServers: { value: ["one"], locked: true } },
+          }),
+        ),
+      ),
+    );
+
     it.effect("uses policy defaults until the user picks something else", () =>
       Effect.gen(function* () {
         const service = yield* ServerSettingsModule.ServerSettingsService;
