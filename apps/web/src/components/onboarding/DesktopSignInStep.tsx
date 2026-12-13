@@ -8,6 +8,8 @@ import { FingerprintPatternIcon, MailIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+import { fideCloudConvexUrl } from "../../fide/cloudConfig";
+import { FideLoginGate } from "../../fide/FideConnectPage";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, useClientSettingsHydrationStatus } from "../../hooks/useSettings";
@@ -128,6 +130,7 @@ function SignedOutGate({
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   // A failed Clerk load leaves nothing to sign in with; local setup goes on.
   if (clerk.status === "error" || (isLoaded && isSignedIn)) return children;
+  if (fideCloudConvexUrl) return <FideLoginGate onSkip={onSkip}>{children}</FideLoginGate>;
   // Undefined while Clerk loads, so no method is clickable before it is known to work.
   const methods = isLoaded ? availableMethods(clerk) : undefined;
   if (methods?.length === 0) return children;

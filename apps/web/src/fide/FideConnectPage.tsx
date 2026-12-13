@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "~/components/ui/standalone-page";
+import { FideSignIn, FideSignInPage, type FideSignInProps, FideSignInTerms } from "./FideSignIn";
 import { useFideAccountId } from "./useFideAccountId";
 
 /** The page the CLI's browser steps share: the standalone card plus Fide's sign-in. */
@@ -60,8 +61,10 @@ export function FideConnectSignOut({ label }: { readonly label: string }) {
  * session loading, failing, or rejected by the backend, or the sign-in form.
  */
 export function FideConnectAccountGate({
+  signedOut,
   children,
 }: {
+  readonly signedOut?: ReactNode;
   readonly children: (account: { readonly email: string }) => ReactNode;
 }) {
   const session = useFideSession();
@@ -91,8 +94,26 @@ export function FideConnectAccountGate({
         <FideConnectSignOut label="Sign out" />
       </>
     ) : (
-      <FideSignInForm />
+      (signedOut ?? (
+        <>
+          <FideSignInForm />
+          <FideSignInTerms />
+        </>
+      ))
     );
   }
   return children({ email: session.data?.user.email ?? "" });
+}
+
+export function FideLoginGate({
+  children,
+  onSkip,
+}: FideSignInProps & { readonly children: ReactNode }) {
+  return (
+    <FideSignInPage>
+      <FideConnectAccountGate signedOut={<FideSignIn onSkip={onSkip} />}>
+        {() => children}
+      </FideConnectAccountGate>
+    </FideSignInPage>
+  );
 }

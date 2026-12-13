@@ -5,7 +5,7 @@ import { ConvexError } from "convex/values";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 
 import type { AppRouter } from "~/router";
-import { FideConnectAccountGate, FideConnectPage } from "./FideConnectPage";
+import { FideConnectPage, FideLoginGate } from "./FideConnectPage";
 import { fideCloudAuth, useFideRouter } from "./FideCloudProvider";
 import { switchToWorkspace } from "./useFideActiveWorkspace";
 import { useFideAccountId } from "./useFideAccountId";
@@ -24,11 +24,12 @@ import {
  */
 export function FideWorkspaceUrlGate({
   children,
-  cloudEnabled = fideCloudAuth !== null,
+  cloudEnabled: enabled,
 }: {
   readonly children: ReactNode;
   readonly cloudEnabled?: boolean;
 }) {
+  const cloudEnabled = enabled ?? (fideCloudAuth !== null);
   const slug = useFideUrlWorkspaceSlug();
   const router = useFideRouter();
   if (slug === null) {
@@ -110,15 +111,9 @@ function WorkspaceGuard({
 
   if (resolvedPublicId !== null) return children;
   return (
-    <FideConnectPage
-      context="Workspace"
-      title="Open workspace"
-      description="Sign in to open this workspace."
-    >
-      <FideConnectAccountGate>
-        {() => <WorkspaceLookupStatus result={workspace} />}
-      </FideConnectAccountGate>
-    </FideConnectPage>
+    <FideLoginGate>
+      <WorkspaceLookupStatus result={workspace} />
+    </FideLoginGate>
   );
 }
 

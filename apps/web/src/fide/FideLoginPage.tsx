@@ -1,12 +1,18 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { FideConnectAccountGate, FideConnectPage } from "./FideConnectPage";
+import { FideConnectPage, FideLoginGate } from "./FideConnectPage";
 import { fideCloudAuth } from "./FideCloudProvider";
 import { switchToWorkspace, useFideActiveWorkspace } from "./useFideActiveWorkspace";
 
 /** Standalone sign-in entry point reached from marketing links (`/login`). */
 export function FideLoginPage() {
+  const router = useRouter();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- warm the router cache while /login is visible without mounting the draft screen
+  useEffect(() => {
+    if (fideCloudAuth) void router.preloadRoute({ to: "/" });
+  }, [router]);
+
   if (!fideCloudAuth) {
     return (
       <FideConnectPage
@@ -16,9 +22,9 @@ export function FideLoginPage() {
     );
   }
   return (
-    <FideConnectPage title="Sign in to Fide" description="Sign in to open your workspace.">
-      <FideConnectAccountGate>{() => <LoginWorkspaceRedirect />}</FideConnectAccountGate>
-    </FideConnectPage>
+    <FideLoginGate onSkip={() => router.navigate({ to: "/", replace: true })}>
+      <LoginWorkspaceRedirect />
+    </FideLoginGate>
   );
 }
 

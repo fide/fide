@@ -1,11 +1,11 @@
-import { FideSignInForm, useFideSession } from "@fide-work/auth/react";
-import { FideLogo } from "@fide-work/ui";
+import { useFideSession } from "@fide-work/auth/react";
+import { FideIcon } from "@fide-work/ui";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useConvexAuth } from "convex/react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 
 import { connectPairing } from "~/connection/onboarding";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -14,11 +14,10 @@ import { SettingsSection } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { fideCloudAuth } from "./FideCloudProvider";
 import { FideSandboxList } from "./FideSandboxList";
 import { FideField } from "./FideField";
-import { FideSocialIcon } from "./FideSocialIcon";
+import { FideSignIn } from "./FideSignIn";
 
 /** Fide's sign-in and onboarding dialog, opened from the account menu and the sign-in rows. */
 export function FideWelcomeDialog({
@@ -32,8 +31,9 @@ export function FideWelcomeDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
         <div className="flex flex-col p-10">
-          <FideLogo className="mb-8 text-2xl" />
-          <WelcomeContent title={<DialogTitle>Welcome</DialogTitle>} />
+          <DialogTitle className="sr-only">Fide account and environments</DialogTitle>
+          <FideIcon className="mx-auto size-12" />
+          <WelcomeContent />
         </div>
       </DialogPopup>
     </Dialog>
@@ -43,11 +43,10 @@ export function FideWelcomeDialog({
 /**
  * Sign-in and onboarding inside the dialog popup; each opening starts on the sign-in view again.
  */
-function WelcomeContent({ title }: { readonly title: ReactNode }) {
+function WelcomeContent() {
   const [pairing, setPairing] = useState(!fideCloudAuth);
   return (
     <div className="flex flex-col">
-      {title}
       {pairing ? (
         <div className="mt-6">
           <FidePairForm onBack={fideCloudAuth ? () => setPairing(false) : undefined} />
@@ -81,47 +80,8 @@ function CloudAccess() {
     );
   }
   return (
-    <>
-      <SocialSignIn />
-      <Divider />
-      <FideSignInForm />
-    </>
-  );
-}
-
-// Placeholders until the Fide backend offers these providers; they stay disabled so nothing
-// pretends to sign in.
-function SocialSignIn() {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<div className="mt-6 flex flex-col gap-2" />}>
-        <Button size="lg" variant="outline" className="w-full" disabled>
-          <FideSocialIcon provider="google" />
-          Continue with Google
-        </Button>
-        <div className="grid grid-cols-3 gap-2">
-          <Button size="lg" variant="outline" disabled aria-label="Continue with Apple">
-            <FideSocialIcon provider="apple" />
-          </Button>
-          <Button size="lg" variant="outline" disabled aria-label="Continue with GitHub">
-            <FideSocialIcon provider="github" />
-          </Button>
-          <Button size="lg" variant="outline" disabled aria-label="Continue with Microsoft">
-            <FideSocialIcon provider="microsoft" />
-          </Button>
-        </div>
-      </TooltipTrigger>
-      <TooltipPopup>Coming soon</TooltipPopup>
-    </Tooltip>
-  );
-}
-
-function Divider() {
-  return (
-    <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
-      <span className="h-px flex-1 bg-border" />
-      or
-      <span className="h-px flex-1 bg-border" />
+    <div className="mt-6">
+      <FideSignIn />
     </div>
   );
 }

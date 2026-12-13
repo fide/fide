@@ -4,13 +4,11 @@ import appleDark from "./assets/apple-dark.svg?url";
 import githubLight from "./assets/github-light.svg?url";
 import githubDark from "./assets/github-dark.svg?url";
 import google from "./assets/google.svg?url";
-import microsoft from "./assets/microsoft.svg?url";
 
 const icons = {
   apple: { light: appleLight, dark: appleDark },
   github: { light: githubLight, dark: githubDark },
   google: { light: google, dark: google },
-  microsoft: { light: microsoft, dark: microsoft },
 };
 
 export function FideSocialIcon({ provider }: { provider: keyof typeof icons }) {
