@@ -11,7 +11,6 @@ import { msg } from "gt-react";
 
 import { APP_VERSION } from "./branding";
 import { type FideCliFeeds, resolveTargetServerVersion } from "./fide/fideCliUpdates";
-import { fideVersionComparison } from "./fide/fideServerVersion";
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 import { m, type MessageResolver } from "./i18n/messages";
 
@@ -52,8 +51,6 @@ export function resolveVersionMismatch(
   serverVersion: string | null | undefined,
   clientVersion: string = APP_VERSION,
   resolve: MessageResolver = m,
-  // Fide: see apps/web/src/fide/fideServerVersion.ts.
-  options: { readonly comparePrerelease?: boolean } = {},
 ): VersionMismatch | null {
   const normalizedClientVersion = normalizeVersion(clientVersion);
   const normalizedServerVersion = normalizeVersion(serverVersion);
@@ -64,9 +61,8 @@ export function resolveVersionMismatch(
   const clientCore = versionCore(normalizedClientVersion);
   const serverCore = versionCore(normalizedServerVersion);
   const compareNightlyBuilds =
-    options.comparePrerelease === true ||
-    (parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
-      parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly");
+    parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
+    parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly";
   const serverIsBehind =
     parseSemver(clientCore) && parseSemver(serverCore)
       ? compareSemverVersions(
@@ -96,12 +92,7 @@ export function resolveServerConfigVersionMismatch(
   if (!serverConfig) return null;
   const target = resolveTargetServerVersion(serverConfig, APP_VERSION, fideFeeds);
   if (target.status !== "available") return null;
-  return resolveVersionMismatch(
-    serverConfig.environment.serverVersion,
-    target.version,
-    resolve,
-    fideVersionComparison(serverConfig),
-  );
+  return resolveVersionMismatch(serverConfig.environment.serverVersion, target.version, resolve);
 }
 
 export function resolveServerSelfUpdateCapability(

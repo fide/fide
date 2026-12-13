@@ -64,7 +64,10 @@ const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
  */
 export function useUpdateEverything(
   localUpdateVersion: string | null,
-  channelSwitch?: ChannelSwitchRelease,
+  channelSwitch?: {
+    readonly fide: ChannelSwitchRelease;
+    readonly stock: ChannelSwitchRelease | null;
+  },
   lookUpNewest = false,
 ) {
   const { environments } = useEnvironments();
@@ -89,6 +92,10 @@ export function useUpdateEverything(
   // mirror that trails the registry, so it keeps the version this app found.
   const registry = useAtomValue(
     lookUpNewest &&
+      machines.some(
+        ({ serverConfig }) =>
+          serverConfig && serverConfig.environment.capabilities.fideServer !== true,
+      ) &&
       localUpdateVersion !== null &&
       cliReleaseChannelOf(APP_VERSION) !== "preview" &&
       machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)
@@ -100,7 +107,7 @@ export function useUpdateEverything(
     AsyncResult.isSuccess(registry) ? (registry.value?.version ?? null) : null,
   );
   const { targets: servers, skipped } = channelSwitch
-    ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
+    ? collectChannelSwitchTargets(machines, channelSwitch.stock, resolve, channelSwitch.fide)
     : collectServerUpdateTargets(machines, targetVersion, resolve, fideFeeds);
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
   const moving = servers.filter((server) => server.trackOnly !== true);

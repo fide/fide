@@ -11,8 +11,8 @@ import {
 } from "../components/sidebar/updateEverything.logic";
 import type { FideCliFeeds, FideCliFeedState } from "./fideCliUpdates";
 
-const OLDER = "0.0.0-2026-11-28-0158-UTC";
-const NEWER = "0.0.0-2026-11-29-1200-UTC";
+const OLDER = "0.1.17-nightly.20261212.8";
+const NEWER = "0.1.17-nightly.20261212.12";
 const UPSTREAM = "0.1.13";
 
 function machine(
@@ -54,7 +54,7 @@ function machine(
   };
 }
 
-const linuxFeed = (state: FideCliFeedState): FideCliFeeds => new Map([["latest-linux.yml", state]]);
+const nightlyFeed = (state: FideCliFeedState): FideCliFeeds => new Map([["nightly", state]]);
 
 describe("update targets for Fide servers", () => {
   it("moves a Fide server to its feed's version and a stock server to upstream's", () => {
@@ -62,7 +62,7 @@ describe("update targets for Fide servers", () => {
       [machine("fide", OLDER, true), machine("stock", "0.1.12", false)],
       UPSTREAM,
       undefined,
-      linuxFeed({ status: "available", version: NEWER }),
+      nightlyFeed({ status: "available", version: NEWER }),
     );
     expect(targets.map(({ serverLabel, targetVersion }) => [serverLabel, targetVersion])).toEqual([
       ["fide", NEWER],
@@ -76,7 +76,7 @@ describe("update targets for Fide servers", () => {
       [machine("fide", NEWER, true)],
       UPSTREAM,
       undefined,
-      linuxFeed({ status: "available", version: NEWER }),
+      nightlyFeed({ status: "available", version: NEWER }),
     );
     expect(targets).toEqual([]);
     expect(skipped).toEqual([]);
@@ -88,7 +88,7 @@ describe("update targets for Fide servers", () => {
         [machine("fide", OLDER, true)],
         UPSTREAM,
         undefined,
-        linuxFeed({ status: "checking" }),
+        nightlyFeed({ status: "checking" }),
       ),
     ).toEqual({ targets: [], skipped: [] });
     expect(
@@ -96,7 +96,7 @@ describe("update targets for Fide servers", () => {
         [machine("fide", OLDER, true)],
         UPSTREAM,
         undefined,
-        linuxFeed({ status: "failed", reason: "Couldn't reach the feed." }),
+        nightlyFeed({ status: "failed", reason: "Couldn't reach the feed." }),
       ).skipped,
     ).toEqual([
       {
@@ -126,61 +126,42 @@ describe("update targets for Fide servers", () => {
     });
   });
 
-  it("skips Fide CLI servers during track switches instead of sending upstream npm versions", () => {
-    const fideCli = machine("fide-cli", NEWER, true, { databaseMigration: 10 });
+  it("checks each server against its own release and migration head", () => {
+    const cli = machine("fide", "0.1.16", true, { databaseMigration: 10 });
     const stock = machine("stock", "0.1.16", false, { databaseMigration: 10 });
-    const upstreamNightly = {
+    const upstream = {
       channel: "nightly" as const,
       version: "0.1.17-nightly.20261212.6120",
-      databaseMigration: 10,
+      databaseMigration: 12,
     };
-    const nightlySwitch = collectChannelSwitchTargets([fideCli, stock], upstreamNightly);
+    const fide = { ...upstream, version: NEWER, databaseMigration: 11 };
     expect(
-      nightlySwitch.targets.map((target) => [target.serverLabel, target.targetVersion]),
-    ).toEqual([["stock", upstreamNightly.version]]);
-    expect(nightlySwitch.skipped).toEqual([
-      {
-        environmentId: EnvironmentId.make("fide-cli"),
-        label: "fide-cli",
-        reason: "Fide servers follow their own release feed",
-      },
+      collectChannelSwitchTargets([cli, stock], upstream, undefined, fide).targets,
+    ).toMatchObject([
+      { targetVersion: NEWER, targetDatabaseMigration: 11 },
+      { targetVersion: upstream.version, targetDatabaseMigration: 12 },
     ]);
-    expect(awaitsTrackSwitch(fideCli, "nightly")).toBe(false);
-    expect(awaitsTrackSwitch(stock, "nightly")).toBe(true);
-
-    const stableSwitch = collectChannelSwitchTargets([fideCli], {
-      channel: "latest",
-      version: "0.1.16",
-      databaseMigration: 10,
-    });
-    expect(stableSwitch.targets).toEqual([]);
-    expect(stableSwitch.skipped).toEqual([
-      {
-        environmentId: EnvironmentId.make("fide-cli"),
-        label: "fide-cli",
-        reason: "Fide servers follow their own release feed",
-      },
-    ]);
+    expect(awaitsTrackSwitch(cli, "nightly")).toBe(true);
+    for (const release of [
+      undefined,
+      { ...fide, databaseMigration: 9 },
+      { ...fide, databaseMigration: undefined },
+    ]) {
+      expect(collectChannelSwitchTargets([cli], upstream, undefined, release).targets).toEqual([]);
+    }
   });
 
-  it("treats a remote Fide Desktop already on Nightly as track-only despite higher upstream run numbers", () => {
-    const remoteFideDesktop = machine("fide-mac", "0.1.17-nightly.20261212.8", true, {
+  it("only saves the track for a remote Fide desktop already current", () => {
+    const remote = machine("mac", NEWER, true, {
       serverSelfUpdate: "desktop-managed",
       databaseMigration: 10,
     });
-    const result = collectChannelSwitchTargets([remoteFideDesktop], {
-      channel: "nightly",
-      version: "0.1.17-nightly.20261212.6120",
-      databaseMigration: 10,
-    });
-    expect(result.skipped).toEqual([]);
-    expect(result.targets).toMatchObject([
-      {
-        serverLabel: "fide-mac",
-        selfUpdate: "desktop-managed",
+    expect(
+      collectChannelSwitchTargets([remote], null, undefined, {
         channel: "nightly",
-        trackOnly: true,
-      },
-    ]);
+        version: NEWER,
+        databaseMigration: 10,
+      }).targets,
+    ).toMatchObject([{ trackOnly: true, targetVersion: NEWER }]);
   });
 });

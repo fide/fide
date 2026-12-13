@@ -21,13 +21,7 @@ import {
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
-import {
-  type FideCliFeeds,
-  fideChannelSwitchSkipReason,
-  fideServerUpdateTarget,
-  isFideDesktopServer,
-} from "~/fide/fideCliUpdates";
-import { fideVersionComparison } from "~/fide/fideServerVersion";
+import { type FideCliFeeds, fideServerUpdateTarget } from "~/fide/fideCliUpdates";
 import {
   countUpdatedProviders,
   type ProviderUpdateRunOutcome,
@@ -132,12 +126,7 @@ export function collectServerUpdateTargets(
     const targetVersion = fideTarget.version;
     if (
       config !== null &&
-      resolveVersionMismatch(
-        config.environment.serverVersion,
-        targetVersion,
-        resolve,
-        fideVersionComparison(config),
-      ) === null
+      resolveVersionMismatch(config.environment.serverVersion, targetVersion, resolve) === null
     ) {
       continue;
     }
@@ -351,8 +340,9 @@ function managedMachineUpdateDenial(
  * host already current gets a track-only request, since its saved track may still differ. */
 export function collectChannelSwitchTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
-  release: ChannelSwitchRelease,
+  stockRelease: ChannelSwitchRelease | null,
   resolve: MessageResolver = m,
+  fideRelease?: ChannelSwitchRelease,
 ): { readonly targets: ServerUpdateTarget[]; readonly skipped: SkippedMachine[] } {
   const targets: ServerUpdateTarget[] = [];
   const skipped: SkippedMachine[] = [];
@@ -361,6 +351,12 @@ export function collectChannelSwitchTargets(
     if (machine.hostedByThisApp) continue;
     const skip = (reason: string) =>
       skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
+    const release =
+      config?.environment.capabilities.fideServer === true ? fideRelease : stockRelease;
+    if (!release) {
+      skip("Could not determine the release for this server");
+      continue;
+    }
     const target = (
       selfUpdate: ServerSelfUpdateCapability,
       targetVersion: string,
@@ -376,19 +372,12 @@ export function collectChannelSwitchTargets(
         ? {}
         : { targetDatabaseMigration: release.databaseMigration }),
     });
-    const selfUpdate = config === null ? null : resolveServerSelfUpdateCapability(config);
-    const fideSkip = fideChannelSwitchSkipReason(config, selfUpdate);
-    if (fideSkip !== null) {
-      skip(fideSkip);
-      continue;
-    }
     const serverVersion = config?.environment.serverVersion;
     const sameTrack = serverVersion !== undefined && isOnTrack(serverVersion, release.channel);
     if (
       config !== null &&
       sameTrack &&
-      (isFideDesktopServer(config, selfUpdate) ||
-        resolveVersionMismatch(serverVersion, release.version) === null)
+      resolveVersionMismatch(serverVersion, release.version) === null
     ) {
       const move = trackSwitchMove(config, true, resolve);
       if (
@@ -452,7 +441,6 @@ export function awaitsTrackSwitch(
   return (
     !machine.hostedByThisApp &&
     config !== null &&
-    fideChannelSwitchSkipReason(config, resolveServerSelfUpdateCapability(config)) === null &&
     !isOnTrack(config.environment.serverVersion, channel) &&
     !("skip" in trackSwitchMove(config, false, m))
   );
@@ -579,12 +567,7 @@ export function resolveRestoredRetry(
   if (
     current.connected &&
     config !== null &&
-    resolveVersionMismatch(
-      config.environment.serverVersion,
-      targetVersion,
-      m,
-      fideVersionComparison(config),
-    ) === null
+    resolveVersionMismatch(config.environment.serverVersion, targetVersion, m) === null
   ) {
     return "current";
   }

@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ExecutionEnvironmentDescriptor, ServerConfig } from "@t3tools/contracts";
+import type {
+  DesktopUpdateChannel,
+  ExecutionEnvironmentDescriptor,
+  ServerConfig,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 
@@ -10,17 +14,17 @@ import {
   type FideCliFeeds,
   type FideCliFeedState,
   fideCliFeedAtom,
-  fideCliFeedFileName,
+  fideCliChannel,
   fideCliFeedState,
   resolveTargetServerVersion,
 } from "./fideCliUpdates";
 
-/** The feeds of every connected Fide server's platform; stock T3 servers add none. */
+/** One feed per connected Fide release channel; stock T3 servers add none. */
 const fideCliFeedsAtom = Atom.make((get): FideCliFeeds => {
-  const feeds = new Map<string, FideCliFeedState>();
+  const feeds = new Map<DesktopUpdateChannel, FideCliFeedState>();
   for (const config of get(environmentServerConfigsAtom).values()) {
     if (config.environment.capabilities.fideServer !== true) continue;
-    const name = fideCliFeedFileName(config.environment.platform);
+    const name = fideCliChannel(config.environment);
     if (name !== null && !feeds.has(name)) {
       feeds.set(name, fideCliFeedState(get(fideCliFeedAtom(name))));
     }
@@ -51,9 +55,7 @@ export function useFideServerTarget(
   upstreamTargetVersion: string,
 ): FideCliFeedState {
   const feedName =
-    environment?.capabilities.fideServer === true
-      ? fideCliFeedFileName(environment.platform)
-      : null;
+    environment?.capabilities.fideServer === true ? fideCliChannel(environment) : null;
   const feed = fideCliFeedState(
     useAtomValue(feedName === null ? NO_FEED : fideCliFeedAtom(feedName)),
   );

@@ -31,7 +31,7 @@ Change **Settings → About → Update track** to switch connected machines toge
 | Cloud sandbox / background service | Click **Update server** in **Settings → Environments**.                                                                     |
 | Installed `fide` CLI               | Run `fide update` (or `fide update <version>`) on the host, then `fide service restart` if you declined the restart prompt. |
 
-The `fide` CLI checks Fide's release feed (`https://releases.fide.work/cli`) directly, and cloud sandboxes support one-click remote updates from **Settings → Environments**.
+The installer defaults to Nightly. Run `fide update` to get the newest build on your current track from [Fide releases](https://github.com/fide/fide/releases). Stable becomes available after the first stable release.
 
 ## Update providers
 

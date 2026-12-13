@@ -20,7 +20,6 @@ import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { desktopUpdateStateAtom } from "~/state/desktopUpdate";
 import { serverEnvironment } from "~/state/server";
-import { fideVersionComparison } from "~/fide/fideServerVersion";
 import { resolveVersionMismatch } from "~/versionSkew";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAction";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -79,12 +78,7 @@ export function settleUpdateRunMachine(
 function runsVersion(config: ServerConfig | null, targetVersion: string): boolean {
   return (
     config !== null &&
-    resolveVersionMismatch(
-      config.environment.serverVersion,
-      targetVersion,
-      m,
-      fideVersionComparison(config),
-    ) === null
+    resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
   );
 }
 

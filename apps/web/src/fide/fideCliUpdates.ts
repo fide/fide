@@ -1,10 +1,14 @@
 import type {
   ExecutionEnvironmentPlatform,
   ServerConfig,
-  ServerSelfUpdateCapability,
+  DesktopUpdateChannel,
 } from "@t3tools/contracts";
-import { CLI_RELEASE_DEFAULT_BASE_URL, updateFeedFileName } from "@t3tools/shared/cliRelease";
-import { parseSemver } from "@t3tools/shared/semver";
+import {
+  CLI_RELEASE_API_URL,
+  cliReleaseChannelOf,
+  newestCliReleaseVersion,
+} from "@t3tools/shared/cliRelease";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
@@ -17,11 +21,11 @@ import { Atom } from "effect/reactivity";
  */
 export type FideCliFeedState =
   | { readonly status: "checking" }
-  | { readonly status: "available"; readonly version: string }
+  | { readonly status: "available"; readonly version: string; readonly databaseMigration?: number }
   | { readonly status: "failed"; readonly reason: string };
 
-/** Each polled feed's state, by feed file name. `useFideCliFeeds` reads it. */
-export type FideCliFeeds = ReadonlyMap<string, FideCliFeedState>;
+/** Each polled feed's state, by release channel. `useFideCliFeeds` reads it. */
+export type FideCliFeeds = ReadonlyMap<DesktopUpdateChannel, FideCliFeedState>;
 
 const FEED_POLL_INTERVAL = "15 minutes";
 
@@ -32,57 +36,71 @@ const PLATFORM_LABEL: Record<ExecutionEnvironmentPlatform["os"], string> = {
   unknown: "this platform",
 };
 
-/**
- * The feed a server on this platform updates from, or null when Fide builds nothing for it.
- * Intel Macs share `latest-mac.yml` with Apple silicon, which has the only macOS build; their
- * server's updater refuses the release when it finds no archive for its platform.
- */
-export function fideCliFeedFileName(platform: ExecutionEnvironmentPlatform): string | null {
-  if (platform.arch === "other") return null;
-  const nodePlatform =
-    platform.os === "windows" ? "win32" : platform.os === "unknown" ? null : platform.os;
-  return nodePlatform === null ? null : updateFeedFileName("latest", nodePlatform, platform.arch);
+export function fideCliChannel(
+  environment: ServerConfig["environment"],
+): DesktopUpdateChannel | null {
+  const { os, arch } = environment.platform;
+  if (arch === "other" || !(os === "linux" || (os === "darwin" && arch === "arm64"))) return null;
+  const channel = cliReleaseChannelOf(environment.serverVersion);
+  return channel === "nightly" ? channel : channel === "stable" ? "latest" : null;
 }
 
-/** Reads the one `version:` line `release:cli` writes. */
-export function parseFideCliFeed(text: string): string | null {
-  const version = /^version: (\S+)$/m.exec(text)?.[1];
-  return version !== undefined && parseSemver(version) !== null ? version : null;
-}
-
-function fideCliFeedUrl(feedName: string): string {
-  return `${CLI_RELEASE_DEFAULT_BASE_URL}/${feedName}`;
-}
+const Release = Schema.Struct({
+  tag_name: Schema.String,
+  draft: Schema.optionalKey(Schema.Boolean),
+  body: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+const decodeReleases = Schema.decodeUnknownSync(Schema.Array(Release));
 
 export async function fetchFideCliFeed(
-  feedName: string,
+  channel: DesktopUpdateChannel,
   fetchFeed: typeof fetch = fetch,
 ): Promise<FideCliFeedState> {
-  const url = fideCliFeedUrl(feedName);
-  let response: Response;
-  try {
-    response = await fetchFeed(url, { cache: "no-store" });
-  } catch {
-    // Browsers report a CORS refusal and an unreachable host the same way.
-    return { status: "failed", reason: `Couldn't reach ${url} to check for updates.` };
+  const stable = channel === "latest";
+  const track = stable ? "stable" : "nightly";
+  const missing = {
+    status: "failed",
+    reason: `No Fide ${track} release is published yet.`,
+  } as const;
+  const pageSize = 5;
+  for (let page = 1; ; page++) {
+    const url = stable
+      ? `${CLI_RELEASE_API_URL}/latest`
+      : `${CLI_RELEASE_API_URL}?per_page=${pageSize}&page=${page}`;
+    let response: Response;
+    try {
+      response = await fetchFeed(url, { cache: "no-store" });
+    } catch {
+      return { status: "failed", reason: `Couldn't reach ${url} to check for updates.` };
+    }
+    if (stable && response.status === 404) return missing;
+    if (!response.ok)
+      return {
+        status: "failed",
+        reason: `Couldn't check for updates: ${url} answered ${response.status}.`,
+      };
+    try {
+      const body: unknown = await response.json();
+      const releases = decodeReleases(stable ? [body] : body);
+      const version = newestCliReleaseVersion(releases, track);
+      if (version !== undefined) {
+        const notes = releases.find((r) => r.tag_name === "v" + version && !r.draft)?.body;
+        const migration = /^<!-- fide-database-migration: (\d+) -->/.exec(notes ?? "")?.[1];
+        return {
+          status: "available",
+          version,
+          ...(migration === undefined ? {} : { databaseMigration: Number(migration) }),
+        };
+      }
+      if (stable || releases.length < pageSize) return missing;
+    } catch {
+      return { status: "failed", reason: `Invalid Fide release data from ${url}.` };
+    }
   }
-  if (response.status === 404) {
-    return { status: "failed", reason: `No Fide release is published at ${url} yet.` };
-  }
-  if (!response.ok) {
-    return {
-      status: "failed",
-      reason: `Couldn't check for updates: ${url} answered ${response.status}.`,
-    };
-  }
-  const version = parseFideCliFeed(await response.text());
-  return version === null
-    ? { status: "failed", reason: `Couldn't check for updates: ${url} names no version.` }
-    : { status: "available", version };
 }
 
 /** Polls one feed while something reads it. Refresh it for a manual update check. */
-export const fideCliFeedAtom = Atom.family((feedName: string) =>
+export const fideCliFeedAtom = Atom.family((feedName: DesktopUpdateChannel) =>
   Atom.make(
     Stream.fromEffectSchedule(
       Effect.promise(() => fetchFideCliFeed(feedName)),
@@ -108,8 +126,10 @@ export function resolveTargetServerVersion(
   if (environment.capabilities.fideServer !== true) {
     return { status: "available", version: upstreamTargetVersion };
   }
-  const feedName = fideCliFeedFileName(environment.platform);
+  const feedName = fideCliChannel(environment);
   if (feedName === null) {
+    if (cliReleaseChannelOf(environment.serverVersion) === "preview")
+      return { status: "failed", reason: "Preview builds have no update feed." };
     const { os, arch } = environment.platform;
     const platform = arch === "other" ? PLATFORM_LABEL[os] : `${PLATFORM_LABEL[os]} ${arch}`;
     return { status: "failed", reason: `Fide publishes no server build for ${platform}.` };
@@ -129,24 +149,4 @@ export function fideServerUpdateTarget(
   return serverConfig === null || fideFeeds === undefined
     ? { status: "available", version: targetVersion }
     : resolveTargetServerVersion(serverConfig, targetVersion, fideFeeds);
-}
-
-/** Remote Fide Desktop apps switch tracks through their own updater, never upstream's npm version. */
-export function isFideDesktopServer(
-  serverConfig: Pick<ServerConfig, "environment"> | null,
-  selfUpdate: ServerSelfUpdateCapability | null,
-): boolean {
-  return (
-    serverConfig?.environment.capabilities.fideServer === true && selfUpdate === "desktop-managed"
-  );
-}
-
-/** Fide CLI servers update from Fide's own feed rather than upstream's `t3` npm tracks. */
-export function fideChannelSwitchSkipReason(
-  serverConfig: Pick<ServerConfig, "environment"> | null,
-  selfUpdate: ServerSelfUpdateCapability | null,
-): string | null {
-  if (serverConfig?.environment.capabilities.fideServer !== true) return null;
-  if (selfUpdate === "desktop-managed") return null;
-  return "Fide servers follow their own release feed";
 }

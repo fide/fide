@@ -7,13 +7,14 @@ import { acceptsTrackSwitchRelease, desktopUpdateChannelOf } from "@t3tools/shar
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
-import { AsyncResult } from "effect/reactivity";
+import { Atom, AsyncResult } from "effect/reactivity";
 
 import { APP_VERSION } from "~/branding";
 import { isLocalEnvironmentDisabled } from "~/localEnvironment";
 import { useDesktopUpdateState } from "~/state/desktopUpdate";
 import { useEnvironments } from "~/state/environments";
-import { npmReleaseAtom, npmReleaseFailureMessage } from "~/state/npmRelease";
+import { fideCliFeedAtom, fideCliFeedState } from "~/fide/fideCliUpdates";
+import { npmReleaseAtom } from "~/state/npmRelease";
 import { downloadLocalUpdate, installLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { UpdateEverythingDialog } from "../sidebar/UpdateEverythingDialog";
 import {
@@ -39,6 +40,8 @@ import {
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
+const noStock = Atom.make(AsyncResult.initial<null>());
+
 /** Moves this app and every connected machine to `channel`. */
 export function UpdateTrackSwitchDialog({
   channel,
@@ -49,10 +52,29 @@ export function UpdateTrackSwitchDialog({
 }) {
   const gt = useGT();
   const m = useMessages();
-  // npm dist-tags match the desktop channel names.
-  const release = useAtomValue(npmReleaseAtom(channel));
-  if (AsyncResult.isSuccess(release) && release.value !== null) {
-    return <SwitchPlan release={{ channel, ...release.value }} onClose={onClose} />;
+  const { environments } = useEnvironments();
+  const needsStock = environments.some(
+    (e) =>
+      !isHostedByThisApp(e) &&
+      e.serverConfig &&
+      e.serverConfig.environment.capabilities.fideServer !== true,
+  );
+  const release = fideCliFeedState(useAtomValue(fideCliFeedAtom(channel)));
+  const stock = useAtomValue(needsStock ? npmReleaseAtom(channel) : noStock);
+  if (release.status === "available" && (!needsStock || !AsyncResult.isInitial(stock))) {
+    return (
+      <SwitchPlan
+        release={{
+          channel,
+          version: release.version,
+          databaseMigration: release.databaseMigration,
+        }}
+        stockRelease={
+          AsyncResult.isSuccess(stock) && stock.value ? { channel, ...stock.value } : null
+        }
+        onClose={onClose}
+      />
+    );
   }
   const label = channelSwitchLabel(channel, m);
   return (
@@ -65,11 +87,7 @@ export function UpdateTrackSwitchDialog({
             </T>
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {AsyncResult.isFailure(release)
-              ? npmReleaseFailureMessage(release.cause, m)
-              : AsyncResult.isSuccess(release)
-                ? gt`Could not find the latest ${{ label }} release in this environment's npm registry.`
-                : gt`Checking releases…`}
+            {release.status === "failed" ? release.reason : gt`Checking releases…`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -84,9 +102,11 @@ export function UpdateTrackSwitchDialog({
 
 function SwitchPlan({
   release,
+  stockRelease,
   onClose,
 }: {
   readonly release: ChannelSwitchRelease;
+  readonly stockRelease: ChannelSwitchRelease | null;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -98,7 +118,10 @@ function SwitchPlan({
   // After a partial switch this app may already be on the track; then only remotes move.
   const switchesLocal = crossesLocal && !updatesOff;
   const [checking, setChecking] = useState(false);
-  const everything = useUpdateEverything(switchesLocal ? release.version : null, release);
+  const everything = useUpdateEverything(switchesLocal ? release.version : null, {
+    fide: release,
+    stock: stockRelease,
+  });
   const label = channelSwitchLabel(release.channel, m);
   const idle = nothingToMove(
     {

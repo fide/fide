@@ -4,13 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type FideCliFeedState,
   fetchFideCliFeed,
-  fideCliFeedFileName,
+  fideCliChannel,
   fideServerUpdateTarget,
-  parseFideCliFeed,
   resolveTargetServerVersion,
 } from "./fideCliUpdates";
 
-const VERSION = "0.0.0-2026-11-28-0158-UTC";
+const VERSION = "0.1.17-nightly.20261212.12";
 
 const platform = (
   os: ExecutionEnvironmentPlatform["os"],
@@ -21,6 +20,7 @@ const config = (fideServer: boolean, serverPlatform = platform("linux", "x64")) 
   ({
     environment: {
       platform: serverPlatform,
+      serverVersion: VERSION,
       capabilities: fideServer ? { fideServer } : {},
     },
   }) as unknown as Pick<ServerConfig, "environment">;
@@ -29,50 +29,45 @@ const answering = (status: number, body = "") =>
   (async () => new Response(body, { status })) as unknown as typeof fetch;
 
 describe("Fide CLI release feeds", () => {
-  it("maps each server platform to the feed release:cli writes", () => {
-    expect(fideCliFeedFileName(platform("linux", "x64"))).toBe("latest-linux.yml");
-    expect(fideCliFeedFileName(platform("linux", "arm64"))).toBe("latest-linux-arm64.yml");
-    expect(fideCliFeedFileName(platform("darwin", "arm64"))).toBe("latest-mac.yml");
-    expect(fideCliFeedFileName(platform("windows", "x64"))).toBe("latest.yml");
-    expect(fideCliFeedFileName(platform("windows", "arm64"))).toBe("latest.yml");
-    expect(fideCliFeedFileName(platform("linux", "other"))).toBeNull();
-    expect(fideCliFeedFileName(platform("unknown", "x64"))).toBeNull();
+  it("uses the installed track on supported platforms", () => {
+    const env = config(true).environment;
+    expect(fideCliChannel(env)).toBe("nightly");
+    expect(fideCliChannel({ ...env, serverVersion: "1.0.0" })).toBe("latest");
+    expect(fideCliChannel({ ...env, platform: platform("darwin", "arm64") })).toBe("nightly");
+    expect(fideCliChannel({ ...env, platform: platform("darwin", "x64") })).toBeNull();
+    expect(fideCliChannel({ ...env, platform: platform("windows", "arm64") })).toBeNull();
   });
 
-  it("reads the version line and rejects anything else", () => {
-    expect(parseFideCliFeed(`version: ${VERSION}\n`)).toBe(VERSION);
-    expect(parseFideCliFeed("")).toBeNull();
-    expect(parseFideCliFeed("version: not-a-version\n")).toBeNull();
+  it("reads migration metadata only from the selected public release", async () => {
+    const releases = [
+      { tag_name: "v1.2.3" },
+      { tag_name: "v1.2.4-nightly.20261212.13", draft: true },
+      { tag_name: "v" + VERSION, body: "<!-- fide-database-migration: 81 -->" },
+    ];
+    expect(await fetchFideCliFeed("nightly", answering(200, JSON.stringify(releases)))).toEqual({
+      status: "available",
+      version: VERSION,
+      databaseMigration: 81,
+    });
+    expect(await fetchFideCliFeed("latest", answering(200, JSON.stringify(releases[0])))).toEqual({
+      status: "available",
+      version: "1.2.3",
+    });
   });
 
-  it("reports the feed's version, or why it could not be read", async () => {
-    expect(
-      await fetchFideCliFeed("latest-linux.yml", answering(200, `version: ${VERSION}\n`)),
-    ).toEqual({ status: "available", version: VERSION });
-    expect(await fetchFideCliFeed("latest-mac.yml", answering(404))).toMatchObject({
+  it("reports missing releases, bad responses and invalid data", async () => {
+    expect(await fetchFideCliFeed("latest", answering(404))).toMatchObject({
       status: "failed",
-      reason: expect.stringContaining("No Fide release is published"),
+      reason: expect.stringContaining("No Fide stable"),
     });
-    expect(await fetchFideCliFeed("latest-linux.yml", answering(503))).toMatchObject({
-      status: "failed",
-      reason: expect.stringContaining("answered 503"),
-    });
-    expect(await fetchFideCliFeed("latest-linux.yml", answering(200, "garbage"))).toMatchObject({
-      status: "failed",
-      reason: expect.stringContaining("names no version"),
-    });
-    const unreachable = (async () => {
-      throw new TypeError("Failed to fetch");
-    }) as unknown as typeof fetch;
-    expect(await fetchFideCliFeed("latest-linux.yml", unreachable)).toMatchObject({
-      status: "failed",
-      reason: expect.stringContaining("Couldn't reach"),
-    });
+    for (const response of [answering(503), answering(200, "garbage"), answering(200, "[]")]) {
+      expect(await fetchFideCliFeed("nightly", response)).toMatchObject({ status: "failed" });
+    }
   });
 });
 
 describe("resolveTargetServerVersion", () => {
-  const feeds = (state: FideCliFeedState) => new Map([["latest-linux.yml", state]]);
+  const feeds = (state: FideCliFeedState) => new Map([["nightly", state]] as const);
 
   it("keeps upstream's target for stock T3 servers whatever the feed says", () => {
     expect(
