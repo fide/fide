@@ -121,6 +121,8 @@ import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
+import { FideImportDivider } from "~/fide/FideImportDivider";
+import { importBoundary, type ImportRun } from "~/fide/importBoundary";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
@@ -352,6 +354,7 @@ interface MessagesTimelineProps {
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ServerProviderSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
+  importedRuns?: readonly ImportRun[] | undefined;
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
@@ -468,6 +471,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   workspaceRoot,
   skills = EMPTY_TIMELINE_SKILLS,
   runs: runsProp,
+  importedRuns,
   anchorMessageId,
   onAnchorReady,
   onAnchorSizeChanged,
@@ -1731,6 +1735,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           ))
       : null;
+  const boundary = importedRuns && citationThreadRef ? importBoundary(importedRuns, rows) : null;
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
@@ -1747,7 +1752,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            {boundary?.rowId === item.id && citationThreadRef ? (
+              <FideImportDivider threadRef={citationThreadRef} boundary={boundary}>
+                <TimelineRowContent row={item} />
+              </FideImportDivider>
+            ) : (
+              <TimelineRowContent row={item} />
+            )}
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1758,6 +1769,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     rowCount: rows.length,
     sharedState,
     gapRowsKey,
+    boundary,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
   const timelineListFooter = (
@@ -1767,6 +1779,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
       status={footerStatus}
     >
       {gapControls(null)}
+      {boundary?.rowId === null && citationThreadRef ? (
+        <div className="chat-content-lane">
+          <FideImportDivider threadRef={citationThreadRef} boundary={boundary} />
+        </div>
+      ) : null}
       {footer}
       {unmatchedPendingApprovals.length > 0 ? (
         <TimelineRowCtx value={sharedState}>

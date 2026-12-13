@@ -10,13 +10,17 @@ const threadOrigin = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, 
   tag: WS_METHODS.fideT3ImportThreadOrigin,
 });
 
-export function FideT3ImportedLabel({ threadRef }: { threadRef: ScopedThreadRef }) {
+export function useT3Imported(threadRef: ScopedThreadRef) {
   const { environmentId, threadId } = threadRef;
   const supported =
     useServerConfigs().get(environmentId)?.environment.capabilities.fideT3Import === true;
   const origin = useEnvironmentQuery(
     supported ? threadOrigin({ environmentId, input: { threadId } }) : null,
   );
-  if (origin.data !== true) return null;
+  return origin.data === true;
+}
+
+export function FideT3ImportedLabel({ threadRef }: { threadRef: ScopedThreadRef }) {
+  if (!useT3Imported(threadRef)) return null;
   return <p className="px-4.5 pt-3 text-xs text-muted-foreground">Imported from T3 Code</p>;
 }

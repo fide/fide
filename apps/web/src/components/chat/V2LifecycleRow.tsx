@@ -751,7 +751,7 @@ export function HandoffRow(props: {
   );
 }
 
-function HandoffEndpoint(props: {
+export function HandoffEndpoint(props: {
   readonly entries: ReadonlyArray<ProviderInstanceEntry>;
   readonly instanceId: ProviderInstanceId;
   readonly model?: string | undefined;
