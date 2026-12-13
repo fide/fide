@@ -13,10 +13,16 @@ import * as Result from "effect/Result";
 
 import type { InstalledPlugin } from "./PluginRecord.ts";
 
+type ReadView = (
+  plugin: string,
+  server: string,
+  uri: string,
+) => Effect.Effect<string, FidePluginError>;
 type CallTool = (
   plugin: string,
   toolName: string,
   args: Readonly<Record<string, unknown>>,
+  viewServer?: string,
 ) => Effect.Effect<FidePluginsCallToolResult, FidePluginError>;
 
 /** A hook's tool call on its plugin's server; the tool need not be among the server's picked tools. */
@@ -84,6 +90,8 @@ export class PluginToolCatalog extends Context.Service<
     readonly authNoticesForProject: (projectId: ProjectId) => readonly PluginServerAuthNotice[];
     readonly setRetryHandler: (handler: (pluginName?: string) => Effect.Effect<void>) => void;
     readonly retry: (pluginName?: string) => Effect.Effect<void>;
+    readonly setReadViewHandler: (handler: ReadView | undefined) => void;
+    readonly readView: ReadView;
     readonly setCallToolHandler: (handler: CallTool | undefined) => void;
     readonly callTool: CallTool;
     readonly setCallHookToolHandler: (handler: CallHookTool | undefined) => void;
@@ -105,6 +113,7 @@ export class PluginToolCatalog extends Context.Service<
     let snapshot: ReadonlyMap<ProjectId, readonly PluginToolSummary[]> = new Map();
     let runtime: PluginRuntimeSnapshot = emptyRuntimeSnapshot;
     let retryHandler: (pluginName?: string) => Effect.Effect<void> = () => Effect.void;
+    let readViewHandler: ReadView | undefined;
     let callToolHandler: CallTool | undefined;
     let callHookToolHandler: CallHookTool | undefined;
     let syncHandler: () => Effect.Effect<void> = () => Effect.void;
@@ -159,15 +168,30 @@ export class PluginToolCatalog extends Context.Service<
       retry: Effect.fn("PluginToolCatalog.retry")(function* (pluginName?: string) {
         return yield* retryHandler(pluginName);
       }),
+      setReadViewHandler: (handler) => {
+        readViewHandler = handler;
+      },
+      readView: Effect.fn("PluginToolCatalog.readView")(
+        (plugin: string, server: string, uri: string) =>
+          readViewHandler
+            ? readViewHandler(plugin, server, uri)
+            : Effect.fail(
+                new FidePluginError({ message: "Plugin MCP connections are unavailable." }),
+              ),
+      ),
       setCallToolHandler: (handler) => {
         callToolHandler = handler;
       },
-      callTool: Effect.fn("PluginToolCatalog.callTool")(function* (plugin, toolName, args) {
-        if (callToolHandler === undefined) {
-          return yield* new FidePluginError({ message: "Plugin MCP connections are unavailable." });
-        }
-        return yield* callToolHandler(plugin, toolName, args);
-      }),
+      callTool: Effect.fn("PluginToolCatalog.callTool")(
+        function* (plugin, toolName, args, viewServer) {
+          if (callToolHandler === undefined) {
+            return yield* new FidePluginError({
+              message: "Plugin MCP connections are unavailable.",
+            });
+          }
+          return yield* callToolHandler(plugin, toolName, args, viewServer);
+        },
+      ),
       setCallHookToolHandler: (handler) => {
         callHookToolHandler = handler;
       },

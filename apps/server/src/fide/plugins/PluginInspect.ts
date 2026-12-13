@@ -158,14 +158,14 @@ const listReadableFiles = (
     catch: () => new FidePluginError({ message: "Could not list files for inspection." }),
   });
 
-const readUtf8Bounded = (fileReal: string, displayPath: string) =>
+const readUtf8Bounded = (fileReal: string, displayPath: string, limit = MAX_READ_BYTES) =>
   Effect.tryPromise({
     try: async () => {
       const stat = await NodeFSP.stat(fileReal);
       if (!stat.isFile()) {
         throw new Error("Target is not a regular file.");
       }
-      const bytesToRead = Math.min(stat.size, MAX_READ_BYTES);
+      const bytesToRead = Math.min(stat.size, limit);
       const handle = await NodeFSP.open(fileReal, "r");
       let buffer: Buffer;
       try {
@@ -186,7 +186,7 @@ const readUtf8Bounded = (fileReal: string, displayPath: string) =>
         path: displayPath,
         content: buffer.toString("utf8"),
         size: stat.size,
-        truncated: stat.size > MAX_READ_BYTES,
+        truncated: stat.size > limit,
       };
     },
     catch: (cause) =>
@@ -216,6 +216,20 @@ const resolveInsideRoot = Effect.fn("PluginInspect.resolveInsideRoot")(function*
     return yield* failInspect("File leads outside the inspected folder.");
   }
   return { resolved, displayPath: toPosixPath(NodePath.relative(rootReal, resolved)) };
+});
+
+export const readViewHtml = Effect.fn("PluginInspect.readViewHtml")(function* (
+  root: string,
+  entry: string,
+  limit: number,
+) {
+  const folder = yield* safeRealpath(root);
+  const { resolved, displayPath } = yield* resolveInsideRoot(folder, entry);
+  if (displayPath !== entry || !entry.startsWith("views/"))
+    return yield* failInspect("View entries must be regular files inside views/ without symlinks.");
+  const file = yield* readUtf8Bounded(resolved, displayPath, limit);
+  if (file.truncated) return yield* failInspect("View exceeds the 2 MiB limit.");
+  return file.content;
 });
 
 /** Lists readable files inside an installed plugin's root directory. */

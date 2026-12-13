@@ -1498,3 +1498,45 @@ it("reports hook tools a connected server does not offer", () => {
     "offers no tools",
   );
 });
+
+const viewFiles = (views: readonly unknown[]) => ({
+  "plugin.json": json({
+    $schema: pluginSchema,
+    name: "board",
+    extensions: { "work.fide": { views } },
+  }),
+  "views/index.html": "<p>Board</p>",
+});
+const board = { id: "tasks", title: "Tasks", source: { entry: "views/index.html" } };
+it.effect("loads a bundled view without installing an MCP server", () =>
+  run(
+    Effect.gen(function* () {
+      const folder = yield* fixture(viewFiles([board]));
+      const definition = yield* readPluginFolder(folder);
+      assert.deepEqual(definition.views, [board]);
+      assert.deepEqual(definition.mcpServers, []);
+    }),
+  ),
+);
+it.effect("rejects invalid or ambiguous view declarations", () =>
+  run(
+    Effect.gen(function* () {
+      for (const views of [
+        [board, board],
+        ...[
+          "views/../a.html",
+          "/views/index.html",
+          "views/missing.html",
+          "views/%2e%2e/x.html",
+        ].map((entry) => [{ ...board, source: { entry } }]),
+        [{ ...board, source: { server: "missing", resourceUri: "ui://a" } }],
+        [{ ...board, actions: ["admin"] }],
+        [{ ...board, csp: { connectDomains: ["https://host/path"] } }],
+        [{ ...board, openingTool: { name: "delete", arguments: {} } }],
+      ]) {
+        const result = yield* failure(viewFiles(views));
+        assert.include(result.message, "views");
+      }
+    }),
+  ),
+);

@@ -1,10 +1,12 @@
 import {
   FIDE_PLUGIN_HOOK_EVENTS,
   FidePluginHook,
+  FidePluginView,
   FidePluginInputSpec,
   type FidePluginExecutionTier,
   type FidePluginSkippedItem,
 } from "@t3tools/contracts";
+import { readMcpAppCsp } from "@t3tools/shared/mcpApp";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -141,6 +143,7 @@ const FideServerAuth = Schema.Struct({
 
 const FideExtension = Schema.Struct({
   inputs: Schema.optionalKey(Schema.Record(Schema.String, InputSpec)),
+  views: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   // Each entry is checked against `FidePluginHook` below, so a bad one gets its own message.
   hooks: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   mcpServers: Schema.optionalKey(
@@ -284,6 +287,7 @@ export interface PluginDefinition {
   /** Optional OAuth overrides from `extensions["work.fide"]` or Claude `.mcp.json` `oauth`, per server. */
   readonly serverAuth: Readonly<Record<string, PluginServerAuth>>;
   /** Hooks from `extensions["work.fide"].hooks`, as written, for servers this plugin declares. */
+  readonly views?: readonly FidePluginView[];
   readonly hooks: readonly FidePluginHook[];
   readonly skipped: readonly FidePluginSkippedItem[];
   readonly warnings: readonly string[];
@@ -915,6 +919,58 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
     }
   }
 
+  const views: FidePluginView[] = [];
+  for (const [index, raw] of (fideExtension.views ?? []).entries()) {
+    const where = `extensions["work.fide"].views[${index}]`;
+    const view = yield* decode(FidePluginView, manifestFile, raw, "error", where);
+    if (views.some((other) => other.id === view.id))
+      return yield* fail(manifestFile, `${where} repeats view id "${view.id}"`);
+    if (view.csp) {
+      const checked = readMcpAppCsp(view.csp);
+      for (const field of ["connectDomains", "resourceDomains"] as const) {
+        const domains = view.csp[field];
+        if (
+          domains &&
+          (domains.length !== checked?.[field]?.length ||
+            domains.some((domain) => !domain.startsWith("https://")))
+        ) {
+          return yield* fail(
+            manifestFile,
+            `${where}.csp.${field} requires 1–32 HTTPS origins without paths`,
+          );
+        }
+      }
+    }
+    if ("server" in view.source) {
+      if (!serversByName.has(view.source.server))
+        return yield* fail(
+          manifestFile,
+          `${where} names an unknown MCP resource server "${view.source.server}"`,
+        );
+    } else if (!(yield* exists(at(view.source.entry)))) {
+      return yield* fail(
+        manifestFile,
+        `${where} is missing ${view.source.entry}. Build the view before installing.`,
+      );
+    }
+    const names = new Set<string>();
+    for (const tool of view.tools ?? []) {
+      if (names.has(tool.name))
+        return yield* fail(manifestFile, `${where} repeats tool name "${tool.name}"`);
+      if (
+        (tool.plugin === undefined || tool.plugin === manifest.name) &&
+        !serversByName.has(tool.connection)
+      )
+        return yield* fail(
+          manifestFile,
+          `${where} names an unknown MCP server "${tool.connection}". Specify its owning plugin or declare it in mcp.json.`,
+        );
+      names.add(tool.name);
+    }
+    if (view.openingTool && !names.has(view.openingTool.name))
+      return yield* fail(manifestFile, `${where}.openingTool must name a requested tool`);
+    views.push(view);
+  }
   const hooks: FidePluginHook[] = [];
   const hooksSource = `extensions["${fideExtensionKey}"].hooks`;
   for (const [index, raw] of (fideExtension.hooks ?? []).entries()) {
@@ -1296,6 +1352,29 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
     }
   }
 
+  const generatedDirs = [
+    "node_modules",
+    ".vite",
+    ".turbo",
+    ".next",
+    ".cache",
+    "__pycache__",
+    ".venv",
+    "venv",
+  ];
+  const presentGeneratedDirs: string[] = [];
+  for (const dir of generatedDirs) {
+    const info = yield* fs.stat(at(dir)).pipe(Effect.option);
+    if (info._tag === "Some" && info.value.type === "Directory") {
+      presentGeneratedDirs.push(dir);
+    }
+  }
+  if (presentGeneratedDirs.length > 0) {
+    warnings.push(
+      `Plugin folder contains generated directories (${presentGeneratedDirs.join(", ")}) that are usually gitignored and left out of published plugins.`,
+    );
+  }
+
   const executionTier: FidePluginExecutionTier =
     hasSkillScripts || mcpServers.some((server) => server.transport === "stdio")
       ? "local-code"
@@ -1316,6 +1395,7 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
     serverHeaders,
     serverUrls,
     serverAuth,
+    ...(views.length ? { views } : {}),
     hooks,
     skipped,
     warnings,

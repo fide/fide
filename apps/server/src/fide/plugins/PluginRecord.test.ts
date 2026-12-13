@@ -725,3 +725,89 @@ it.effect("holds an edited folder manifest's new hook until the user approves it
     }),
   ),
 );
+
+it.effect(
+  "persists reviewed views by project and invalidates access when capabilities change",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { base, record } = yield* setup;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* writePlugin("dice");
+        yield* fs.makeDirectory(path.join(root, "views"));
+        const html = path.join(root, "views/index.html");
+        yield* fs.writeFileString(html, "<p>Dice</p>");
+        const manifest = (tools: string[]) =>
+          fs.writeFileString(
+            path.join(root, "plugin.json"),
+            JSON.stringify({
+              $schema: pluginSchema,
+              name: "dice",
+              extensions: {
+                "work.fide": {
+                  views: [
+                    {
+                      id: "roller",
+                      title: "Dice",
+                      source: { entry: "views/index.html" },
+                      tools: tools.map((name) => ({ plugin: "other", connection: "server", name })),
+                    },
+                  ],
+                },
+              },
+            }),
+          );
+        yield* manifest(["roll"]);
+        yield* record.install({ root, enabledProjectIds: [projectA], approveViews: true });
+        const reopened = (yield* makeRecord(base)).record;
+        const read = Effect.map(reopened.list(), (plugins) => plugins[0]!);
+        const reviewed = yield* read;
+        const fingerprint = reviewed.viewFingerprint!;
+        assert.isString(fingerprint);
+        assert.equal(reviewed.viewGrants?.[projectA], fingerprint);
+        const target = { name: "dice", projectId: projectB };
+        yield* reopened.setProjectEnabled({ ...target, enabled: true });
+        assert.isUndefined((yield* read).viewGrants?.[projectB]);
+        yield* reopened.setProjectEnabled({
+          ...target,
+          enabled: true,
+          viewFingerprint: fingerprint,
+        });
+        assert.equal((yield* read).viewGrants?.[projectB], fingerprint);
+        yield* reopened.setProjectEnabled({ ...target, enabled: false });
+        assert.isUndefined((yield* read).viewGrants?.[projectB]);
+        yield* fs.writeFileString(html, "<p>Custom dice</p>");
+        assert.equal((yield* read).viewFingerprint, fingerprint);
+        yield* manifest(["roll", "flip"]);
+        const changed = yield* read;
+        assert.notEqual(changed.viewFingerprint, changed.viewGrants?.[projectA]);
+        yield* failureOf(
+          reopened.setProjectEnabled({ ...target, enabled: true, viewFingerprint: fingerprint }),
+        );
+      }),
+    ),
+);
+
+it("warns when a plugin folder contains generated dependency or cache directories without blocking install", () =>
+  run(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { record } = yield* setup;
+      const root = yield* writePlugin("dice");
+      yield* fs.makeDirectory(path.join(root, "node_modules", "react"), { recursive: true });
+      yield* fs.makeDirectory(path.join(root, ".vite"), { recursive: true });
+
+      const installed = yield* record.install({ root, enabledProjectIds: [projectA] });
+      assert.isTrue(Result.isSuccess(installed.definition));
+      if (Result.isSuccess(installed.definition)) {
+        assert.isTrue(
+          installed.definition.success.warnings.some(
+            (warning) => warning.includes("node_modules") && warning.includes(".vite"),
+          ),
+        );
+      }
+    }),
+  ),
+);

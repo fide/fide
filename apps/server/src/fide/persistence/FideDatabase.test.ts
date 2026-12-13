@@ -16,6 +16,7 @@ import * as ServerConfig from "../../config.ts";
 import { initializeV2Database } from "../../persistence/initializeV2Database.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as FideDatabase from "./FideDatabase.ts";
+import initial from "./Migrations/001_FideInitial.ts";
 import {
   fideMigrationHead,
   fideMigrationManifest,
@@ -75,7 +76,7 @@ it.effect("migrates a fresh file and records the manifest", () =>
         const { sql } = yield* FideDatabase.FideDatabase;
         assert.deepStrictEqual(yield* tableNames, FIDE_TABLES);
         assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
-        assert.strictEqual(fideMigrationHead, 1);
+        assert.strictEqual(fideMigrationHead, 2);
         const columns = yield* sql<{ name: string }>`PRAGMA table_info(t3_import_threads)`;
         assert.include(
           columns.map((column) => column.name),
@@ -254,4 +255,24 @@ it.effect("migrates an in-memory database", () =>
     const { sql } = yield* FideDatabase.FideDatabase;
     assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
   }).pipe(Effect.provide(FideDatabase.layerMemory)),
+);
+
+it.effect("preserves existing project enablement without silently granting view permissions", () =>
+  withTempDir((dir) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* makeRunFideMigrations([[1, "FideInitial", initial]]);
+      yield* sql`INSERT INTO plugins (name, root, inputs_json, enabled_project_ids_json, installed_at)
+        VALUES ('dice', '/dice', '{}', '["project-a"]', 'previous')`;
+      yield* runFideMigrations;
+      const [dice] = yield* sql<{
+        readonly view_grants_json: string;
+        readonly enabled_project_ids_json: string;
+      }>`SELECT view_grants_json, enabled_project_ids_json FROM plugins WHERE name='dice'`;
+      assert.strictEqual(dice?.enabled_project_ids_json, '["project-a"]');
+      assert.strictEqual(dice?.view_grants_json, "{}");
+    }).pipe(
+      Effect.provide(NodeSqliteClient.layer({ filename: NodePath.join(dir, "upgrade.sqlite") })),
+    ),
+  ),
 );

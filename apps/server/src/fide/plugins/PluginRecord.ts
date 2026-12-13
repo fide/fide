@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Streaming SHA-256 folder digest for install verification.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Streaming SHA-256 folder digest for install verification.
 import * as NodeCrypto from "node:crypto";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Equal from "effect/Equal";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -62,6 +63,8 @@ const PluginRow = Schema.Struct({
   source_json: Schema.NullOr(Schema.fromJsonString(FidePluginSource)),
   digest: Schema.NullOr(Schema.String),
   version: Schema.NullOr(Schema.String),
+  view_grants_json: Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+  connection_revision: Schema.NullOr(Schema.String),
   approved_hooks_fingerprint: Schema.NullOr(Schema.String),
   inputs_json: Schema.fromJsonString(Schema.Record(Schema.String, InputValue)),
   enabled_project_ids_json: Schema.fromJsonString(Schema.Array(ProjectId)),
@@ -76,6 +79,8 @@ interface StoredPlugin {
   readonly source?: FidePluginSource;
   readonly digest?: string;
   readonly version?: string;
+  readonly viewGrants?: Readonly<Record<string, string>>;
+  readonly connectionRevision?: string;
   readonly approvedHooksFingerprint?: string;
   readonly inputs: InputValues;
   readonly enabledProjectIds: ReadonlyArray<ProjectId>;
@@ -93,6 +98,8 @@ const fromPluginRow = (row: typeof PluginRow.Type): StoredPlugin => ({
   ...(row.approved_hooks_fingerprint === null
     ? {}
     : { approvedHooksFingerprint: row.approved_hooks_fingerprint }),
+  viewGrants: row.view_grants_json,
+  ...(row.connection_revision === null ? {} : { connectionRevision: row.connection_revision }),
   inputs: row.inputs_json,
   enabledProjectIds: row.enabled_project_ids_json,
   ...(row.disabled_tools_json === null ? {} : { disabledTools: row.disabled_tools_json }),
@@ -107,6 +114,8 @@ const toPluginRow = (plugin: StoredPlugin): typeof PluginRow.Type => ({
   digest: plugin.digest ?? null,
   version: plugin.version ?? null,
   approved_hooks_fingerprint: plugin.approvedHooksFingerprint ?? null,
+  view_grants_json: plugin.viewGrants ?? {},
+  connection_revision: plugin.connectionRevision ?? null,
   inputs_json: plugin.inputs,
   enabled_project_ids_json: plugin.enabledProjectIds,
   disabled_tools_json: plugin.disabledTools ?? null,
@@ -142,6 +151,7 @@ export const hooksFingerprint = (hooks: ReadonlyArray<FidePluginHook>): string |
         .digest("hex")}`;
 
 export interface InstalledPlugin extends StoredPlugin {
+  readonly viewFingerprint?: string;
   /** Fingerprint of the hooks the manifest declares now; undefined when it declares none. */
   readonly hooksFingerprint: string | undefined;
   /** The manifest declares hooks that differ from what the user approved, so none run. */
@@ -151,6 +161,51 @@ export interface InstalledPlugin extends StoredPlugin {
   /** Re-read from the folder; fails when the folder is missing, moved, or no longer valid. */
   readonly definition: Result.Result<PluginDefinition, PluginManifestError>;
 }
+
+// Bind the review to declared privileges and actual installations. Rebuilding HTML or
+// changing a display title alone must not invalidate a project's grants.
+const viewFingerprint = (plugin: InstalledPlugin, plugins: readonly InstalledPlugin[]) => {
+  if (Result.isFailure(plugin.definition)) return undefined;
+  const views = plugin.definition.success.views;
+  if (!views?.length) return undefined;
+  const connection = (owner: string, name: string) => {
+    const target = owner === plugin.name ? plugin : plugins.find((p) => p.name === owner);
+    if (!target || Result.isFailure(target.definition)) return [owner, name, null];
+    const def = target.definition.success;
+    return [
+      owner,
+      name,
+      target.installedAt,
+      target.connectionRevision,
+      def.mcpServers.find((server) => server.name === name),
+      def.serverUrls[name],
+      def.serverHeaders[name],
+      def.serverEnv[name],
+      def.serverAuth[name],
+      def.inputs,
+    ];
+  };
+  const capabilities = views
+    .map((view) =>
+      JSON.stringify({
+        id: view.id,
+        source: view.source,
+        resource: "server" in view.source ? connection(plugin.name, view.source.server) : undefined,
+        tools: view.tools
+          ?.map((tool) =>
+            JSON.stringify([tool.name, connection(tool.plugin ?? plugin.name, tool.connection)]),
+          )
+          .toSorted(),
+        actions: view.actions?.toSorted(),
+        csp: view.csp,
+        opening: view.openingTool,
+      }),
+    )
+    .toSorted();
+  return NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([plugin.installedAt, capabilities]))
+    .digest("hex");
+};
 
 /** A plugin's hooks for one project, as the dispatcher needs them. */
 export interface ProjectPluginHooks {
@@ -400,11 +455,15 @@ export class PluginRecord extends Context.Service<
       readonly enabledProjectIds?: ReadonlyArray<ProjectId>;
       /** The user reviewed the plugin's hooks as part of installing; agents leave them for review. */
       readonly approveHooks?: boolean;
+      readonly approveViews?: boolean;
       /** For agents: refuse secret values and install without required secrets. */
       readonly withoutSecrets?: boolean;
     }) => Effect.Effect<InstalledPlugin, PluginError>;
     readonly uninstall: (name: string) => Effect.Effect<void, PluginError>;
+    readonly connectionChanged: (name: string) => Effect.Effect<void, PluginError>;
     readonly setProjectEnabled: (input: {
+      readonly viewFingerprint?: string;
+      readonly reviewOnly?: boolean;
       readonly name: string;
       readonly projectId: ProjectId;
       readonly enabled: boolean;
@@ -480,10 +539,10 @@ export class PluginRecord extends Context.Service<
         execute: (row) => sql`
           INSERT INTO plugins (
             name, root, source_json, digest, version, approved_hooks_fingerprint, inputs_json,
-            enabled_project_ids_json, disabled_tools_json, tool_overrides_json, installed_at
+            view_grants_json, connection_revision, enabled_project_ids_json, disabled_tools_json, tool_overrides_json, installed_at
           ) VALUES (
             ${row.name}, ${row.root}, ${row.source_json}, ${row.digest}, ${row.version},
-            ${row.approved_hooks_fingerprint}, ${row.inputs_json}, ${row.enabled_project_ids_json},
+            ${row.approved_hooks_fingerprint}, ${row.inputs_json}, ${row.view_grants_json}, ${row.connection_revision}, ${row.enabled_project_ids_json},
             ${row.disabled_tools_json}, ${row.tool_overrides_json}, ${row.installed_at}
           )
         `,
@@ -498,6 +557,8 @@ export class PluginRecord extends Context.Service<
             version = ${row.version},
             approved_hooks_fingerprint = ${row.approved_hooks_fingerprint},
             inputs_json = ${row.inputs_json},
+            view_grants_json = ${row.view_grants_json},
+            connection_revision = ${row.connection_revision},
             enabled_project_ids_json = ${row.enabled_project_ids_json},
             disabled_tools_json = ${row.disabled_tools_json},
             tool_overrides_json = ${row.tool_overrides_json},
@@ -623,11 +684,40 @@ export class PluginRecord extends Context.Service<
           : Effect.succeed(stored);
       };
 
+      const currentViewFingerprint = Effect.fn("PluginRecord.currentViewFingerprint")(function* (
+        plugin: InstalledPlugin,
+        stored: readonly StoredPlugin[],
+      ) {
+        if (Result.isFailure(plugin.definition)) return undefined;
+        const owners = new Set(
+          plugin.definition.success.views?.flatMap(
+            (v) => v.tools?.map((t) => t.plugin ?? plugin.name) ?? [],
+          ),
+        );
+        const dependencies = yield* Effect.forEach(
+          stored.filter((p) => p.name !== plugin.name && owners.has(p.name)),
+          withDefinition,
+        );
+        return viewFingerprint(plugin, dependencies);
+      });
+
       return PluginRecord.of({
+        connectionChanged: Effect.fn("PluginRecord.connectionChanged")(function* (name) {
+          yield* lock.withPermits(1)(
+            Effect.gen(function* () {
+              const stored = yield* find(yield* load, name);
+              yield* update({ ...stored, connectionRevision: NodeCrypto.randomUUID() });
+            }),
+          );
+        }),
         changes: Stream.fromPubSub(changed),
         list: Effect.fn("PluginRecord.list")(function* () {
           const plugins = yield* lock.withPermits(1)(load);
-          return yield* Effect.forEach(plugins, withDefinition);
+          const installed = yield* Effect.forEach(plugins, withDefinition);
+          return installed.map((plugin) => {
+            const fingerprint = viewFingerprint(plugin, installed);
+            return fingerprint ? { ...plugin, viewFingerprint: fingerprint } : plugin;
+          });
         }),
 
         install: Effect.fn("PluginRecord.install")(function* (input) {
@@ -676,11 +766,26 @@ export class PluginRecord extends Context.Service<
                 enabledProjectIds: [...new Set(input.enabledProjectIds ?? [])],
                 installedAt: DateTime.formatIso(yield* DateTime.now),
               };
+              const fingerprint =
+                input.approveViews && definition.views?.length
+                  ? yield* currentViewFingerprint(
+                      toInstalled(stored, Result.succeed(definition), secret),
+                      plugins,
+                    )
+                  : undefined;
+              const reviewed = fingerprint
+                ? {
+                    ...stored,
+                    viewGrants: Object.fromEntries(
+                      stored.enabledProjectIds.map((id) => [id, fingerprint]),
+                    ),
+                  }
+                : stored;
               yield* writeSecrets(definition.name, secret);
-              yield* insert(stored).pipe(
+              yield* insert(reviewed).pipe(
                 Effect.onError(() => removeSecrets(definition.name).pipe(Effect.ignore)),
               );
-              return toInstalled(stored, Result.succeed(definition), secret);
+              return toInstalled(reviewed, Result.succeed(definition), secret);
             }),
           );
         }),
@@ -703,7 +808,15 @@ export class PluginRecord extends Context.Service<
                   ...(input.clearInputs === undefined ? {} : { clearInputs: input.clearInputs }),
                 },
               );
-              const next: StoredPlugin = { ...stored, inputs: plain };
+              const next: StoredPlugin = {
+                ...stored,
+                inputs: plain,
+                ...(!Equal.equals(secret, existingSecrets) ||
+                (definition.mcpServers.some((server) => server.transport !== "stdio") &&
+                  !Equal.equals(plain, stored.inputs))
+                  ? { connectionRevision: NodeCrypto.randomUUID() }
+                  : {}),
+              };
               yield* writeSecrets(stored.name, secret);
               yield* update(next).pipe(
                 Effect.onError(() =>
@@ -815,9 +928,32 @@ export class PluginRecord extends Context.Service<
                 readSecrets(stored.name),
               ]);
               if (input.enabled && Result.isFailure(definition)) return yield* definition.failure;
+              if (
+                input.reviewOnly &&
+                (!input.enabled ||
+                  !input.viewFingerprint ||
+                  !stored.enabledProjectIds.includes(input.projectId))
+              )
+                return yield* new PluginRecordError({
+                  problem: "This plugin is no longer enabled for the project.",
+                });
+              const grants = new Map(Object.entries(stored.viewGrants ?? {}));
+              if (!input.enabled) grants.delete(input.projectId);
+              else if (input.viewFingerprint) {
+                const actual = yield* currentViewFingerprint(
+                  toInstalled(stored, definition, storedSecrets),
+                  plugins,
+                );
+                if (actual !== input.viewFingerprint)
+                  return yield* new PluginRecordError({
+                    problem: "Plugin permissions changed. Reopen the view to review them.",
+                  });
+                grants.set(input.projectId, actual);
+              }
               const others = stored.enabledProjectIds.filter((id) => id !== input.projectId);
               const next: StoredPlugin = {
                 ...stored,
+                viewGrants: Object.fromEntries(grants),
                 enabledProjectIds: input.enabled ? [...others, input.projectId] : others,
               };
               yield* update(next);

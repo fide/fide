@@ -913,6 +913,10 @@ export class PluginOAuth extends Context.Service<
               : undefined;
           const scope = tokens.scope ?? flow.scope;
           const key = grantKey(flow.server, flow.url);
+          // A new sign-in can select another account. Token refreshes keep the same grant.
+          yield* record
+            .connectionChanged(flow.plugin)
+            .pipe(Effect.mapError((e) => fail(e.message)));
           yield* updateGrant(flow.plugin, key, (existing) => ({
             server: flow.server,
             url: flow.url,
