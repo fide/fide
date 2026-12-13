@@ -9,7 +9,7 @@ Plugins add skills and MCP tools your agents can use. You install a plugin on an
 1. Open **Settings → Tools** in Fide (on the **Plugins** tab)—or open **Tools** in a thread's right panel—and select **Install a plugin**.
 2. Choose the target environment and select **Next**.
 3. Choose a source (GitHub is selected by default; **Browse example plugins** loads the [example plugins](https://github.com/ChrisLally/fide-plugins) catalog in one click): paste a GitHub plugin folder URL, paste a GitHub repository URL (or pick a local folder) containing `marketplace.json`, `.claude-plugin/marketplace.json`, or `.cursor-plugin/marketplace.json` to pick from its plugins, pick a local plugin folder on that environment, or copy an installed plugin or folder from another connected environment. When copying from another environment, Fide transfers a portable bundle and pre-fills non-secret settings—secrets are never copied and must be saved on the destination. For private GitHub repos, the environment fetches using its own GitHub access.
-4. Select **Next**, review the execution tier (**No local code** vs. **Runs local code**), the skills, MCP servers, and any declared hooks the plugin adds, and any skipped components, pick the projects that should start with it enabled, and select **Install**.
+4. Select **Next**, review the execution tier (**No local code** vs. **Runs local code**), the skills, MCP servers, view permissions and any declared hooks the plugin adds, and any skipped components, pick the projects that should start with it enabled, and select **Install**.
 
 > An agent in a thread with full access can also list, install, turn on or off, and remove plugins for you. Agents never handle secrets: a plugin that needs one installs without it, and its tools report the missing value until you save it in **Settings → Tools**.
 
@@ -27,6 +27,22 @@ Some plugins ask for settings, such as a mode choice or an API key, when you ins
 - Each environment installs one version of a plugin, and every project that enables it shares that version and the environment's saved settings.
 - If a project needs a configuration the plugin does not offer, turn the plugin off for that project and configure a standalone MCP server instead.
 - Turning off a plugin removes both its MCP tools and its skills from that project.
+
+## Open a plugin view
+
+In a saved thread on the web or desktop, select a view below **Tools** in the empty surface panel or its **+** menu. You can also search the command palette for the view title. The plugin must be enabled for that thread’s project. Resize, expand or close its tab like any other surface. Fide remembers open tabs separately for each thread on this device.
+
+For example, enable **Dice** in a project on an environment with Node.js. Open **Dice & coins**, choose a count and select **Roll dice** or **Flip coins**. Each click runs the selected tool without a separate approval. Leave **Sides per die** on **Plugin default** to use the setting from Dice.
+
+Review **View permissions** when you install a plugin or turn it on for a project. Enabling it grants the listed access for everyone who can use that plugin in that project on this environment. Each view can use only its own declared tools. Turn the plugin off for the project in **Tools** to revoke access.
+
+Existing installations and plugins enabled by an agent may show **Allow for this project** when you first open a view. Review the list again if the requested permissions or connection change. Changing a view’s styling alone keeps your approval.
+
+A view can open another thread in this project or prepare an unsent draft if you granted those actions. Sending a message to an agent still requires confirmation. Fide also asks before running a tool automatically on tab open or restore.
+
+Right-click a plugin view tab to **Reload**, toggle **Auto-reload on rebuild**, **Edit with agent**, or **Show plugin files**. Selecting **Edit with agent** keeps the view open beside your conversation, grants the current thread write access to the installed plugin folder, turns on auto-reload for that tab, and prefills the composer so you can describe the change you want. When the rebuilt HTML changes, tabs with auto-reload refresh automatically (keeping the previous working view if a build fails), while other open tabs show a **Reload** banner; if `plugin.json` changes capabilities, Fide returns to permission review. Local-folder installs edit that source folder in place, and all projects using the installation share the changes. Keep a backup before uninstalling or replacing the plugin. You don’t need a Git fork.
+
+Turning a tool off for agents leaves authorized views working. Approving a view gives no new permissions to agents or hooks. To stop a view from using a plugin connection, disable the source plugin for the project. If a connection needs sign-in or a tool is missing, check **Tools** and retry.
 
 ## Plugin hooks
 

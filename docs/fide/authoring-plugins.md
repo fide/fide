@@ -99,6 +99,53 @@ Each key must match a server name declared in `mcp.json`:
 - `tools`: optional allowlist of MCP tool names exposed to agents. Omit to expose all tools from that server.
 - `auth`: optional OAuth metadata for remote servers (`clientId`, `clientSecret`, `scopes`, `authServerMetadataUrl`). Omit when standard RFC 9728/8414 discovery and dynamic client registration apply.
 
+### `views`
+
+A view opens in a thread tab independently of a tool result. Start with a self-contained HTML file at `views/index.html`. Include scripts and styles inline. A bundled view can omit `mcp.json` entirely.
+
+For React and Vite, see the [Dice plugin](https://github.com/ChrisLally/fide-plugins/tree/main/dice). Keep your package manifest, lockfile, source and Vite config inside the plugin folder so someone can rebuild it independently. Add `vite-plugin-singlefile` as a development dependency and use a dedicated output directory.
+
+```ts
+import { defineConfig } from "vite";
+import { viteSingleFile } from "vite-plugin-singlefile";
+
+export default defineConfig({
+  plugins: [viteSingleFile()],
+  publicDir: false,
+  build: { outDir: "views" },
+});
+```
+
+Run `pnpm build` with a `build` script of `vite build`. Check that the result is one self-contained document, including fonts and images. Vite clears the output folder during a build. Ship `views/index.html` with `plugin.json` and leave out `node_modules`. Including editable source and an `AGENTS.md` with rebuild instructions (including an `npx pnpm@<version>` fallback when `pnpm` is not installed) lets users customize the view with an agent beside the open tab while Fide reloads the rebuilt HTML. Fide opens the published HTML without running a package install or build.
+
+This example goes under `extensions["work.fide"]`. It calls two servers declared in the Dice plugin’s `mcp.json`.
+
+```json
+{
+  "views": [
+    {
+      "id": "roller",
+      "title": "Dice & coins",
+      "source": { "entry": "views/index.html" },
+      "tools": [
+        { "connection": "dice", "name": "roll" },
+        { "connection": "coin", "name": "flip" }
+      ]
+    }
+  ]
+}
+```
+
+For an MCP App served by your own server, use `"source": { "server": "board", "resourceUri": "ui://board/tasks" }` and declare `board` in `mcp.json`. Return the HTML as a text resource with MIME type `text/html;profile=mcp-app`. Keep either kind of document below 2 MiB. Fide sandboxes scripts and blocks external resources and network requests by default. If needed, declare HTTPS origins in `csp.resourceDomains` for scripts and assets or `csp.connectDomains` for requests. Fide lists those origins in the project’s view permissions.
+
+- Use the MCP Apps initialization handshake. Apply `hostContext.styles.variables` and handle `ui/notifications/host-context-changed` for live theme and size changes.
+- Request each tool by its exact name, unique within the view. Omit `plugin` for your own server. A separate plugin can reuse the same roll tool with `{"plugin":"dice","connection":"dice","name":"roll"}` when both plugins are enabled in the same project. Required tools must be available when the view opens. Add `"optional": true` to handle a missing tool in your UI when called. After project approval, `tools/call` runs without a per-call prompt. Show the user what each control does. Changing the declared tools or their connections requires fresh approval.
+- If a view needs initial data, declare an `openingTool` such as `{"name":"list_issues","arguments":{"limit":25}}`. Fide asks before each call, including after restoring a tab, and sends the input and result through MCP Apps. For variable inputs, omit `openingTool`, render a form and call the tool after the user fills it in.
+- Request `thread.create` to offer a new thread draft with a text `ui/message` from the user role. The user decides whether to send it.
+- To send text to the current thread, declare `thread.send` and include `"_meta": {"work.fide/action": "thread.send"}` in the `ui/message` params. Fide shows the message for confirmation before queuing it. Without that field the request asks for a new draft.
+- To open an existing thread, declare `thread.open` and pass its hosted thread link to `ui/open-link`. The destination must belong to this project and environment.
+- Request `context` for the current environment, project and thread IDs, working directory and branch. Request `thread.status` for the latest run status. Watch the `fide` field on host context updates. Values can arrive after initialization.
+
 ### `hooks`
 
 Hooks call one of the plugin's MCP tools when a Fide event fires. Users review and approve hooks before they run, and any manifest change to hooks pauses them until re-approved.
