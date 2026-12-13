@@ -2736,6 +2736,7 @@ export const layerWsRpc = (
 
       const handlers = ServerWsRpcGroup.of({
         [WS_METHODS.issuesList]: (input) => issues.list(input),
+        [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),
         [WS_METHODS.issuesTemplates]: (input) => issues.templates(input),
@@ -3079,53 +3080,58 @@ export const layerWsRpc = (
             Effect.andThen(
               startup
                 .enqueueCommand(
-                  threadLaunch.resolveClientWorkspaceStrategy(input).pipe(
-                    Effect.tap((workspaceStrategy) =>
-                      threadLaunch.checkWorktreeBase({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        workspaceStrategy,
-                      }),
-                    ),
-                    Effect.flatMap((workspaceStrategy) =>
-                      withFideLaunchMessageSender(fideTurnGuard, input.initialMessage).pipe(
-                        Effect.flatMap((stampedInitialMessage) =>
-                          ThreadMessageIntake.launchThread({
-                            commandId: input.commandId,
-                            ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-                            ...(input.reuseExistingThread === undefined
-                              ? {}
-                              : { reuseExistingThread: input.reuseExistingThread }),
-                            projectId: input.projectId,
-                            title: input.title,
-                            ...(input.generateTitle === undefined
-                              ? {}
-                              : { generateTitle: input.generateTitle }),
-                            modelSelection: input.modelSelection,
-                            runtimeMode: input.runtimeMode,
-                            interactionMode: input.interactionMode,
-                            workspaceStrategy,
-                            ...(input.group === undefined ? {} : { group: input.group }),
-                            ...(stampedInitialMessage === undefined
-                              ? {}
-                              : {
-                                  initialMessage: {
-                                    ...(stampedInitialMessage.messageId === undefined
-                                      ? {}
-                                      : { messageId: stampedInitialMessage.messageId }),
-                                    text: stampedInitialMessage.text,
-                                    attachments: stampedInitialMessage.attachments,
-                                    ...(stampedInitialMessage.context === undefined
-                                      ? {}
-                                      : { context: stampedInitialMessage.context }),
-                                  },
-                                }),
-                            createdBy: "user",
-                            creationSource: input.creationSource ?? "web",
+                  Effect.gen(function* () {
+                    const projectCheckStartedAt =
+                      input.workspaceStrategy.type === "worktree" &&
+                      input.workspaceStrategy.baseRef === undefined
+                        ? DateTime.formatIso(yield* DateTime.now)
+                        : undefined;
+                    const workspaceStrategy =
+                      yield* threadLaunch.resolveClientWorkspaceStrategy(input);
+                    yield* threadLaunch.checkWorktreeBase({
+                      commandId: input.commandId,
+                      projectId: input.projectId,
+                      workspaceStrategy,
+                    });
+                    const stampedInitialMessage = yield* withFideLaunchMessageSender(
+                      fideTurnGuard,
+                      input.initialMessage,
+                    );
+                    return yield* ThreadMessageIntake.launchThread({
+                      ...(projectCheckStartedAt && { projectCheckStartedAt }),
+                      commandId: input.commandId,
+                      ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                      ...(input.reuseExistingThread === undefined
+                        ? {}
+                        : { reuseExistingThread: input.reuseExistingThread }),
+                      projectId: input.projectId,
+                      title: input.title,
+                      ...(input.generateTitle === undefined
+                        ? {}
+                        : { generateTitle: input.generateTitle }),
+                      modelSelection: input.modelSelection,
+                      runtimeMode: input.runtimeMode,
+                      interactionMode: input.interactionMode,
+                      workspaceStrategy,
+                      ...(input.group === undefined ? {} : { group: input.group }),
+                      ...(stampedInitialMessage === undefined
+                        ? {}
+                        : {
+                            initialMessage: {
+                              ...(stampedInitialMessage.messageId === undefined
+                                ? {}
+                                : { messageId: stampedInitialMessage.messageId }),
+                              text: stampedInitialMessage.text,
+                              attachments: stampedInitialMessage.attachments,
+                              ...(stampedInitialMessage.context === undefined
+                                ? {}
+                                : { context: stampedInitialMessage.context }),
+                            },
                           }),
-                        ),
-                      ),
-                    ),
+                      createdBy: "user",
+                      creationSource: input.creationSource ?? "web",
+                    });
+                  }).pipe(
                     Effect.provide(intakeContext),
                     Effect.provideService(FideTurnGate, fideTurnGate),
                   ),
@@ -3186,6 +3192,13 @@ export const layerWsRpc = (
                         cause,
                       }),
                     ThreadLaunchBaseRefError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchBaseRefRequiredError: (cause) =>
                       new OrchestrationV2ThreadLaunchError({
                         commandId: input.commandId,
                         projectId: input.projectId,
@@ -4290,7 +4303,7 @@ export const layerWsRpc = (
         [WS_METHODS.vcsRefreshBranch]: (input) =>
           vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),
         [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
-        [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
+        [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input),
         [WS_METHODS.worktreeSetupCancel]: (input) =>
           worktreeSetupTracker
             .cancel(input.threadId)

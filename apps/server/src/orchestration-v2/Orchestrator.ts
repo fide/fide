@@ -180,7 +180,7 @@ import {
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
 import { EventSinkV2 } from "./EventSink.ts";
-import { isTrustedSuggestionGuestAttribution } from "../fide/suggestions/ThreadSuggestionRpc.ts";
+import { isTrustedSuggestionGuestAttribution } from "../fide/suggestions/trustedSuggestionGuestAttribution.ts";
 import {
   decideGuestMessageSend,
   guestShareAfterCancelledSend,

@@ -26,14 +26,7 @@ import { providerEligibilityExemption } from "../providerEligibility.ts";
 import { guardTurnCommand, type ProviderTurnGuard } from "../providerTurnGuard.ts";
 import { FideTurnGate, type FideTurnGateShape } from "../turnGate.ts";
 import type { ThreadSuggestionStore, ThreadSuggestionStoreError } from "./ThreadSuggestionStore.ts";
-
-const trustedSuggestionGuestAttributions = new WeakSet<GuestMessageAttribution>();
-
-export function isTrustedSuggestionGuestAttribution(
-  guest: GuestMessageAttribution | undefined,
-): boolean {
-  return guest !== undefined && trustedSuggestionGuestAttributions.has(guest);
-}
+import { markTrustedSuggestionGuestAttribution } from "./trustedSuggestionGuestAttribution.ts";
 
 /** Returns the teammate's suggested message text verbatim once approved by the environment owner. */
 export function formatSuggestedMessagePrompt(
@@ -197,7 +190,7 @@ export function makeThreadSuggestionRpcHandlers(
             text: suggestion.text,
             shareId: GuestShareId.make("fide-suggestion"),
           };
-          trustedSuggestionGuestAttributions.add(guest);
+          markTrustedSuggestionGuestAttribution(guest);
           const command: Extract<
             OrchestrationV2ServerCommand,
             { readonly type: "message.dispatch" }

@@ -15,6 +15,7 @@ import { usePreparedConnection } from "~/state/session";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { m, type MessageResolver } from "../../i18n/messages";
+import { textDirection } from "~/textDirection";
 
 const T3_CONNECT_NAME = "T3 Connect";
 
@@ -111,11 +112,21 @@ export function EnvironmentRow({
       <div className={cn("min-w-0", dimmed && "opacity-60")}>
         {badge ? (
           <div className="flex min-w-0 items-center gap-1.5">
-            <p className="truncate text-sm font-medium text-foreground">{label}</p>
+            <p
+              className="truncate text-left text-sm font-medium text-foreground"
+              dir={textDirection(label)}
+            >
+              {label}
+            </p>
             {badge}
           </div>
         ) : (
-          <p className="truncate text-sm font-medium text-foreground">{label}</p>
+          <p
+            className="truncate text-left text-sm font-medium text-foreground"
+            dir={textDirection(label)}
+          >
+            {label}
+          </p>
         )}
         <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
         {below}
