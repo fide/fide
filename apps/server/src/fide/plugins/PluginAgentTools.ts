@@ -168,7 +168,11 @@ export const layerHandlers = McpToolAccess.toLayer(PluginAgentToolkit, {
       yield* ProjectBoundaryGuard.requirePluginTargetsAllowed([input.projectId]);
       const record = yield* PluginRecord;
       const catalog = yield* PluginToolCatalog;
-      const updated = yield* record.setProjectEnabled(input).pipe(Effect.mapError(failure));
+      // Enabling through an agent never forwards a project permission review.
+      const { name, projectId, enabled } = input;
+      const updated = yield* record
+        .setProjectEnabled({ name, projectId, enabled })
+        .pipe(Effect.mapError(failure));
       return toFidePluginEntry(updated, catalog);
     }),
   ),

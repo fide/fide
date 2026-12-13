@@ -31,11 +31,13 @@ import { OAuthAudienceStore } from "./auth/OAuthAudienceStore.ts";
 import { makeClientAccessRpcHandlers } from "./client/ClientAccessRpc.ts";
 import { makeBuiltinToolPolicyRpcHandlers } from "./mcp/BuiltinToolPolicyRpc.ts";
 import { BuiltinToolPolicyStore } from "./mcp/BuiltinToolPolicyStore.ts";
+import { PluginEditGrants } from "./plugins/PluginEditGrants.ts";
 import * as PluginOAuth from "./plugins/PluginOAuth.ts";
 import * as PluginRecord from "./plugins/PluginRecord.ts";
 import { makePluginRpcHandlers } from "./plugins/PluginRpc.ts";
 import * as PluginSource from "./plugins/PluginSource.ts";
 import { PluginToolCatalog } from "./plugins/PluginTools.ts";
+import { PluginViewWatcher } from "./plugins/PluginViewWatcher.ts";
 import { FideProviderCredentials, type ProviderTurnGuard } from "./providerTurnGuard.ts";
 import { makeThreadSuggestionRpcHandlers } from "./suggestions/ThreadSuggestionRpc.ts";
 import { EventSinkV2 } from "../orchestration-v2/EventSink.ts";
@@ -55,6 +57,8 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const pluginSource = yield* PluginSource.PluginSource;
   const pluginToolCatalog = yield* PluginToolCatalog;
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
+  const pluginViewWatcher = yield* Effect.serviceOption(PluginViewWatcher);
+  const pluginEditGrants = yield* Effect.serviceOption(PluginEditGrants);
   const clientAccessStore = yield* ClientAccessStore;
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const threadSuggestionStore = yield* ThreadSuggestionStore;
@@ -72,6 +76,12 @@ export const captureFideRpcServices = Effect.gen(function* () {
     Layer.succeed(ThreadSuggestionStore, threadSuggestionStore),
     ...(Option.isSome(pluginOAuth)
       ? [Layer.succeed(PluginOAuth.PluginOAuth, pluginOAuth.value)]
+      : []),
+    ...(Option.isSome(pluginViewWatcher)
+      ? [Layer.succeed(PluginViewWatcher, pluginViewWatcher.value)]
+      : []),
+    ...(Option.isSome(pluginEditGrants)
+      ? [Layer.succeed(PluginEditGrants, pluginEditGrants.value)]
       : []),
   );
 });
@@ -104,6 +114,8 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
   const pluginSource = yield* PluginSource.PluginSource;
   const pluginToolCatalog = yield* PluginToolCatalog;
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
+  const pluginViewWatcher = yield* Effect.serviceOption(PluginViewWatcher);
+  const pluginEditGrants = yield* Effect.serviceOption(PluginEditGrants);
   const clientAccessStore = yield* ClientAccessStore;
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const threadSuggestionStore = yield* ThreadSuggestionStore;
@@ -117,6 +129,22 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       pluginRecord,
       pluginSource,
       {
+        getViewProject: (threadId) =>
+          threadManagement.getThreadShell(threadId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new FidePluginError({
+                  message: `Unable to read the view’s thread: ${cause.message}`,
+                }),
+            ),
+            Effect.flatMap((shell) =>
+              shell === null || shell.deletedAt !== null
+                ? Effect.fail(
+                    new FidePluginError({ message: "The view's thread no longer exists." }),
+                  )
+                : Effect.succeed(shell.projectId),
+            ),
+          ),
         settings: serverSettings,
         stateDir: config.stateDir,
         path: pluginPath,
@@ -139,6 +167,8 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
         hostEnv: hostEnvironment,
         spawner: pluginSpawner,
         httpClient: pluginHttpClient,
+        viewWatcher: Option.getOrUndefined(pluginViewWatcher),
+        editGrants: Option.getOrUndefined(pluginEditGrants),
       },
       pluginToolCatalog,
       Option.getOrUndefined(pluginOAuth),

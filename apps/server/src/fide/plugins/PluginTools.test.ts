@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Local stub HTTP MCP server for test fixture.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Local stub HTTP MCP server for test fixture.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1116,4 +1116,181 @@ it.effect("composes call middleware in order and redacts errors before returning
     );
     assert.strictEqual((yield* fail(ctx).pipe(Effect.flip)).message, "failed with [REDACTED]");
   }),
+);
+
+it.effect(
+  "opens project-scoped views and lets a user call a declared tool kept off for agents",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const { server, record, tools, catalog } = yield* setup;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* writePlugin;
+        const manifest = path.join(root, "plugin.json");
+        const written = JSON.parse(yield* fs.readFileString(manifest));
+        written.extensions["work.fide"].views = [
+          {
+            id: "remote",
+            title: "Remote",
+            source: { server: "greeter", resourceUri: "ui://greeter/view" },
+          },
+        ];
+        yield* fs.writeFileString(manifest, JSON.stringify(written));
+        yield* fs.writeFileString(
+          path.join(root, "server.mjs"),
+          serverSource
+            .replace("properties: { who:", 'required: ["who"], properties: { who:')
+            .replace("capabilities: { tools: {} }", "capabilities: { tools: {}, resources: {} }")
+            .replace(
+              'if (method === "tools/list")',
+              `if (method === "resources/list") return send({jsonrpc:"2.0",id,result:{resources:[]}});
+ if (method === "resources/read") return send({jsonrpc:"2.0",id,result:{contents:[{uri:params.uri,mimeType:"text/html;profile=mcp-app",text:"<p>Remote</p>"}]}});
+ if (method === "tools/list")`,
+            ),
+        );
+        yield* record.install({ root, enabledProjectIds: [projectA], approveViews: true });
+        const board = yield* fs.makeTempDirectoryScoped();
+        yield* fs.makeDirectory(path.join(board, "views"));
+        yield* fs.writeFileString(path.join(board, "views/index.html"), "<p>Board</p>");
+        yield* fs.writeFileString(
+          path.join(board, "plugin.json"),
+          JSON.stringify({
+            $schema: written.$schema,
+            name: "board",
+            extensions: {
+              "work.fide": {
+                views: [
+                  {
+                    id: "tasks",
+                    title: "Tasks",
+                    actions: ["thread.create", "thread.open", "thread.send"],
+                    openingTool: { name: "greet", arguments: { who: "Chris" } },
+                    source: { entry: "views/index.html" },
+                    tools: [{ plugin: "greeter", connection: "greeter", name: "greet" }],
+                  },
+                  {
+                    id: "missing-input",
+                    title: "Missing input",
+                    openingTool: { name: "greet", arguments: {} },
+                    source: { entry: "views/index.html" },
+                    tools: [{ plugin: "greeter", connection: "greeter", name: "greet" }],
+                  },
+                ],
+              },
+            },
+          }),
+        );
+        yield* record.install({ root: board, enabledProjectIds: [projectA] });
+        yield* tools.sync;
+        const rpc = makePluginRpcHandlers(
+          record,
+          {} as PluginSource["Service"],
+          {
+            ...unusedProjectContext,
+            getViewProject: (id) => Effect.succeed(id === threadA ? projectA : projectB),
+          },
+          catalog,
+        );
+        const open = rpc[WS_METHODS.fidePluginOpenView];
+        const invoke = rpc[WS_METHODS.fidePluginViewCall];
+        const target = { threadId: threadA, plugin: "board", viewId: "tasks" };
+        const pending = yield* open(target);
+        assert.equal(pending.html, "");
+        assert.equal(pending.review?.length, 2);
+        const viewFingerprint = pending.viewFingerprint;
+        const approval = {
+          name: "board",
+          projectId: projectA,
+          enabled: true,
+          reviewOnly: true,
+          viewFingerprint,
+        };
+        const approve = rpc[WS_METHODS.fidePluginsSetProjectEnabled];
+        yield* Effect.flip(approve({ ...approval, viewFingerprint: "stale" }));
+        yield* Effect.flip(approve({ ...approval, projectId: projectB }));
+        const request = {
+          viewFingerprint,
+          ...target,
+          projectId: projectA,
+          owner: "greeter",
+          connection: "greeter",
+          tool: "greet",
+          arguments: { who: "Chris" },
+        };
+        const access = rpc[WS_METHODS.fidePluginViewAccess];
+        yield* Effect.flip(invoke(request));
+        yield* approve(approval);
+        yield* Effect.flip(invoke({ ...request, viewFingerprint: "stale" }));
+        const current = { ...target, projectId: projectA, viewFingerprint };
+        const foreign = ThreadId.make("other");
+        yield* access({ ...current, action: "thread.create" });
+        yield* access({ ...current, action: "thread.send" });
+        yield* access({ ...current, action: "thread.open", targetThreadId: threadA });
+        yield* Effect.flip(access({ ...current, action: "thread.open" }));
+        yield* Effect.flip(access({ ...current, action: "thread.open", targetThreadId: foreign }));
+        yield* Effect.flip(access({ ...current, action: "thread.send", targetThreadId: foreign }));
+        assert.match(
+          (yield* Effect.flip(open({ ...target, viewId: "missing-input" }))).message,
+          /needs input: who/,
+        );
+        yield* Effect.flip(access({ ...current, action: "context" }));
+        yield* Effect.flip(access({ ...current, projectId: projectB, action: "thread.create" }));
+        yield* Effect.flip(invoke({ ...request, projectId: projectB }));
+        const opened = yield* open(target);
+        assert.equal(opened.html, "<p>Board</p>");
+        assert.isString(opened.contentHash);
+        const cachedHit = yield* open({ ...target, knownContentHash: opened.contentHash });
+        assert.equal(cachedHit.unchanged, true);
+        assert.equal(cachedHit.html, "");
+        assert.equal(cachedHit.contentHash, opened.contentHash);
+        // Remote ui:// views bypass conditional HTML caching.
+        const remoteFirst = yield* open({ ...target, plugin: "greeter", viewId: "remote" });
+        assert.equal(remoteFirst.html, "<p>Remote</p>");
+        const remoteSecond = yield* open({
+          ...target,
+          plugin: "greeter",
+          viewId: "remote",
+          knownContentHash: remoteFirst.contentHash,
+        });
+        assert.equal(remoteSecond.html, "<p>Remote</p>");
+        assert.isUndefined(remoteSecond.unchanged);
+        // Rebuilding bundled HTML invalidates the old contentHash without resetting viewFingerprint.
+        yield* fs.writeFileString(path.join(board, "views", "index.html"), "<p>Board v2</p>");
+        const rebuilt = yield* open({ ...target, knownContentHash: opened.contentHash });
+        assert.equal(rebuilt.html, "<p>Board v2</p>");
+        assert.isUndefined(rebuilt.unchanged);
+        assert.notEqual(rebuilt.contentHash, opened.contentHash);
+        assert.equal(rebuilt.viewFingerprint, viewFingerprint);
+        yield* rpc[WS_METHODS.fidePluginsSetToolEnabled]({
+          name: "greeter",
+          toolName: "greet",
+          enabled: false,
+        });
+        assert.isFalse(yield* visibleIn(server, "greeter__greet", projectA));
+        assert.isFalse((yield* invoke(request)).isError);
+        yield* Effect.flip(invoke({ ...request, tool: "hidden" }));
+        yield* Effect.flip(invoke({ ...request, owner: "board" }));
+        yield* Effect.flip(invoke({ ...request, threadId: ThreadId.make("other") }));
+        yield* record.setProjectEnabled({ name: "greeter", projectId: projectA, enabled: false });
+        yield* Effect.flip(invoke(request));
+        yield* Effect.flip(open(target));
+        yield* record.setProjectEnabled({ name: "greeter", projectId: projectA, enabled: true });
+        yield* tools.sync;
+        yield* record.connectionChanged("greeter");
+        yield* Effect.flip(invoke(request));
+        const changed = yield* open(target);
+        assert.notEqual(changed.viewFingerprint, viewFingerprint);
+        yield* Effect.flip(approve(approval));
+        yield* approve({ ...approval, viewFingerprint: changed.viewFingerprint });
+        const html = path.join(board, "views/index.html");
+        yield* fs.remove(html);
+        yield* fs.symlink(path.join(root, "server.mjs"), html);
+        assert.match((yield* Effect.flip(open(target))).message, /outside|symlink/);
+        yield* record.setProjectEnabled({ name: "board", projectId: projectA, enabled: false });
+        yield* Effect.flip(access({ ...current, action: "thread.create" }));
+        yield* Effect.flip(access({ ...current, action: "thread.send" }));
+        yield* Effect.flip(open(target));
+      }),
+    ),
 );

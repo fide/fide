@@ -1207,13 +1207,57 @@ export const layer = Layer.effect(
         }),
       );
 
+    catalog.setReadViewHandler(
+      Effect.fn("PluginTools.readView")(function* (plugin, server, uri) {
+        const connection = connections.get(`${plugin}/${server}`);
+        if (!connection)
+          return yield* new FidePluginError({
+            message:
+              catalog.serverStatus(plugin, server)?.status === "needs-auth"
+                ? `Sign in to ${server} in Tools and reopen this view.`
+                : `Connect ${server} in Tools and reopen this view.`,
+          });
+        const result = yield* connection.client.readResource({ uri }).pipe(
+          Effect.timeout("30 seconds"),
+          Effect.mapError(
+            (cause) =>
+              new FidePluginError({
+                message: `Could not read ${uri} from ${server}: ${redactSecrets(String(cause), secretsByPlugin.get(plugin) ?? [])}`,
+              }),
+          ),
+        );
+        const resource = result.contents.find((item) => item.uri === uri);
+        if (
+          !resource ||
+          !("text" in resource) ||
+          typeof resource.text !== "string" ||
+          resource.mimeType?.split(";")[0] !== "text/html"
+        )
+          return yield* new FidePluginError({
+            message: `Expected an HTML text resource at ${uri}.`,
+          });
+        return resource.text;
+      }),
+    );
     catalog.setCallToolHandler(
-      Effect.fn("PluginTools.callTool")(function* (plugin, toolName, args) {
+      Effect.fn("PluginTools.callTool")(function* (plugin, toolName, args, viewServer) {
         const binding = bindings.get(pluginToolName(plugin, toolName));
         if (binding === undefined || binding.plugin !== plugin || binding.tool.name !== toolName) {
           return yield* new FidePluginError({
             message: `Tool "${toolName}" is not currently connected. Make sure plugin "${plugin}" is enabled on at least one project.`,
           });
+        }
+        if (viewServer !== undefined) {
+          const visibility = (binding.tool._meta as { ui?: { visibility?: unknown } } | undefined)
+            ?.ui?.visibility;
+          if (
+            connections.get(`${plugin}/${viewServer}`)?.client !== binding.client ||
+            (visibility !== undefined &&
+              (!Array.isArray(visibility) || !visibility.includes("app")))
+          )
+            return yield* new FidePluginError({
+              message: "This connection does not offer the tool to plugin views.",
+            });
         }
         const secrets = secretsByPlugin.get(plugin) ?? [];
         const started = performance.now();
@@ -1262,6 +1306,7 @@ export const layer = Layer.effect(
     catalog.setDisconnectHandler(disconnectServer);
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
+        catalog.setReadViewHandler(undefined);
         catalog.setCallToolHandler(undefined);
         catalog.setCallHookToolHandler(undefined);
         catalog.setRetryHandler(() => Effect.void);

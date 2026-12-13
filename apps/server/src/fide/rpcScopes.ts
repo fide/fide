@@ -46,6 +46,11 @@ export const FIDE_RPC_REQUIRED_SCOPES = {
   [WS_METHODS.fidePluginsOAuthSignOut]: AuthSettingsWriteScope,
   [WS_METHODS.fidePluginsListFiles]: AuthFilesystemReadScope,
   [WS_METHODS.fidePluginsSetToolEnabled]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginViewAccess]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginOpenView]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginWatchView]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginViewCall]: AuthProvidersManageScope,
+  [WS_METHODS.fidePluginGrantEditAccess]: AuthFilesystemWriteScope,
   [WS_METHODS.fidePluginsCallTool]: AuthProvidersManageScope,
   [WS_METHODS.fidePluginsWriteSkillFile]: AuthFilesystemWriteScope,
   [WS_METHODS.fidePluginsCreateSkill]: AuthFilesystemWriteScope,
@@ -90,6 +95,22 @@ export const fideRequiredScopes = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> | undefined => {
+  if (
+    method === WS_METHODS.fidePluginViewAccess ||
+    method === WS_METHODS.fidePluginOpenView ||
+    method === WS_METHODS.fidePluginWatchView ||
+    method === WS_METHODS.fidePluginViewCall
+  ) {
+    return [
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+      AuthOrchestrationReadScope,
+      AuthFilesystemReadScope,
+    ];
+  }
+  if (method === WS_METHODS.fidePluginGrantEditAccess) {
+    return [AuthSettingsWriteScope, AuthOrchestrationOperateScope, AuthFilesystemWriteScope];
+  }
   if (
     method === WS_METHODS.fideT3ImportAvailable ||
     method === WS_METHODS.fideT3ImportScan ||

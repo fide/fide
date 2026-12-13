@@ -2,6 +2,7 @@ import {
   FidePluginError,
   WS_METHODS,
   type FidePluginEntry,
+  type ThreadId,
   type ProjectId,
   type FidePluginsListNativeMcpInput,
   type FidePluginsInspectNativeMcpInput,
@@ -64,6 +65,9 @@ import {
   pluginMcpEndpoints,
   overlapsForProject,
 } from "./PluginOverlap.ts";
+import type { PluginEditGrants } from "./PluginEditGrants.ts";
+import { makePluginViewHandlers } from "./PluginViews.ts";
+import type { PluginViewWatcher } from "./PluginViewWatcher.ts";
 import { summarizeHook } from "./PluginHookEvents.ts";
 import type { PluginDefinition } from "./PluginManifest.ts";
 import type { PluginOAuth, PluginOAuthError } from "./PluginOAuth.ts";
@@ -88,6 +92,7 @@ const toSummary = (definition: PluginDefinition) => ({
         : (definition.serverUrls[server.name] ?? server.url),
   })),
   inputs: definition.inputs,
+  ...(definition.views ? { views: definition.views } : {}),
   skipped: [...definition.skipped],
   ...(definition.hooks.length === 0 ? {} : { hooks: definition.hooks.map(summarizeHook) }),
   warnings: definition.warnings,
@@ -110,6 +115,14 @@ export const toFidePluginEntry = (
     : { approvedHooksFingerprint: plugin.approvedHooksFingerprint }),
   inputs: plugin.inputs,
   redactedInputs: [...plugin.redactedInputs],
+  ...(plugin.viewFingerprint
+    ? {
+        viewFingerprint: plugin.viewFingerprint,
+        viewsPendingReview: plugin.enabledProjectIds.filter(
+          (id) => plugin.viewGrants?.[id] !== plugin.viewFingerprint,
+        ),
+      }
+    : {}),
   enabledProjectIds: plugin.enabledProjectIds,
   ...(plugin.disabledTools?.length ? { disabledTools: plugin.disabledTools } : {}),
   ...(plugin.toolOverrides === undefined ? {} : { toolOverrides: plugin.toolOverrides }),
@@ -137,6 +150,7 @@ const toRpcError = (error: PluginError | PluginOAuthError) =>
 
 /** What plugin overlap & inspection RPCs read from the local server. */
 export interface PluginProjectContext {
+  readonly getViewProject?: (threadId: ThreadId) => Effect.Effect<ProjectId, FidePluginError>;
   readonly settings: ServerSettingsService["Service"];
   readonly stateDir: string;
   readonly path: Path.Path;
@@ -148,6 +162,8 @@ export interface PluginProjectContext {
   readonly hostEnv?: NodeJS.ProcessEnv | undefined;
   readonly spawner?: Option.Option<ChildProcessSpawner["Service"]> | undefined;
   readonly httpClient?: Option.Option<HttpClient.HttpClient> | undefined;
+  readonly viewWatcher?: PluginViewWatcher["Service"] | undefined;
+  readonly editGrants?: PluginEditGrants["Service"] | undefined;
 }
 
 /** Handlers for the `fide.plugins.*` RPCs; ws.ts spreads them into its handler map. */
@@ -272,6 +288,7 @@ export const makePluginRpcHandlers = (
       // Installing from the review that lists a plugin's hooks approves them.
       const options = {
         approveHooks: true,
+        approveViews: input.approveViews === true && expectedDigest !== undefined,
         ...(inputs === undefined ? {} : { inputs }),
         ...(enabledProjectIds === undefined ? {} : { enabledProjectIds }),
         ...(expectedDigest === undefined ? {} : { expectedDigest }),
@@ -296,7 +313,13 @@ export const makePluginRpcHandlers = (
     [WS_METHODS.fidePluginsApproveHooks]: (input: FidePluginsApproveHooksInput) =>
       withRecord((service) => service.approveHooks(input).pipe(Effect.map(toEntry))),
     [WS_METHODS.fidePluginsUninstall]: (input: FidePluginsUninstallInput) =>
-      withRecord((service) => service.uninstall(input.name)),
+      withRecord((service) => service.uninstall(input.name)).pipe(
+        Effect.tap(() =>
+          projectContext.editGrants
+            ? projectContext.editGrants.revokePlugin(input.name)
+            : Effect.void,
+        ),
+      ),
     [WS_METHODS.fidePluginsSetProjectEnabled]: (input: FidePluginsSetProjectEnabledInput) =>
       withRecord((service) => service.setProjectEnabled(input).pipe(Effect.map(toEntry))),
     [WS_METHODS.fidePluginsListNativeMcp]: Effect.fn("PluginRpc.listNativeMcp")(function* (
@@ -381,6 +404,13 @@ export const makePluginRpcHandlers = (
       if (catalog !== undefined) yield* catalog.sync();
       return toEntry(updated);
     }),
+    ...makePluginViewHandlers(
+      record,
+      projectContext.getViewProject,
+      catalog,
+      projectContext.viewWatcher,
+      projectContext.editGrants,
+    ),
     [WS_METHODS.fidePluginsCallTool]: (input: FidePluginsCallToolInput) => {
       if (input.kind === "standalone") {
         return callStandaloneMcpTool({ ...projectContext, input });
