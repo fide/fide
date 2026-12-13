@@ -622,6 +622,15 @@ export function importedProviderBlock(
   return `Choose a provider before replying. This imported thread used ${original}.`;
 }
 
+export function isStaleImportScanError(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return (
+    message.includes("changed. Rescan") ||
+    message.includes("changed. Review the import again") ||
+    message.includes("Thread deleted. Review the import again")
+  );
+}
+
 export function reviewedProjects(
   query: { isPending: boolean; isSuccess: boolean; data: FideT3ImportScanResult },
   error: string | null,

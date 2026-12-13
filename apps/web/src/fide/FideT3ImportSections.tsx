@@ -14,8 +14,9 @@ import {
   contentCount,
   groupMissingAttachments,
   importCounts,
-  plural,
   type importOutcome,
+  isStaleImportScanError,
+  plural,
   settingsCheckState,
   settingsSummary,
   setAllSettings,
@@ -109,6 +110,7 @@ export function WhatGetsCopiedCard({
   counting,
   countError,
   onCount,
+  onRescan,
   content,
   onContentChange,
   sharedWorktrees,
@@ -122,6 +124,7 @@ export function WhatGetsCopiedCard({
   counting: boolean;
   countError: string | null;
   onCount: (() => void) | undefined;
+  onRescan?: (() => void) | undefined;
   content: FideT3ImportContentOptions;
   onContentChange: (next: FideT3ImportContentOptions) => void;
   sharedWorktrees: boolean;
@@ -133,6 +136,7 @@ export function WhatGetsCopiedCard({
 }) {
   const importable = settings ? settings.providers.length + settings.servers.length : 0;
   const state = settings ? settingsCheckState(settings, excluded) : "unchecked";
+  const staleCountError = isStaleImportScanError(countError);
 
   return (
     <section className="space-y-3 border-t pt-3">
@@ -142,10 +146,16 @@ export function WhatGetsCopiedCard({
           <button
             type="button"
             disabled={counting}
-            onClick={onCount}
+            onClick={staleCountError && onRescan ? onRescan : onCount}
             className="text-muted-foreground hover:underline"
           >
-            {counting ? "Counting…" : countError ? "Retry counts" : "Show counts"}
+            {counting
+              ? "Counting…"
+              : staleCountError && onRescan
+                ? "Rescan"
+                : countError
+                  ? "Retry counts"
+                  : "Show counts"}
           </button>
         )}
       </div>

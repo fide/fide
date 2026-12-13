@@ -56,6 +56,7 @@ import {
   importActionLabel,
   importCounts,
   importOutcome,
+  isStaleImportScanError,
   mergeImportRunResult,
   NO_SETTINGS_EXCLUSIONS,
   optInCounts,
@@ -209,6 +210,8 @@ export function FideT3Picker({
     readonly stopping: boolean;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [staleNotice, setStaleNotice] = useState(false);
+  const autoRescannedAtRef = useRef<number | null>(null);
   const stopRequestedRef = useRef(false);
   const mountedRef = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stop an in-flight batched import loop if the dialog unmounts
@@ -262,6 +265,14 @@ export function FideT3Picker({
         })
       : null,
   );
+  const stalePreviewError = showCounts && !refreshing && isStaleImportScanError(preview.error);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-rescan once when a count request hits a stale scan revision
+  useEffect(() => {
+    if (!stalePreviewError) return;
+    if (autoRescannedAtRef.current === query.dataUpdatedAt) return;
+    autoRescannedAtRef.current = query.dataUpdatedAt;
+    query.refresh();
+  }, [stalePreviewError, query]);
   const withSettings = settings !== undefined;
   const reviewing =
     !busy &&
@@ -294,6 +305,7 @@ export function FideT3Picker({
     setSettingsExcluded(NO_SETTINGS_EXCLUSIONS);
     setResult(null);
     setError(null);
+    setStaleNotice(false);
   }
   function changeThreadOptions(next: T3ImportThreadOptions) {
     setShowCounts(false);
@@ -311,6 +323,7 @@ export function FideT3Picker({
   }
   function rescan() {
     setError(null);
+    setStaleNotice(false);
     setResult(null);
     setLastScan(null);
     query.refresh();
@@ -324,6 +337,7 @@ export function FideT3Picker({
     setBusy(true);
     setResult(null);
     setError(null);
+    setStaleNotice(false);
     const left = previous ? remainingThreadCount(previous) : count;
     if (count) setProgress({ processed: count - left, total: count, stopping: false });
     // A promise `finally` keeps this component inside React Compiler, which rejects try/finally.
@@ -378,14 +392,18 @@ export function FideT3Picker({
         if (merged) onImported?.();
         if (!mountedRef.current) return;
         const failure = squashAtomCommandFailure(outcome);
+        const failureMessage = failure instanceof Error ? failure.message : null;
         if (merged) {
-          setError(failure instanceof Error ? failure.message : "The import was interrupted.");
+          setError(failureMessage ?? "The import was interrupted.");
           finish(merged);
+        } else if (isStaleImportScanError(failureMessage)) {
+          // Rescan in place so the user keeps their selections and can confirm the updated list.
+          setShowCounts(false);
+          setStaleNotice(true);
+          query.refresh();
         } else {
           setError(
-            failure instanceof Error
-              ? failure.message
-              : "Import interrupted. Rescan to see which threads were copied.",
+            failureMessage ?? "Import interrupted. Rescan to see which threads were copied.",
           );
         }
         return;
@@ -439,6 +457,7 @@ export function FideT3Picker({
         refreshing={refreshing}
         onRefresh={() => {
           setShowCounts(false);
+          setStaleNotice(false);
           query.refresh();
         }}
         search={search}
@@ -494,6 +513,14 @@ export function FideT3Picker({
                     ? () => (showCounts ? preview.refresh() : setShowCounts(true))
                     : undefined
                 }
+                onRescan={
+                  !refreshing
+                    ? () => {
+                        setStaleNotice(false);
+                        query.refresh();
+                      }
+                    : undefined
+                }
                 content={content}
                 onContentChange={changeContent}
                 sharedWorktrees={sharedWorktrees}
@@ -543,6 +570,16 @@ export function FideT3Picker({
         }
       >
         <div inert={refreshing}>
+          {staleNotice && (
+            <div
+              role="status"
+              className="mx-2 mb-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+            >
+              {refreshing
+                ? "T3 Code changed since the last scan. Rescanning…"
+                : "T3 Code changed since the last scan. List refreshed; review your selection and import again."}
+            </div>
+          )}
           {!projects.length && !filtering && (
             <p className="p-3 text-muted-foreground">No new or updated threads.</p>
           )}
@@ -738,7 +775,7 @@ export function FideT3Picker({
         )}
         {failed ? (
           <Button disabled={busy} onClick={rescan}>
-            Retry
+            {(error ?? query.error)?.includes("Rescan") ? "Rescan" : "Retry"}
           </Button>
         ) : !busy && result?.summary.remaining ? (
           <Button onClick={() => void resume()}>{runError ? "Retry" : "Resume"}</Button>

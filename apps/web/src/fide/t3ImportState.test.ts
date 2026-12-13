@@ -19,6 +19,7 @@ import {
   importOutcome,
   importedProviderBlock,
   IMPORT_BATCH_SIZE,
+  isStaleImportScanError,
   isThreadSelected,
   mergeImportRunResult,
   NO_SETTINGS_EXCLUSIONS,
@@ -93,6 +94,32 @@ const settings: FideT3ImportSettingsPreview = {
   servers: [{ id: "docs", label: "Docs" }],
   skipped: [{ id: "vault", label: "Vault", kind: "mcp", reason: "Uses an external vault" }],
 };
+
+describe("isStaleImportScanError", () => {
+  it("recognizes stale scan revision errors that should trigger an in-place rescan", () => {
+    expect(
+      isStaleImportScanError("The selected T3 projects changed. Rescan and select projects again."),
+    ).toBe(true);
+    expect(isStaleImportScanError("T3 Code settings changed. Rescan and review them again.")).toBe(
+      true,
+    );
+    expect(isStaleImportScanError("The Fide thread changed. Rescan before importing.")).toBe(true);
+    expect(
+      isStaleImportScanError(
+        "Missing folders or thread selections changed. Review the import again.",
+      ),
+    ).toBe(true);
+    expect(isStaleImportScanError("Thread deleted. Review the import again.")).toBe(true);
+  });
+
+  it("ignores unavailable-source and unrelated errors", () => {
+    expect(
+      isStaleImportScanError("T3 Code data is no longer available. Rescan and try again."),
+    ).toBe(false);
+    expect(isStaleImportScanError("Couldn’t save an attachment in Fide.")).toBe(false);
+    expect(isStaleImportScanError(null)).toBe(false);
+  });
+});
 
 describe("thread selection", () => {
   it("counts exactly in both modes before every page is loaded", () => {
