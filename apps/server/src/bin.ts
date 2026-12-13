@@ -52,12 +52,16 @@ if (
     runtimeMain: import.meta.main,
   })
 ) {
+  // Before any dispatch: the service launcher reads Fide's service identity without loading binMain.
+  const fideCli = await import("./fide/cli.ts");
+  fideCli.enableFideIdentity();
+
   // oxlint-disable-next-line t3code/no-global-process-runtime -- The bootstrap runs before the CLI runtime.
   if (process.platform === "linux") {
     // Write /proc/self/comm instead of setting process.title so /proc/self/cmdline and
     // `ps -ww -o args=` keep the full command line for SSH tunnel checks and monitors.
     try {
-      NodeFS.writeFileSync("/proc/self/comm", "t3");
+      NodeFS.writeFileSync("/proc/self/comm", fideCli.cliBinaryName());
     } catch {}
   }
 
@@ -66,9 +70,6 @@ if (
   // and skips shutdown, so drop the line instead.
   process.stdout.on("error", ignoreOutputError);
   process.stderr.on("error", ignoreOutputError);
-
-  // Before any dispatch: the service launcher reads Fide's service identity without loading binMain.
-  (await import("./fide/cli.ts")).enableFideIdentity();
 
   // The launcher owns shutdown until its child exits, so it bypasses the Effect CLI runtime.
   // A service unit passes nothing, or on Windows the launcher's own flags; help and anything
