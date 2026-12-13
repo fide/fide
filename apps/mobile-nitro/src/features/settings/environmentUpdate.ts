@@ -1,6 +1,6 @@
 import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import {
-  CLI_RELEASES_PAGE_URL,
+  cliReleasesPageUrl,
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
 } from "@t3tools/shared/cliRelease";
@@ -33,24 +33,26 @@ const get = (url: string, accept: string) =>
  */
 const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(function* (
   currentVersion: string,
+  fideServer: boolean,
 ) {
   const stable = cliReleaseChannelOf(currentVersion) === "stable";
   const first = stable
     ? [
-        yield* get(`${CLI_RELEASES_PAGE_URL}/latest`, "application/json").pipe(
+        yield* get(`${cliReleasesPageUrl(fideServer)}/latest`, "application/json").pipe(
           Effect.flatMap(HttpClientResponse.schemaBodyJson(Release)),
         ),
       ]
     : releasesFromFeed(
-        yield* get(`${CLI_RELEASES_PAGE_URL}.atom`, "application/atom+xml").pipe(
+        yield* get(`${cliReleasesPageUrl(fideServer)}.atom`, "application/atom+xml").pipe(
           Effect.flatMap((response) => response.text),
         ),
       );
   let result = newerRelease(currentVersion, first);
   for (let page = 1; result === undefined; page++) {
-    const releases = yield* get(cliReleaseIndexPageUrl(page), "application/vnd.github+json").pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Release))),
-    );
+    const releases = yield* get(
+      cliReleaseIndexPageUrl(page, fideServer),
+      "application/vnd.github+json",
+    ).pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Release))));
     result = newerRelease(currentVersion, releases);
     if (releases.length < 100) break;
   }
@@ -60,9 +62,11 @@ const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(f
   return result;
 });
 
+type UpdateCheck = { readonly currentVersion: string; readonly fideServer: boolean };
+
 export const checkEnvironmentUpdate = createRuntimeCommand(connectionAtomRuntime, {
   label: "nitro:settings:check-environment-update",
-  concurrency: { mode: "singleFlight", key: (version: string) => version },
-  execute: (currentVersion: string) =>
-    findEnvironmentUpdate(currentVersion).pipe(Effect.timeout("20 seconds")),
+  concurrency: { mode: "singleFlight", key: (input: UpdateCheck) => JSON.stringify(input) },
+  execute: ({ currentVersion, fideServer }: UpdateCheck) =>
+    findEnvironmentUpdate(currentVersion, fideServer).pipe(Effect.timeout("20 seconds")),
 });

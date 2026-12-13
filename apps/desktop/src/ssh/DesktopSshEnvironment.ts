@@ -4,7 +4,7 @@ import type {
   DesktopSshEnvironmentTarget,
   DesktopSshEnvironmentEnsureOptions,
 } from "@t3tools/contracts";
-import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
+import { CLI_RELEASE_BASE_URL_ENV, CLI_RELEASE_DEFAULT_BASE_URL } from "@t3tools/shared/cliRelease";
 import * as NetService from "@t3tools/shared/Net";
 import * as SshAuth from "@t3tools/ssh/auth";
 import { resolveSshTarget } from "@t3tools/ssh/command";
@@ -83,9 +83,6 @@ export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveLauncherId?: Effect.Effect<string | null>;
 }
 
-// Desktop-paired SSH CLI archives are attached to the desktop's GitHub Release.
-const DESKTOP_SSH_CLI_RELEASE_BASE_URL = "https://github.com/fide/fide/releases/download";
-
 export const resolveDesktopSshCliRunner = (
   environment: DesktopEnvironment.DesktopEnvironment["Service"],
   env: NodeJS.ProcessEnv,
@@ -100,7 +97,7 @@ export const resolveDesktopSshCliRunner = (
   const releaseBaseUrl =
     env.FIDE_RELEASE_BASE_URL?.trim() ||
     env[CLI_RELEASE_BASE_URL_ENV]?.trim() ||
-    DESKTOP_SSH_CLI_RELEASE_BASE_URL;
+    CLI_RELEASE_DEFAULT_BASE_URL;
   return {
     archiveVersion: environment.appVersion,
     releaseBaseUrl,

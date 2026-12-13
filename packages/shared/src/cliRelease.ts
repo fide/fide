@@ -3,8 +3,13 @@ import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
 
-const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
-export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
+const CLI_RELEASE_REPOSITORY = "fide/fide";
+const UPSTREAM_CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+
+export function cliReleasesPageUrl(fideServer: boolean): string {
+  return `https://github.com/${fideServer ? CLI_RELEASE_REPOSITORY : UPSTREAM_CLI_RELEASE_REPOSITORY}/releases`;
+}
+export const CLI_RELEASE_API_URL = `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
 
@@ -42,8 +47,7 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
   return `t3-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-// Fide publishes its CLI here with one feed file per platform, not as GitHub Releases.
-export const CLI_RELEASE_DEFAULT_BASE_URL = "https://releases.fide.work/cli";
+export const CLI_RELEASE_DEFAULT_BASE_URL = `${cliReleasesPageUrl(true)}/download`;
 
 export function cliReleaseDownloadBaseUrl(
   version: string,
@@ -133,8 +137,11 @@ export function acceptsTrackSwitchRelease(
 }
 
 /** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
-export function cliReleaseIndexPageUrl(page: number): string {
-  return `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases?per_page=100&page=${page}`;
+export function cliReleaseIndexPageUrl(page: number, fideServer = true): string {
+  const base = fideServer
+    ? CLI_RELEASE_API_URL
+    : `https://api.github.com/repos/${UPSTREAM_CLI_RELEASE_REPOSITORY}/releases`;
+  return `${base}?per_page=100&page=${page}`;
 }
 
 /** Draft assets are not publicly downloadable; include them only when authenticated. */

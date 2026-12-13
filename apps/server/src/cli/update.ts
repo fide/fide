@@ -2,7 +2,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHANNELS,
-  CLI_RELEASE_DEFAULT_BASE_URL,
   cliReleaseIndexPageUrl,
   cliReleaseChannelOf,
   newestCliReleaseVersion,
@@ -488,17 +487,15 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     assumeYes: input.assumeYes,
   });
   const binaryName = cliBinaryName();
-  // One feed for both the version lookup and the download, so neither falls back to GitHub.
-  const releaseBaseUrl =
-    mirror?.feedUrl ??
-    (environment[CLI_RELEASE_BASE_URL_ENV]?.trim() || CLI_RELEASE_DEFAULT_BASE_URL);
   const productName = "Fide";
   const progress = createUpdateProgress(productName);
   progress.status("Checking for updates...");
   const targetVersion = yield* (
     input.requestedVersion !== undefined
       ? Effect.succeed(input.requestedVersion)
-      : resolveMirrorVersion(mirror ?? { organization: "Fide", feedUrl: releaseBaseUrl }, channel)
+      : mirror === undefined
+        ? resolveNewestVersion(channel, githubToken, retryCommand)
+        : resolveMirrorVersion(mirror, channel)
   ).pipe(Effect.ensuring(Effect.sync(progress.finish)));
   const targetChannel = cliReleaseChannelOf(targetVersion);
 
@@ -601,6 +598,8 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     }
   }
 
+  const releaseBaseUrl =
+    mirror?.feedUrl ?? (environment[CLI_RELEASE_BASE_URL_ENV]?.trim() || undefined);
   const runtime = yield* ensurePinnedRuntimeInstalled({
     onProgress: progress.report,
     baseDir: input.baseDir,

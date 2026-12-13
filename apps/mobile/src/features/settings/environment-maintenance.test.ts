@@ -62,6 +62,20 @@ describe("environment release checks", () => {
         .join("")}</feed>`,
     );
 
+  it("checks Fide hosts against Fide even when upstream has a higher run number", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "https://github.com/fide/fide/releases.atom"
+          ? feed("v1.0.0-nightly.20260924.2")
+          : feed("v1.0.0-nightly.20260924.900"),
+      ),
+    );
+    expect(await findEnvironmentUpdate("1.0.0-nightly.20260923.1", signal, true)).toBe(
+      "1.0.0-nightly.20260924.2",
+    );
+  });
+
   it("keeps nightly and preview hosts on their channel without using the anonymous API quota", async () => {
     vi.stubGlobal(
       "fetch",
