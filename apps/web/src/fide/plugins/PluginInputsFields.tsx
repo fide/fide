@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -16,6 +17,7 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 
+import { FideSharedCredentialWarning } from "../FideAccessModeChoice";
 import {
   visibleInputKeys,
   type InputDraft,
@@ -24,6 +26,7 @@ import {
 } from "./pluginInputs";
 
 export function PluginInputsFields(props: {
+  readonly environmentId?: EnvironmentId | undefined;
   readonly specs: InputSpecs;
   readonly draft: InputDraft;
   readonly errors: Readonly<Record<string, string>>;
@@ -47,8 +50,13 @@ export function PluginInputsFields(props: {
       return next;
     });
 
+  const hasSensitive = visible.some((key) => props.specs[key]?.sensitive === true);
+
   return (
     <div className="flex flex-col gap-3">
+      {hasSensitive && props.environmentId ? (
+        <FideSharedCredentialWarning environmentId={props.environmentId} />
+      ) : null}
       {visible.map((key) => {
         const spec = props.specs[key]!;
         const fieldId = `${baseId}-${key}`;

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { SettingsRow } from "~/components/settings/settingsLayout";
 
+import { FideSharedCredentialWarning } from "./FideAccessModeChoice";
 import { oauthSignInNotice } from "./providerEligibility";
 import { useFideProviderEligibility } from "./useFideProviderEligibility";
 
@@ -22,6 +23,13 @@ export function FideOAuthSignInGate({
   readonly children: ReactNode;
 }) {
   const notice = oauthSignInNotice(useFideProviderEligibility(environmentId), instanceId);
-  if (notice === null) return children;
+  if (notice === null) {
+    return (
+      <>
+        <FideSharedCredentialWarning environmentId={environmentId} />
+        {children}
+      </>
+    );
+  }
   return <SettingsRow title={title} description={notice} />;
 }

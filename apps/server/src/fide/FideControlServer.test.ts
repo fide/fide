@@ -207,6 +207,42 @@ describe("FideControlServer", () => {
     expect(received).toEqual([input]);
   });
 
+  it("decodes a signed `access.revokeMember` request and answers with its revoked sessions", async () => {
+    const fide = generateSigningKey();
+    const environmentId = "environment_test0000000001";
+    const now = 1_700_000_000_000;
+    const received: Array<unknown> = [];
+    const handle = createRequestHandler({
+      environmentId,
+      serverKey: generateSigningKey().privateKey,
+      fideKey: fide.publicKey,
+      now: () => now,
+      run: async (req) => {
+        received.push(req.operation === "access.revokeMember" ? req.input : req.operation);
+        return { ok: true, result: { operation: "access.revokeMember", revokedSessions: 1 } };
+      },
+    });
+    const input = {
+      workspaceUserId: "workspace_acme",
+      memberUserId: "workspace_acme:user_bob",
+      membershipId: "mem_1",
+    };
+    const body = JSON.stringify({
+      environmentId,
+      operation: "access.revokeMember",
+      input,
+      nonce: "n1",
+      expiresAt: now + 10_000,
+    });
+    const res = await handle(body, signMessage(fide.privateKey, body));
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body!)).toMatchObject({
+      ok: true,
+      result: { operation: "access.revokeMember", revokedSessions: 1 },
+    });
+    expect(received).toEqual([input]);
+  });
+
   it("rejects unknown, streaming, and invalid-payload RPC requests before touching WS", async () => {
     const unknown = await Effect.runPromise(
       validateRpcRequest({ method: "nonexistent.method", payload: {} }),

@@ -9,6 +9,7 @@ import { ensureLocalApi } from "~/localApi";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { FideSharedCredentialWarning } from "../FideAccessModeChoice";
 import {
   failureMessage,
   oauthCompleteCommand,
@@ -219,6 +220,10 @@ export function PluginOAuthRow(props: {
           )}
         </div>
       </div>
+
+      {props.server.state !== "connected" ? (
+        <FideSharedCredentialWarning environmentId={props.environmentId} />
+      ) : null}
 
       {props.server.problem && activeFlow === null ? (
         <p className="text-xs text-warning">{props.server.problem}</p>

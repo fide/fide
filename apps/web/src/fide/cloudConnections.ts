@@ -4,6 +4,7 @@ import {
   BearerConnectionTarget,
   type PlatformConnectionRegistration,
 } from "@t3tools/client-runtime/connection";
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -27,6 +28,15 @@ export interface CloudConnectionSelection {
   readonly userId: string;
   readonly workspacePublicId: string;
   readonly publicId: string;
+}
+
+/** A currently connected sandbox and the credential lifetime used to schedule automatic re-pairing. */
+export interface ConnectedCloudSandbox {
+  readonly publicId: string;
+  readonly workspacePublicId: string;
+  readonly environmentId: EnvironmentId;
+  readonly credentialKey: string;
+  readonly expiresAtEpochMs: number | null;
 }
 
 /** Shows the sandbox under the name its workspace gave it, not the hostname its server reports. */
@@ -62,7 +72,41 @@ export function createCloudConnections(selections: {
   const snapshot = (): readonly PlatformConnectionRegistration[] =>
     [...connected.values()].map(({ registration }) => registration);
   let sandboxIds: readonly string[] = [];
+  let connectedSnapshot: readonly ConnectedCloudSandbox[] = [];
+  const syncConnectedSnapshot = () => {
+    const next: ConnectedCloudSandbox[] = [];
+    for (const [publicId, { ticket, registration }] of connected) {
+      const credential = registration.credential;
+      next.push({
+        publicId,
+        workspacePublicId: ticket.workspacePublicId,
+        environmentId: registration.target.environmentId,
+        credentialKey:
+          credential._tag === "DpopConnectionCredential" ? credential.accessToken : credential.token,
+        expiresAtEpochMs:
+          credential._tag === "DpopConnectionCredential" ? credential.expiresAtEpochMs : null,
+      });
+    }
+    if (
+      next.length === connectedSnapshot.length &&
+      next.every((entry, index) => {
+        const previous = connectedSnapshot[index];
+        return (
+          previous !== undefined &&
+          previous.publicId === entry.publicId &&
+          previous.workspacePublicId === entry.workspacePublicId &&
+          previous.environmentId === entry.environmentId &&
+          previous.credentialKey === entry.credentialKey &&
+          previous.expiresAtEpochMs === entry.expiresAtEpochMs
+        );
+      })
+    ) {
+      return;
+    }
+    connectedSnapshot = next;
+  };
   const syncSandboxIds = () => {
+    syncConnectedSnapshot();
     const next: string[] = [];
     const seen = new Set<string>();
     for (const environment of scope?.environments ?? []) {
@@ -239,6 +283,7 @@ export function createCloudConnections(selections: {
       }
     }
     if (updated) {
+      syncSandboxIds();
       changed();
       watched();
     }
@@ -249,6 +294,29 @@ export function createCloudConnections(selections: {
     return () => {
       watchers.delete(watcher);
     };
+  }
+
+  /** Connected sandboxes with their active credential lifetimes, stable until the set or credentials change. */
+  function connectedEntries() {
+    return connectedSnapshot;
+  }
+
+  /** Connected sandboxes whose DPoP session is within `leadMs` of expiring at `nowMs`. */
+  function dueForRefresh(nowMs: number, leadMs: number): readonly ConnectedCloudSandbox[] {
+    return connectedSnapshot.filter(
+      (entry) => entry.expiresAtEpochMs !== null && entry.expiresAtEpochMs - leadMs <= nowMs,
+    );
+  }
+
+  /** Earliest epoch ms when any connected sandbox should proactively re-pair, or null if none. */
+  function nextRefreshAt(leadMs: number): number | null {
+    let earliest: number | null = null;
+    for (const entry of connectedSnapshot) {
+      if (entry.expiresAtEpochMs === null) continue;
+      const target = entry.expiresAtEpochMs - leadMs;
+      if (earliest === null || target < earliest) earliest = target;
+    }
+    return earliest;
   }
 
   /** The connected environment for a sandbox, for callers that disconnect it or show its state. */
@@ -357,6 +425,9 @@ export function createCloudConnections(selections: {
     reconnectable,
     pruneUnselected,
     subscribe,
+    connectedEntries,
+    dueForRefresh,
+    nextRefreshAt,
     connectedEnvironmentId,
     connectedSandbox,
     sandboxForEnvironment,

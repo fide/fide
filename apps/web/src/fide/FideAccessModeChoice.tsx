@@ -1,9 +1,11 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
+import type { EnvironmentId } from "@t3tools/contracts";
 
 import { RadioGroup } from "~/components/ui/radio-group";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import type { AccessMode } from "./convexApi";
+import { useFideProviderEligibility } from "./useFideProviderEligibility";
 
 export const ACCESS_MODE_LABELS: Record<AccessMode, string> = {
   personal: "Personal",
@@ -107,10 +109,32 @@ export function FideAccessModeToggle({
 
 const SHARED_PROVIDER_NOTES = {
   machine:
-    "Teammates can only run direct turns with a Console API key, Amazon Bedrock, or Google Vertex configured directly inside this machine (never stored by Fide). As the machine owner, you can still use your own OAuth login; teammates can use commercial providers, suggest a message, or hand off the thread to their own environment.",
+    "Every current and future workspace member can connect to a Shared machine, and unrestricted agents can reach files and saved credentials available to its OS user. Use team credentials here and keep private accounts on Personal environments. Teammates can only run direct turns with a Console API key, Amazon Bedrock, or Google Vertex configured on this machine; as the owner you can still use your own OAuth login.",
   sandbox:
-    "As the sandbox creator, you can use your own provider sign-in. Teammates can only run direct turns with a Console API key, Amazon Bedrock, or Google Vertex configured directly inside the sandbox (never stored by Fide); otherwise they can suggest a message for you to send, or hand off the thread to their own environment.",
+    "Every current and future workspace member can connect to a Shared sandbox, and unrestricted agents can reach files and saved credentials available to its OS user. Use team credentials here and keep private accounts on Personal environments. As the creator you can use your own provider sign-in; teammates need a Console API key, Amazon Bedrock, or Google Vertex, or can suggest a message or hand off the thread.",
 } as const;
+
+/** Warning shown before saving credentials or signing in to external services on a Shared environment. */
+export function FideSharedCredentialWarning({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId | null;
+}) {
+  const eligibility = useFideProviderEligibility(environmentId);
+  if (eligibility.status !== "loaded" || eligibility.result.accessScope !== "shared") {
+    return null;
+  }
+  return (
+    <p
+      role="note"
+      className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+    >
+      This environment is Shared with your workspace. Credentials saved here may be reachable by
+      anyone with unrestricted shell access on this environment. Prefer a team account and keep
+      private credentials on a Personal environment.
+    </p>
+  );
+}
 
 /** What teammates can run on a Shared environment, shown while Shared is chosen. */
 export function FideSharedProviderNote({ subject }: { readonly subject: "machine" | "sandbox" }) {

@@ -1597,6 +1597,7 @@ function ReviewStep({
         >
           <div className="px-3 py-3 sm:px-4">
             <PluginInputsFields
+              environmentId={target.environmentId}
               specs={declaredInputSpecs}
               draft={inputDraft}
               errors={inputErrors}

@@ -8,6 +8,7 @@ import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import type * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import type * as SessionStore from "../auth/SessionStore.ts";
 import {
+  FIDE_PAIRING_SUBJECT,
   accessScopeForLink,
   forgetCaller,
   isMemberSession,
@@ -16,7 +17,7 @@ import {
   recordCaller,
   writeLinkRecord,
 } from "./linkIdentity.ts";
-import type { AccessSetModeInput } from "./contracts.ts";
+import type { AccessRevokeMemberInput, AccessSetModeInput } from "./contracts.ts";
 import {
   providerEligibilityExemption,
   type ProviderEligibilityContext,
@@ -121,7 +122,8 @@ export const setEnvironmentAccessMode = Effect.fn("fide.accessMode.set")(functio
     const teammate =
       callerUserId !== null
         ? callerUserId !== ownerUserId
-        : wasShared && session.subject === CLOUD_CONNECT_SUBJECT;
+        : wasShared &&
+          (session.subject === CLOUD_CONNECT_SUBJECT || session.subject === FIDE_PAIRING_SUBJECT);
     if (!teammate) continue;
     if (thumbprint === undefined) unkeyedTeammates.push(session.sessionId);
     else teammateKeys.set(thumbprint, (teammateKeys.get(thumbprint) ?? 0) + 1);
@@ -143,6 +145,65 @@ export const setEnvironmentAccessMode = Effect.fn("fide.accessMode.set")(functio
     linkUserId: accessMode === "shared" ? workspaceUserId : ownerUserId,
     ownerUserId,
     relayLinked: relayLinkUserId !== null,
+  });
+  yield* Effect.logInfo("fide.access.modeChanged", { accessMode, revokedSessions });
+  return { revokedSessions };
+});
+
+/**
+ * Revokes sessions and device trust for one removed workspace member on a Shared host.
+ * Leaves owner, other teammates, independent local pairings and newer memberships untouched.
+ */
+export const revokeWorkspaceMember = Effect.fn("fide.accessMode.revokeMember")(function* (
+  services: AccessModeServices,
+  input: AccessRevokeMemberInput,
+) {
+  const { secrets, sessions, environmentAuth } = services;
+  const { workspaceUserId, memberUserId, membershipId } = input;
+  if (accessScopeForLink(workspaceUserId) !== "shared") {
+    return yield* reject(`"${workspaceUserId}" is not a Shared workspace subject.`);
+  }
+  if (workspaceOfMember(memberUserId) !== workspaceUserId) {
+    return yield* reject(`"${memberUserId}" does not belong to "${workspaceUserId}".`);
+  }
+  const { relayLinkUserId, owner } = yield* readLinkRecord(secrets);
+  const currentLinkUserId = relayLinkUserId ?? owner?.linkUserId ?? null;
+  if (currentLinkUserId !== null && currentLinkUserId !== workspaceUserId) {
+    return yield* reject("This environment is not Shared with that workspace.");
+  }
+
+  const memberKeys = new Map<string, number>();
+  for (const session of yield* sessions.listActive()) {
+    if (!isMemberSession(session.subject)) continue;
+    const thumbprint = Option.getOrUndefined(
+      yield* sessions.proofKeyThumbprintOf(session.sessionId),
+    );
+    if (thumbprint === undefined) continue;
+    const caller = yield* readCallerRecord(secrets, thumbprint);
+    if (Option.isNone(caller)) continue;
+    if (caller.value.linkUserId !== workspaceUserId || caller.value.callerUserId !== memberUserId) {
+      continue;
+    }
+    // If a stale push names an older membershipId while this session carries a newer one, leave it alone.
+    if (
+      membershipId !== undefined &&
+      caller.value.membershipId !== undefined &&
+      caller.value.membershipId !== membershipId
+    ) {
+      continue;
+    }
+    memberKeys.set(thumbprint, (memberKeys.get(thumbprint) ?? 0) + 1);
+  }
+
+  let revokedSessions = 0;
+  for (const [thumbprint, count] of memberKeys) {
+    yield* environmentAuth.revokeConnectDevice(thumbprint);
+    yield* forgetCaller(secrets, thumbprint);
+    revokedSessions += count;
+  }
+  yield* Effect.logInfo("fide.access.memberRevoked", {
+    workspaceUserId,
+    revokedSessions,
   });
   return { revokedSessions };
 });
@@ -185,6 +246,32 @@ export const runAccessSetModeOperation = (
           cause._tag === "FideAccessModeError"
             ? cause.message
             : "Could not change who can access this environment.",
+      }),
+    ),
+  );
+
+/** The control plane's `access.revokeMember` one-shot push after a member leaves or is removed. */
+export const runAccessRevokeMemberOperation = (
+  services: AccessModeServices,
+  input: AccessRevokeMemberInput,
+): Effect.Effect<OperationOutcome> =>
+  revokeWorkspaceMember(services, input).pipe(
+    Effect.tapError((cause) =>
+      cause._tag === "FideAccessModeError"
+        ? Effect.void
+        : Effect.logError("Failed to revoke removed workspace member.", cause),
+    ),
+    Effect.map(({ revokedSessions }): OperationOutcome => ({
+      ok: true,
+      result: { operation: "access.revokeMember", revokedSessions },
+    })),
+    Effect.catch((cause) =>
+      Effect.succeed<OperationOutcome>({
+        ok: false,
+        message:
+          cause._tag === "FideAccessModeError"
+            ? cause.message
+            : "Could not revoke workspace member access on this environment.",
       }),
     ),
   );

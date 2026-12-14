@@ -580,7 +580,12 @@ function FideAccessModeSwitcher({
     if (pending !== null) return;
     if (mode === "personal") {
       const confirmed = await requestConfirmDialog(
-        `Make ${name} Personal?\nTeammates connected to this ${subject} are disconnected right away. It keeps running, and its threads and files stay as they are.`,
+        `Make ${name} Personal?\nTeammates connected to this ${subject} are disconnected right away. It keeps running, and its threads and files stay as they are. Switching back cannot recall credentials previously copied from this ${subject}; rotate exposed secrets if needed.`,
+      );
+      if (confirmed !== true) return;
+    } else if (mode === "shared") {
+      const confirmed = await requestConfirmDialog(
+        `Make ${name} Shared?\nAll current and future workspace members will be able to connect, and unrestricted agents can reach files and credentials available to this ${subject}'s OS user. Use team credentials here and keep private accounts on Personal environments.`,
       );
       if (confirmed !== true) return;
     }

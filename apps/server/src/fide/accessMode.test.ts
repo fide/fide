@@ -17,10 +17,16 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import {
   type AccessModeServices,
+  runAccessRevokeMemberOperation,
   runAccessSetModeOperation,
   setEnvironmentAccessModeAsCaller,
 } from "./accessMode.ts";
-import { readCallerContext, recordMintIdentity, recordPairingIdentity } from "./linkIdentity.ts";
+import {
+  FIDE_PAIRING_SUBJECT,
+  readCallerContext,
+  recordMintIdentity,
+  recordPairingIdentity,
+} from "./linkIdentity.ts";
 import { providerEligibilityExemption } from "./providerEligibility.ts";
 
 const WORKSPACE = "workspace_acme";
@@ -54,7 +60,7 @@ const linkedUserId = (secrets: AccessModeServices["secrets"]) =>
 
 const memberSession = (
   sessions: AccessModeServices["sessions"],
-  subject: "cloud-connect" | "one-time-token",
+  subject: "cloud-connect" | "one-time-token" | typeof FIDE_PAIRING_SUBJECT,
   proofKeyThumbprint: string,
 ) =>
   sessions.issue({
@@ -167,6 +173,118 @@ describe("Fide live access mode", () => {
       });
       expect(providerEligibilityExemption(context)).toBe("owner");
       expect(yield* activeSessionIds(env.sessions)).toContain(alice.sessionId);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("revokes only the removed member's sessions and preserves other members, local pairings, and newer memberships", () =>
+    Effect.gen(function* () {
+      const env = yield* services;
+      yield* linkTo(env.secrets, WORKSPACE);
+      yield* recordPairingIdentity(env.secrets, {
+        linkUserId: WORKSPACE,
+        ownerUserId: ALICE,
+        callerUserId: ALICE,
+        proofKeyThumbprint: "alice-dev",
+        membershipId: "mem_alice",
+      });
+      yield* recordPairingIdentity(env.secrets, {
+        linkUserId: WORKSPACE,
+        ownerUserId: ALICE,
+        callerUserId: BOB,
+        proofKeyThumbprint: "bob-dev-1",
+        membershipId: "mem_bob_old",
+      });
+      yield* recordPairingIdentity(env.secrets, {
+        linkUserId: WORKSPACE,
+        ownerUserId: ALICE,
+        callerUserId: BOB,
+        proofKeyThumbprint: "bob-dev-2",
+        membershipId: "mem_bob_old",
+      });
+      yield* recordPairingIdentity(env.secrets, {
+        linkUserId: WORKSPACE,
+        ownerUserId: ALICE,
+        callerUserId: BOB,
+        proofKeyThumbprint: "bob-rejoined",
+        membershipId: "mem_bob_new",
+      });
+      const alice = yield* memberSession(env.sessions, FIDE_PAIRING_SUBJECT, "alice-dev");
+      const bob1 = yield* memberSession(env.sessions, FIDE_PAIRING_SUBJECT, "bob-dev-1");
+      const bob2 = yield* memberSession(env.sessions, "cloud-connect", "bob-dev-2");
+      const bobNew = yield* memberSession(env.sessions, FIDE_PAIRING_SUBJECT, "bob-rejoined");
+      const local = yield* memberSession(env.sessions, "one-time-token", "local-key");
+
+      // Wrong workspace is refused.
+      expect(
+        yield* runAccessRevokeMemberOperation(env, {
+          workspaceUserId: "workspace_other",
+          memberUserId: "workspace_other:user_bob",
+        }),
+      ).toEqual({ ok: false, message: "This environment is not Shared with that workspace." });
+
+      // Revoking bob's old membership closes both old devices without touching alice, local, or bob's newer membership.
+      const bobSocket = yield* env.sessions
+        .awaitInvalidation(bob1.sessionId, "bob-dev-1")
+        .pipe(Effect.forkChild);
+      expect(
+        yield* runAccessRevokeMemberOperation(env, {
+          workspaceUserId: WORKSPACE,
+          memberUserId: BOB,
+          membershipId: "mem_bob_old",
+        }),
+      ).toEqual({ ok: true, result: { operation: "access.revokeMember", revokedSessions: 2 } });
+
+      yield* Fiber.join(bobSocket);
+      expect((yield* activeSessionIds(env.sessions)).toSorted()).toEqual(
+        [alice.sessionId, bobNew.sessionId, local.sessionId].toSorted(),
+      );
+      expect(yield* activeSessionIds(env.sessions)).not.toContain(bob2.sessionId);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("issues non-renewable sandbox pairings without Connect device trust and revokes them on removal", () =>
+    Effect.gen(function* () {
+      const env = yield* services;
+      yield* linkTo(env.secrets, WORKSPACE);
+      yield* recordPairingIdentity(env.secrets, {
+        linkUserId: WORKSPACE,
+        ownerUserId: ALICE,
+        callerUserId: BOB,
+        proofKeyThumbprint: "bob-sandbox-dpop",
+        membershipId: "mem_bob",
+      });
+      const pairing = yield* env.environmentAuth.createPairingLink({
+        ttl: Duration.minutes(5),
+        subject: FIDE_PAIRING_SUBJECT,
+        proofKeyThumbprint: "bob-sandbox-dpop",
+        label: "Fide pairing",
+      });
+      const exchanged = yield* env.environmentAuth.exchangeBootstrapCredentialForAccessToken(
+        pairing.credential,
+        undefined,
+        { deviceType: "desktop" },
+        { proofKeyThumbprint: "bob-sandbox-dpop" },
+      );
+      expect(exchanged.token_type).toBe("DPoP");
+      expect((yield* env.sessions.listActive()).map((s) => s.subject)).toEqual([
+        FIDE_PAIRING_SUBJECT,
+      ]);
+      // Does not pollute T3 Connect trusted devices.
+      expect(yield* env.environmentAuth.listConnectDevices()).toEqual([]);
+      // Non-renewable: renewAccessToken fails.
+      const renewAttempt = yield* env.environmentAuth
+        .renewAccessToken(exchanged.access_token, "bob-sandbox-dpop", Effect.void)
+        .pipe(Effect.flip);
+      expect(renewAttempt._tag).not.toBeUndefined();
+      // Still revoked immediately by access.revokeMember.
+      expect(
+        yield* runAccessRevokeMemberOperation(env, {
+          workspaceUserId: WORKSPACE,
+          memberUserId: BOB,
+          membershipId: "mem_bob",
+        }),
+      ).toEqual({ ok: true, result: { operation: "access.revokeMember", revokedSessions: 1 } });
+      expect(yield* activeSessionIds(env.sessions)).toEqual([]);
     }).pipe(Effect.provide(layer)),
   );
 });

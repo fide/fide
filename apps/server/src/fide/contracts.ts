@@ -66,6 +66,7 @@ export const PairingCreateInput = Schema.Struct({
   ownerUserId: Schema.String,
   callerUserId: Schema.String,
   proofKeyThumbprint: Schema.NonEmptyString,
+  membershipId: Schema.optionalKey(Schema.NonEmptyString),
 });
 export type PairingCreateInput = typeof PairingCreateInput.Type;
 
@@ -75,6 +76,14 @@ export const AccessSetModeInput = Schema.Struct({
   ownerUserId: Schema.NonEmptyString,
 });
 export type AccessSetModeInput = typeof AccessSetModeInput.Type;
+
+// One-shot removal push from Convex to a reachable Shared sandbox when a member leaves or is removed.
+export const AccessRevokeMemberInput = Schema.Struct({
+  workspaceUserId: Schema.NonEmptyString,
+  memberUserId: Schema.NonEmptyString,
+  membershipId: Schema.optionalKey(Schema.NonEmptyString),
+});
+export type AccessRevokeMemberInput = typeof AccessRevokeMemberInput.Type;
 
 export const T3RpcInput = Schema.Struct({ method: Schema.String, payload: Schema.Unknown });
 export type T3RpcInput = typeof T3RpcInput.Type;
@@ -87,6 +96,7 @@ export const ServiceResult = Schema.Union([
   }),
   Schema.Struct({ operation: Schema.Literal("pairing.create"), pairing: ServicePairing }),
   Schema.Struct({ operation: Schema.Literal("access.setMode"), revokedSessions: Schema.Number }),
+  Schema.Struct({ operation: Schema.Literal("access.revokeMember"), revokedSessions: Schema.Number }),
   Schema.Struct({
     operation: Schema.Literal("t3.rpc"),
     ok: Schema.Literal(true),
@@ -117,6 +127,11 @@ export const EnvironmentRequest = Schema.Union([
     ...requestBase,
     operation: Schema.Literal("access.setMode"),
     input: AccessSetModeInput,
+  }),
+  Schema.Struct({
+    ...requestBase,
+    operation: Schema.Literal("access.revokeMember"),
+    input: AccessRevokeMemberInput,
   }),
   Schema.Struct({ ...requestBase, operation: Schema.Literal("t3.rpc"), input: T3RpcInput }),
 ]);

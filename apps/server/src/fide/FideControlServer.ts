@@ -50,8 +50,8 @@ import {
   environmentSignatureHeader,
   fideBuildFile,
 } from "./contracts.ts";
-import { runAccessSetModeOperation } from "./accessMode.ts";
-import { recordPairingIdentity } from "./linkIdentity.ts";
+import { runAccessRevokeMemberOperation, runAccessSetModeOperation } from "./accessMode.ts";
+import { FIDE_PAIRING_SUBJECT, recordPairingIdentity } from "./linkIdentity.ts";
 import { createRequestHandler, type OperationOutcome } from "./requestServer.ts";
 import {
   createSpriteActivityLease,
@@ -388,11 +388,16 @@ export const routeLayer = HttpRouter.use((router) =>
             ownerUserId: request.input.ownerUserId,
             callerUserId: request.input.callerUserId,
             proofKeyThumbprint: request.input.proofKeyThumbprint,
+            ...(request.input.membershipId !== undefined
+              ? { membershipId: request.input.membershipId }
+              : {}),
           }).pipe(
             Effect.andThen(
               environmentAuth.createPairingLink({
                 ttl: Duration.minutes(5),
                 scopes: AuthStandardClientScopes,
+                // Non-renewable 1-hour sandbox session without Connect device trust or relay tracing.
+                subject: FIDE_PAIRING_SUBJECT,
                 proofKeyThumbprint: request.input.proofKeyThumbprint,
                 label: "Fide pairing",
               }),
@@ -417,6 +422,9 @@ export const routeLayer = HttpRouter.use((router) =>
 
         case "access.setMode":
           return runAccessSetModeOperation({ secrets, sessions, environmentAuth }, request.input);
+
+        case "access.revokeMember":
+          return runAccessRevokeMemberOperation({ secrets, sessions, environmentAuth }, request.input);
 
         case "providers.list":
           return getControlToken.pipe(

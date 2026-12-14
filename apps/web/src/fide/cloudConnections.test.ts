@@ -4,6 +4,7 @@ import {
   BearerConnectionProfile,
   BearerConnectionRegistration,
   BearerConnectionTarget,
+  DpopConnectionCredential,
   type PlatformConnectionRegistration,
   PrimaryConnectionRegistration,
   PrimaryConnectionTarget,
@@ -428,5 +429,55 @@ describe("Fide cloud connection access", () => {
     connections.setScope({ ...scope, workspacePublicId: "workspace-b" });
     expect(connections.scopeWorkspacePublicId()).toBe("workspace-b");
     expect(connections.isConnecting("cloud-a")).toBe(false);
+  });
+
+  it("tracks DPoP sandbox credential expiry and updates deadlines when re-paired", () => {
+    const { connections, scope, registration } = setup();
+    connections.setScope(scope);
+    expect(connections.connectedEntries()).toEqual([]);
+    expect(connections.nextRefreshAt(5 * 60_000)).toBeNull();
+
+    const firstExpiry = 1_700_000_000_000 + 60 * 60_000;
+    const dpopFirst = new BearerConnectionRegistration({
+      target: registration.target,
+      profile: registration.profile,
+      credential: new DpopConnectionCredential({
+        accessToken: "dpop-token-1",
+        expiresAtEpochMs: firstExpiry,
+      }),
+    });
+    connections.register(connections.begin("cloud-a", "workspace-a"), dpopFirst);
+
+    expect(connections.connectedEntries()).toEqual([
+      {
+        publicId: "cloud-a",
+        workspacePublicId: "workspace-a",
+        environmentId: registration.target.environmentId,
+        credentialKey: "dpop-token-1",
+        expiresAtEpochMs: firstExpiry,
+      },
+    ]);
+    expect(connections.nextRefreshAt(5 * 60_000)).toBe(firstExpiry - 5 * 60_000);
+    expect(connections.dueForRefresh(firstExpiry - 6 * 60_000, 5 * 60_000)).toEqual([]);
+    expect(connections.dueForRefresh(firstExpiry - 5 * 60_000, 5 * 60_000)).toHaveLength(1);
+
+    // Re-pairing updates the stored credential key and pushes the refresh deadline forward.
+    const secondExpiry = firstExpiry + 60 * 60_000;
+    const dpopSecond = new BearerConnectionRegistration({
+      target: registration.target,
+      profile: registration.profile,
+      credential: new DpopConnectionCredential({
+        accessToken: "dpop-token-2",
+        expiresAtEpochMs: secondExpiry,
+      }),
+    });
+    connections.register(connections.begin("cloud-a", "workspace-a"), dpopSecond);
+
+    expect(connections.connectedEntries()[0]).toMatchObject({
+      credentialKey: "dpop-token-2",
+      expiresAtEpochMs: secondExpiry,
+    });
+    expect(connections.dueForRefresh(firstExpiry - 5 * 60_000, 5 * 60_000)).toEqual([]);
+    expect(connections.nextRefreshAt(5 * 60_000)).toBe(secondExpiry - 5 * 60_000);
   });
 });
