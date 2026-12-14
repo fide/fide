@@ -31,7 +31,10 @@ const DOCS_REWRITES = [
     /\bT3 (home|servers?|Servers?|process|system footprint|operations|desktop|environments?|project file|threads?|relay|tunnel|account|CLI|app|window|tabs?|sidebar|composer|clients?|settings|notifications?|workflows?|tools|terminal|data directory|triage playbook)\b/g,
     "Fide $1",
   ],
-  [/\bT3 (requests zero data retention|could not ask for approval)\b/g, "Fide $1"],
+  [
+    /\bT3 (asks Claude|queues it|requests zero data retention|could not ask for approval)\b/g,
+    "Fide $1",
+  ],
   [/\bWhen true, T3 stops\b/g, "When true, Fide stops"],
   [/\bopen T3;/g, "open Fide;"],
   [/, T3 pauses\b/g, ", Fide pauses"],

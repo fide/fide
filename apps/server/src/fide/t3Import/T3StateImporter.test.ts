@@ -27,8 +27,8 @@ import * as Registry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   makeCapturingCodexAdapter,
   type CapturedTurn,
-} from "../../orchestration-v2/testkit/CapturingCodexAdapter.ts";
-import { layerWithRegistry } from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
+} from "../../../testkit/CapturingCodexAdapter.ts";
+import { layerWithRegistry } from "../../../testkit/ProviderReplayHarness.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

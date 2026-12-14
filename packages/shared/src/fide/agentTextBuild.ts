@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Build-time plugin, loaded only by bundler config.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Build-time plugin, loaded only by bundler config.
 import * as NodePath from "node:path";
 
 import { parseSync } from "vite-plus";
@@ -34,9 +34,11 @@ export const AGENT_TEXT_MODULES: ReadonlyArray<string> = [
   "apps/server/src/peer/handoff/HandoffImport.ts",
   "apps/server/src/preview/ServerBrowser.ts",
   // Shared with clients, but these modules' rewritten text only reaches agents: browser tool
-  // errors and the reference text the server adds to a prompt for attached threads.
+  // errors, sidebar layout MCP guidance, and the reference text the server adds to a prompt
+  // for attached threads.
   "packages/contracts/src/previewAutomation.ts",
   "packages/shared/src/composerContextReferences.ts",
+  "packages/shared/src/sidebarRowLayout.ts",
   "apps/server/src/mcp/toolkits/",
   "apps/server/src/mcp/threadAccess.ts",
   "apps/server/src/mcp/OrchestratorMcpService.ts",

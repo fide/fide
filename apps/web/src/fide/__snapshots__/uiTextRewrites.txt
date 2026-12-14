@@ -896,6 +896,9 @@ apps/web/src/components/settings/providerStatus.ts
   - "This provider is installed but disabled for new sessions in T3 Code."
   + "This provider is installed but disabled for new sessions in Fide."
 apps/web/src/components/settings/scopedSettings.ts
+  - "This setting no longer exists in the T3 Code version this environment runs."
+  + "This setting no longer exists in the Fide version this environment runs."
+apps/web/src/components/settings/scopedSettings.ts
   - "This environment does not support this setting. Update T3 Code on it."
   + "This environment does not support this setting. Update Fide on it."
 apps/web/src/components/settings/settingsSearch.ts
@@ -928,6 +931,9 @@ apps/web/src/components/sidebar/SidebarFolderDrop.tsx
 apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx
   - " left where T3 Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   + " left where Fide keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
+apps/web/src/components/sidebar/SidebarUpdatePill.tsx
+  - "Update T3 Code to "
+  + "Update Fide to "
 apps/web/src/components/sidebar/UpdateEverythingDialog.tsx
   - "\n                T3 Code "
   + "\n                Fide "
@@ -1274,6 +1280,9 @@ apps/desktop/src/window/DesktopApplicationMenu.ts
   - "T3 Code "
   + "Fide "
 apps/desktop/src/window/DesktopApplicationMenu.ts
+  - "T3 Code "
+  + "Fide "
+apps/desktop/src/window/DesktopApplicationMenu.ts
   - "A new version of T3 Code is available."
   + "A new version of Fide is available."
 apps/desktop/src/window/DesktopApplicationMenu.ts
@@ -1481,11 +1490,20 @@ packages/client-runtime/src/contractLabels.ts
   - "'s policy does not allow T3 Connect."
   + "'s policy does not allow Fide Connect."
 packages/client-runtime/src/contractLabels.ts
+  - ", changes apply the next time T3 Code starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
+  + ", changes apply the next time Fide starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn."
+packages/client-runtime/src/contractLabels.ts
   - "Give T3 Code Full Disk Access in System Settings → Privacy & Security, then retry."
   + "Give Fide Full Disk Access in System Settings → Privacy & Security, then retry."
 packages/client-runtime/src/errors/network.ts
   - "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data."
   + "Your DNS or firewall may be blocking Fide Connect. Try another network, such as a different Wi-Fi or mobile data."
+packages/client-runtime/src/hostPressureDismissals.ts
+  - "macOS can include local agents and their tools in T3 Code’s memory total."
+  + "macOS can include local agents and their tools in Fide’s memory total."
+packages/client-runtime/src/hostPressureDismissals.ts
+  - ". macOS can include this in T3 Code’s memory total."
+  + ". macOS can include this in Fide’s memory total."
 packages/client-runtime/src/linkRequest.ts
   - " is not online in T3 Code."
   + " is not online in Fide."
@@ -1759,6 +1777,9 @@ packages/contracts/src/browserImport.ts
 packages/contracts/src/device.ts
   - "Device support needs npm, which is not on the T3 server's PATH. Install npm (it comes with Node.js from nodejs.org), restart T3 Code, then retry."
   + "Device support needs npm, which is not on the Fide server's PATH. Install npm (it comes with Node.js from nodejs.org), restart Fide, then retry."
+packages/contracts/src/editor.ts
+  - "File Explorer cannot open because the T3 Code server runs outside the Windows desktop session"
+  + "File Explorer cannot open because the Fide server runs outside the Windows desktop session"
 packages/contracts/src/guestShare.ts
   - "Guest links need a running T3 Connect tunnel."
   + "Guest links need a running Fide Connect tunnel."
