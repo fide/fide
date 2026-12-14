@@ -1432,6 +1432,7 @@ function McpServerEditPage({
   }
   return (
     <FideMcpServerEditor
+      environmentId={target.environmentId}
       environment={{ label: target.label, machineKind: target.machineKind }}
       scopeLabel={scopeLabel}
       initial={row === null ? null : { name: row.name, config: row.config }}

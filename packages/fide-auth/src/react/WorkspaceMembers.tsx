@@ -156,6 +156,7 @@ export function WorkspaceMembers({
   const members = useFideQuery(fideApi.members.list, { workspaceId });
   const owner = workspace.role === "owner";
   const [inviting, setInviting] = useState(false);
+  const [removedMemberName, setRemovedMemberName] = useState<string | null>(null);
   return (
     <>
       {owner && showInviteAction && inviting ? (
@@ -173,6 +174,13 @@ export function WorkspaceMembers({
             : null
         }
       >
+        {removedMemberName ? (
+          <p role="status" className="px-4 py-2.5 text-xs text-muted-foreground">
+            Removed {removedMemberName}. Reachable Shared sandboxes disconnect right away; offline
+            sandboxes and Shared Fide Connect hosts expire within 1 hour. Rotate any shared
+            credentials they could access if needed.
+          </p>
+        ) : null}
         {members === undefined ? (
           <SettingsRow title="Loading members…" />
         ) : (
@@ -183,6 +191,7 @@ export function WorkspaceMembers({
               member={member}
               you={member.email === email}
               owner={owner}
+              onRemoved={(name) => setRemovedMemberName(name)}
             />
           ))
         )}
@@ -197,11 +206,13 @@ function MemberRow({
   member,
   you,
   owner,
+  onRemoved,
 }: {
   readonly workspaceId: string;
   readonly member: FideMember;
   readonly you: boolean;
   readonly owner: boolean;
+  readonly onRemoved: (name: string) => void;
 }): ReactNode {
   const { onWorkspaceLeave } = useFideAuthContext();
   const remove = useMutation(fideApi.members.remove);
@@ -225,6 +236,7 @@ function MemberRow({
                   onWorkspaceLeave?.(workspaceId);
                 } else {
                   await remove({ workspaceId, userId: member.userId });
+                  onRemoved(member.name);
                 }
               })
             }
@@ -248,6 +260,10 @@ function Invites({
   if (!invites || invites.length === 0) return null;
   return (
     <SettingsSection title="Pending invitations">
+      <p className="px-4 py-2 text-xs text-muted-foreground">
+        Accepting an invitation grants access to every current and future Shared environment in this
+        workspace, including files and credentials reachable by unrestricted agents.
+      </p>
       {invites.map((invite) => (
         <InviteRow
           key={invite.id}

@@ -29,6 +29,7 @@ import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { setEnvironmentAccessModeAsCaller } from "./accessMode.ts";
+import { ExternalTurnRegistry } from "./client/ExternalTurnRegistry.ts";
 import { ClientAccessStore } from "./client/ClientAccessStore.ts";
 import { OAuthAudienceStore } from "./auth/OAuthAudienceStore.ts";
 import { makeClientAccessRpcHandlers } from "./client/ClientAccessRpc.ts";
@@ -69,6 +70,7 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const threadSuggestionStore = yield* ThreadSuggestionStore;
   const providerCredentials = yield* FideProviderCredentials;
+  const externalTurnRegistry = yield* Effect.serviceOption(ExternalTurnRegistry);
   const icons = yield* Effect.serviceOption(McpServerIcons);
   return Layer.mergeAll(
     Layer.succeed(EventSinkV2, yield* EventSinkV2),
@@ -97,6 +99,9 @@ export const captureFideRpcServices = Effect.gen(function* () {
     ...(Option.isSome(mcpClientOAuth)
       ? [Layer.succeed(McpClientOAuth.McpClientOAuth, mcpClientOAuth.value)]
       : []),
+    ...(Option.isSome(externalTurnRegistry)
+      ? [Layer.succeed(ExternalTurnRegistry, externalTurnRegistry.value)]
+      : []),
   );
 });
 
@@ -116,10 +121,14 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
   const { currentSession, projectStore, providerRegistry, threadManagement, turnGuard, turnGate } =
     input;
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  const externalTurnRegistry = Option.getOrUndefined(
+    yield* Effect.serviceOption(ExternalTurnRegistry),
+  );
   const accessModeServices = {
     secrets: yield* ServerSecretStore.ServerSecretStore,
     sessions: yield* SessionStore.SessionStore,
     environmentAuth,
+    ...(externalTurnRegistry ? { externalTurnRegistry } : {}),
   };
   const config = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;

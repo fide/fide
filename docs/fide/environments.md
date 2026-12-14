@@ -18,10 +18,10 @@ When Fide has nothing connected yet, choosing **Add project** opens **Settings �
 
 Where an environment runs (a cloud sandbox or your own computer through `fide connect`) and who can use it are separate choices. Each environment is either:
 
-- **Personal (default):** Only you can see and connect to it. You can use your own provider sign-ins on it directly.
-- **Shared:** Every member of the workspace can see and connect to it. Teammates send messages with a usage-billed provider or suggest messages for you; see [provider access on shared environments](#provider-access-on-shared-environments).
+- **Personal (default):** Only you can see and connect to it. You can use your own provider sign-ins on it directly. Keep private accounts and personal credentials on a Personal environment.
+- **Shared:** Every current and future member of the workspace can see and connect to it. Teammates send messages with a usage-billed provider or suggest messages for you; see [provider access on shared environments](#provider-access-on-shared-environments). Only share an environment with people you trust with its OS user: anyone running unrestricted shell commands can read files and saved credentials on that machine. Use team credentials on Shared environments.
 
-As the environment's owner, you can switch between **Personal** and **Shared** at any time: connect to it, open **Sharing & access** from its `⋯` menu, and choose **Personal** or **Shared**. Switching to **Personal** disconnects teammates right away and removes it from their environment list. The environment keeps running, and its threads and files stay as they are. Only a computer running the Fide server can be **Shared**; any other server you connect stays **Personal**.
+As the environment's owner, you can switch between **Personal** and **Shared** at any time: connect to it, open **Sharing & access** from its `⋯` menu, and choose **Personal** or **Shared**. Switching to **Personal** disconnects teammates right away (and interrupts active runs they started) without restarting the environment or touching its threads and files. Neither switching to **Personal** nor removing a workspace member can recall secrets already copied from the machine—rotate exposed credentials at the issuing service. Only a computer running the Fide server can be **Shared**; any other server you connect stays **Personal**.
 
 Workspace owners also see members' **Personal** sandboxes in **Settings → Environments**, marked with the member's name, so they can pause, delete, or forget them to manage hosting costs. They can't connect to them or see their threads and files, and only the sandbox's owner can resume one.
 

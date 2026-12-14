@@ -34,6 +34,29 @@ export async function saveAccountName(
   }
 }
 
+export function linkCallbackErrorMessage(search: string): string | null {
+  const code = new URLSearchParams(search).get("error")?.trim().toLowerCase();
+  if (!code) return null;
+  if (code === "account_already_linked_to_different_user") {
+    return "That account is already linked to another Fide account. Sign in to that account to use it, or unlink it there first.";
+  }
+  if (code === "email_does_not_match") {
+    return "That account uses a different email address.";
+  }
+  return "Could not link that account. Please try again.";
+}
+
+function cleanLinkCallbackUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.searchParams.delete("error");
+    parsed.searchParams.delete("ott");
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 /** Human-readable provider label for Better Auth account rows. */
 export function providerLabel(providerId: string): string {
   switch (providerId) {
@@ -345,7 +368,9 @@ function SignInMethodsSection(): ReactNode {
   const methods = useFideQuery(fideApi.auth.getAuthMethods, {});
   const [accounts, setAccounts] = useState<ReadonlyArray<LinkedAccountRecord> | null>(null);
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    typeof window !== "undefined" ? linkCallbackErrorMessage(window.location.search) : null,
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads linked Better Auth accounts from the external auth service on mount
   useEffect(() => {
@@ -383,7 +408,8 @@ function SignInMethodsSection(): ReactNode {
     setBusyProvider(provider);
     setError(null);
     try {
-      const callbackURL = typeof window !== "undefined" ? window.location.href : "/";
+      const callbackURL =
+        typeof window !== "undefined" ? cleanLinkCallbackUrl(window.location.href) : "/";
       const result = await authClient.linkSocial({
         provider,
         callbackURL,

@@ -14,16 +14,25 @@ New accounts start with a personal workspace. When you return to `fide.work` whi
 
 - **Name, icon, and URL:** Owners update these in **Settings → Details**. Renaming keeps the existing URL; changing the URL breaks old links while keeping the permanent workspace ID.
 - **Hosting and pause defaults:** Owners configure sandbox hosting providers and default auto-pause times in **Settings → Hosting**.
-- **Account & Labs:** Your own name and email live under **Settings → Account**. Changes in **Settings → Labs** follow your Fide account across devices and workspaces (environment settings apply when each environment connects, if supported and permitted).
+- **Account & Labs:** Your name, primary email, and linked sign-in methods live under **Settings → Account**. Changes in **Settings → Labs** follow your Fide account across devices and workspaces (environment settings apply when each environment connects, if supported and permitted).
+
+## Account and sign-in methods
+
+Sign in to Fide with a 6-digit email code, GitHub, Google, or Apple—no password is required. Your workspaces, environments, and settings stay on one Fide account across sign-in methods and devices.
+
+- **Same verified email:** Signing in with GitHub, Google, or Apple using the same verified email address as your Fide account links automatically to that account.
+- **Different emails (e.g., personal + work):** Sign in with your existing method, open **Settings → Account → Sign-in methods**, and click **Link** next to GitHub, Google, or Apple.
+- **Manage methods and primary email:** Unlink extra social providers anytime under **Settings → Account → Sign-in methods** (Fide keeps at least one usable method on your account; email codes stay enabled on your primary address). Changing your primary email requires verifying a code sent to your current address and then your new address.
+- **No account required for direct use:** Local desktop/server use, SSH, Tailscale, and direct pairing work without signing in—see [Remote access](./remote-access.md#pair-over-a-lan-or-private-network).
 
 ## Invite and manage members
 
 Open **Settings → Members** to manage who belongs to the workspace:
 
-- **Email or reusable link:** Owners can remove members, send an email invite, or copy a reusable invite link. Anyone with an invite link who signs in can join as a member, so share links only with people you trust.
-- **Joining via link:** Opening an invite link while signed out prompts you to sign in, then joins and opens the workspace.
-- **Revoking links:** Revoking a link stops future joins; people who already joined stay.
-- **Leaving a workspace:** Members can leave at any time, and every workspace keeps at least one owner. After leaving or being removed, Fide switches to another workspace you belong to (or runs without one if it was your last).
+- **Email invitations:** Owners invite people by email. Each invitation is single-use, expires after 7 days, and requires verifying control of the invited email address. Joining grants access to every current and future **Shared** environment in the workspace (not **Personal** environments or owner controls).
+- **Joining with a different email:** If you're invited at a work email while signed into a personal Fide account, open the invitation link and enter the one-time verification code sent to the invited address. You join under your existing Fide account without changing your primary sign-in email.
+- **Resend or cancel invitations:** Owners can resend or cancel pending invitations under **Settings → Members**. If an owner leaves or loses owner access, their outstanding invitations are cancelled automatically.
+- **Removing or leaving:** Members can leave at any time, and every workspace keeps at least one owner. Removing a member (or leaving) immediately revokes workspace access, pending invitations, and workspace CLI grants, and disconnects reachable **Shared** sandboxes (interrupting active runs they started). Offline sandboxes and **Shared** Fide Connect hosts expire within 1 hour. Rotate any shared credentials they could reach if needed. To invite a former member back, send a fresh invitation—earlier links cannot be reused.
 
 ## What a workspace shares
 

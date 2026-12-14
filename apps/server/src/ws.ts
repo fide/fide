@@ -160,6 +160,7 @@ import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import { makeAgentSessionHandlers } from "./fide/t3Import/T3ImportRpc.ts";
 import { captureFideRpcServices, makeFideRpcHandlers } from "./fide/rpcHandlers.ts";
+import { trackWsSessionRuns } from "./fide/accessMode.ts";
 import { fideCallerFromRequest, type FideCaller } from "./fide/linkIdentity.ts";
 import { withFideLaunchMessageSender, withFideMessageSender } from "./fide/messageSender.ts";
 import {
@@ -2850,6 +2851,21 @@ export const layerWsRpc = (
                   Effect.tap((result) =>
                     Effect.all([
                       result.replayed ? Effect.void : recordClientCommandAnalytics(command),
+                      result.replayed
+                        ? Effect.void
+                        : trackWsSessionRuns(
+                            currentSession.sessionId,
+                            result.storedEvents.flatMap(({ event }) =>
+                              event.type === "run.created"
+                                ? [
+                                    {
+                                      threadId: event.payload.threadId,
+                                      runId: event.payload.id,
+                                    },
+                                  ]
+                                : [],
+                            ),
+                          ),
                       command.type === "thread.delete"
                         ? fideThreadSuggestions.clearThread(command.threadId).pipe(Effect.ignore)
                         : Effect.void,
@@ -3197,19 +3213,31 @@ export const layerWsRpc = (
                   Effect.tap((result) =>
                     result.resumed
                       ? Effect.void
-                      : analytics
-                          .record("client.thread.started", {
-                            ...originProps,
-                            workspaceStrategy: input.workspaceStrategy.type,
-                          })
-                          .pipe(
-                            Effect.andThen(
-                              input.initialMessage === undefined
-                                ? Effect.void
-                                : analytics.record("client.turn.requested", originProps),
-                            ),
-                            Effect.ignore,
+                      : Effect.all([
+                          trackWsSessionRuns(
+                            currentSession.sessionId,
+                            result.projection.runs
+                              .filter((run) => run.status === "queued" || run.status === "running")
+                              .map((run) => ({
+                                projectId: input.projectId,
+                                threadId: run.threadId,
+                                runId: run.id,
+                              })),
                           ),
+                          analytics
+                            .record("client.thread.started", {
+                              ...originProps,
+                              workspaceStrategy: input.workspaceStrategy.type,
+                            })
+                            .pipe(
+                              Effect.andThen(
+                                input.initialMessage === undefined
+                                  ? Effect.void
+                                  : analytics.record("client.turn.requested", originProps),
+                              ),
+                              Effect.ignore,
+                            ),
+                        ]),
                   ),
                   Effect.map((result) => ({
                     ...result,

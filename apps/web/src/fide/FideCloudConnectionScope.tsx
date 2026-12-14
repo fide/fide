@@ -167,6 +167,14 @@ export function FideCloudConnectionScope() {
       attemptedRepairs.current.add(attemptKey);
       void connect(entry.publicId, entry.workspacePublicId, { silent: true }).catch(() => {
         // Removed members and offline hosts stay stopped cleanly instead of retrying in a loop.
+        if (reason === "blocked") {
+          toastManager.add({
+            type: "error",
+            title: "Sandbox access ended",
+            description:
+              "This session could not be renewed. Your workspace access may have been revoked or the sandbox switched to Personal.",
+          });
+        }
       });
     },
   );

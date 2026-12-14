@@ -20,7 +20,7 @@ Some plugins ask for settings, such as a mode choice or an API key, when you ins
 - **Secrets:** Secret fields are stored only on that environment and are never shown again. Leave a field blank to keep the saved value, or type a new one to replace it.
 - **Conditional fields:** If changing a choice hides fields that already have saved values or secrets, Fide asks whether to clear or keep them. Hidden settings are not sent to MCP servers.
 - **Per-environment installs & cloning:** Each environment owns its own install and settings. To copy a plugin (including local edits, non-secret settings, and tool overrides) to another connected environment, select **Clone to another environment…** under **Overview → Source**. Secrets stay on the original environment and are left blank for the destination.
-- **Trust boundary:** Remote plugins receive the secrets you configure for them. Plugins that run a local server on an environment execute with that environment's user access, so install only plugins you trust. Fide doesn't give saved secrets to agents, but an agent that can run commands on that environment can read files there, including saved secrets.
+- **Trust boundary:** Remote plugins receive the secrets you configure for them. Plugins that run a local server on an environment execute with that environment's user access, so install only plugins you trust. Fide doesn't give saved secrets to agents, but an agent that can run commands on that environment can read files there, including saved secrets. On **Shared** environments, use team credentials and keep private accounts on a separate **Personal** environment; rotate exposed credentials at the issuing service if someone loses access.
 
 ### One version per environment
 

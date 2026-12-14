@@ -1,4 +1,4 @@
-import type { AuthSessionId } from "@t3tools/contracts";
+import type { AuthSessionId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -7,6 +7,8 @@ import { CLOUD_CONNECT_SUBJECT } from "../auth/EnvironmentAuth.ts";
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import type * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import type * as SessionStore from "../auth/SessionStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { ExternalTurnRegistry } from "./client/ExternalTurnRegistry.ts";
 import {
   FIDE_PAIRING_SUBJECT,
   accessScopeForLink,
@@ -38,7 +40,66 @@ export interface AccessModeServices {
   readonly secrets: ServerSecretStore.ServerSecretStore["Service"];
   readonly sessions: SessionStore.SessionStore["Service"];
   readonly environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"];
+  readonly externalTurnRegistry?: ExternalTurnRegistry["Service"];
 }
+
+/**
+ * Separate from `session:<id>` so plain 1-hour session expiry does not interrupt an active turn
+ * via `SessionStore.streamChanges`; only confirmed revocations and Personal switches call
+ * `interruptForCredential` with this key.
+ */
+export const wsSessionCredentialId = (sessionId: AuthSessionId): string =>
+  `ws-session:${sessionId}`;
+
+export const trackWsSessionRuns = (
+  sessionId: AuthSessionId,
+  runs: ReadonlyArray<{
+    readonly projectId?: ProjectId;
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  }>,
+): Effect.Effect<void> =>
+  runs.length === 0
+    ? Effect.void
+    : Effect.gen(function* () {
+        const registryOpt = yield* Effect.serviceOption(ExternalTurnRegistry);
+        if (Option.isNone(registryOpt)) return;
+        const threadManagementOpt = yield* Effect.serviceOption(
+          ThreadManagement.ThreadManagementService,
+        );
+        for (const run of runs) {
+          let projectId = run.projectId;
+          if (projectId === undefined && Option.isSome(threadManagementOpt)) {
+            const records = yield* threadManagementOpt.value
+              .getThreadRecords(run.threadId, [])
+              .pipe(Effect.option);
+            if (Option.isSome(records)) projectId = records.value.thread.projectId;
+          }
+          if (projectId === undefined) continue;
+          yield* registryOpt.value.trackRunUntilEnded(
+            {
+              credentialId: wsSessionCredentialId(sessionId),
+              projectId,
+              threadId: run.threadId,
+              runId: run.runId,
+            },
+            Effect.void,
+          );
+        }
+      }).pipe(Effect.ignore);
+
+const interruptRevokedWsSessions = (
+  registry: ExternalTurnRegistry["Service"] | undefined,
+  sessionIds: ReadonlyArray<AuthSessionId>,
+): Effect.Effect<void> =>
+  registry === undefined || sessionIds.length === 0
+    ? Effect.void
+    : Effect.forEach(
+        sessionIds,
+        (sessionId) =>
+          registry.interruptForCredential(wsSessionCredentialId(sessionId)).pipe(Effect.ignore),
+        { discard: true },
+      );
 
 const reject = (message: string) => Effect.fail(new FideAccessModeError({ message }));
 
@@ -98,6 +159,7 @@ export const setEnvironmentAccessMode = Effect.fn("fide.accessMode.set")(functio
 
   const teammateKeys = new Map<string, number>();
   const unkeyedTeammates: Array<AuthSessionId> = [];
+  const revokedSessionIds: Array<AuthSessionId> = [];
   for (const session of yield* sessions.listActive()) {
     if (!isMemberSession(session.subject)) continue;
     const thumbprint = Option.getOrUndefined(
@@ -125,6 +187,7 @@ export const setEnvironmentAccessMode = Effect.fn("fide.accessMode.set")(functio
         : wasShared &&
           (session.subject === CLOUD_CONNECT_SUBJECT || session.subject === FIDE_PAIRING_SUBJECT);
     if (!teammate) continue;
+    revokedSessionIds.push(session.sessionId);
     if (thumbprint === undefined) unkeyedTeammates.push(session.sessionId);
     else teammateKeys.set(thumbprint, (teammateKeys.get(thumbprint) ?? 0) + 1);
   }
@@ -140,6 +203,7 @@ export const setEnvironmentAccessMode = Effect.fn("fide.accessMode.set")(functio
     yield* forgetCaller(secrets, thumbprint);
     revokedSessions += count;
   }
+  yield* interruptRevokedWsSessions(services.externalTurnRegistry, revokedSessionIds);
 
   yield* writeLinkRecord(secrets, {
     linkUserId: accessMode === "shared" ? workspaceUserId : ownerUserId,
@@ -173,6 +237,7 @@ export const revokeWorkspaceMember = Effect.fn("fide.accessMode.revokeMember")(f
   }
 
   const memberKeys = new Map<string, number>();
+  const revokedSessionIds: Array<AuthSessionId> = [];
   for (const session of yield* sessions.listActive()) {
     if (!isMemberSession(session.subject)) continue;
     const thumbprint = Option.getOrUndefined(
@@ -192,6 +257,7 @@ export const revokeWorkspaceMember = Effect.fn("fide.accessMode.revokeMember")(f
     ) {
       continue;
     }
+    revokedSessionIds.push(session.sessionId);
     memberKeys.set(thumbprint, (memberKeys.get(thumbprint) ?? 0) + 1);
   }
 
@@ -201,6 +267,7 @@ export const revokeWorkspaceMember = Effect.fn("fide.accessMode.revokeMember")(f
     yield* forgetCaller(secrets, thumbprint);
     revokedSessions += count;
   }
+  yield* interruptRevokedWsSessions(services.externalTurnRegistry, revokedSessionIds);
   yield* Effect.logInfo("fide.access.memberRevoked", {
     workspaceUserId,
     revokedSessions,

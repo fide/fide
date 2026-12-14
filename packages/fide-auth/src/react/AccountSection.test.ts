@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import {
   confirmPrimaryEmailChange,
+  linkCallbackErrorMessage,
   nameToSave,
   requestPrimaryEmailChange,
   saveAccountName,
@@ -65,4 +66,14 @@ it("runs the two-step email change flow (verify current email, then confirm new 
     newEmail: "new@fide.test",
     otp: "333444",
   });
+});
+
+it("explains account_already_linked_to_different_user from link redirect errors", () => {
+  expect(linkCallbackErrorMessage("")).toBeNull();
+  expect(linkCallbackErrorMessage("?error=account_already_linked_to_different_user")).toMatch(
+    /already linked to another Fide account/,
+  );
+  expect(linkCallbackErrorMessage("?error=unable_to_link_account")).toBe(
+    "Could not link that account. Please try again.",
+  );
 });

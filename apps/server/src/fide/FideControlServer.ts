@@ -51,6 +51,7 @@ import {
   fideBuildFile,
 } from "./contracts.ts";
 import { runAccessRevokeMemberOperation, runAccessSetModeOperation } from "./accessMode.ts";
+import { ExternalTurnRegistry } from "./client/ExternalTurnRegistry.ts";
 import { FIDE_PAIRING_SUBJECT, recordPairingIdentity } from "./linkIdentity.ts";
 import { createRequestHandler, type OperationOutcome } from "./requestServer.ts";
 import {
@@ -281,6 +282,15 @@ export const routeLayer = HttpRouter.use((router) =>
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const sessions = yield* SessionStore.SessionStore;
+    const externalTurnRegistry = Option.getOrUndefined(
+      yield* Effect.serviceOption(ExternalTurnRegistry),
+    );
+    const accessModeServices = {
+      secrets,
+      sessions,
+      environmentAuth,
+      ...(externalTurnRegistry ? { externalTurnRegistry } : {}),
+    };
 
     const listenPort =
       httpServer.address._tag === "InetAddressV4" || httpServer.address._tag === "InetAddressV6"
@@ -421,10 +431,10 @@ export const routeLayer = HttpRouter.use((router) =>
           );
 
         case "access.setMode":
-          return runAccessSetModeOperation({ secrets, sessions, environmentAuth }, request.input);
+          return runAccessSetModeOperation(accessModeServices, request.input);
 
         case "access.revokeMember":
-          return runAccessRevokeMemberOperation({ secrets, sessions, environmentAuth }, request.input);
+          return runAccessRevokeMemberOperation(accessModeServices, request.input);
 
         case "providers.list":
           return getControlToken.pipe(

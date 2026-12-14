@@ -1,6 +1,8 @@
-import type { McpServerConfig } from "@t3tools/contracts";
+import type { EnvironmentId, McpServerConfig } from "@t3tools/contracts";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
+
+import { FideSharedCredentialWarning } from "../FideAccessModeChoice";
 
 import {
   configOf,
@@ -36,6 +38,7 @@ import {
  * and layers Fide's `Form | JSON` mode and vendor-snippet paste on top.
  */
 export function FideMcpServerEditor({
+  environmentId,
   environment,
   scopeLabel,
   initial,
@@ -43,6 +46,7 @@ export function FideMcpServerEditor({
   onSave,
   onCancel,
 }: {
+  readonly environmentId?: EnvironmentId | undefined;
   readonly environment?: ToolsDetailEnvironment | undefined;
   readonly scopeLabel: string;
   readonly initial: { readonly name: string; readonly config: McpServerConfig } | null;
@@ -175,6 +179,7 @@ export function FideMcpServerEditor({
           void submit();
         }}
       >
+        <FideSharedCredentialWarning environmentId={environmentId ?? null} />
         {mode === "json" ? (
           <div className="grid gap-2">
             <Label render={<span />}>Server JSON</Label>

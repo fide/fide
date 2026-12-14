@@ -1045,6 +1045,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(BuiltinToolPolicyStore.layer),
       Layer.provide(ThreadSuggestionStore.layer),
+      Layer.provide(ExternalTurnRegistry.layer),
       Layer.provide(FideProviderCredentials.layer),
     ),
     speechStreamRouteLayer,
@@ -1052,6 +1053,9 @@ const layerMakeRoutes = Layer.mergeAll(
     FideControlServer.routeLayer.pipe(
       Layer.provide(PreviewAgentActivity.layer),
       Layer.provide(SandboxActivity.layer),
+      Layer.provide(ExternalTurnRegistry.layer),
+      Layer.provide(ClientAccessStore.layer),
+      Layer.provide(FideProviderCredentials.layer),
     ),
     ClientApiServer.routeLayer.pipe(
       Layer.provide(

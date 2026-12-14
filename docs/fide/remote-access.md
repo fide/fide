@@ -10,7 +10,7 @@ Fide Connect links your host to your other devices without router port-forwardin
 
 - **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **Fide Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `fide up` (or `fide connect` / `fide up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `fide status [--json]`.
-- **Personal or Shared access**: On the approval page, pick the workspace and choose **Personal** (only you) or **Shared** (workspace owners only; every member in that workspace). You can switch between **Personal** and **Shared** anytime under **Sharing & access**—see [Personal and Shared access](./environments.md#personal-and-shared-access).
+- **Personal or Shared access**: On the approval page, pick the workspace and choose **Personal** (only you) or **Shared** (workspace owners only; every current and future member in that workspace). You can switch between **Personal** and **Shared** anytime under **Sharing & access**—see [Personal and Shared access](./environments.md#personal-and-shared-access). Workspace Fide Connect sessions expire after 1 hour without local renewal, so removed members lose access within at most 1 hour while direct `fide pair` sessions remain independent.
 - **Other devices**: Sign in at [fide.work](https://fide.work) and pick the environment. To rename an environment across devices, choose **Rename…** from its menu in **Settings → Environments**, run `fide environment name "Big Box"` on the host, or set `"environmentName"` in `userdata/settings.json`.
 
 ### Approve new devices
@@ -18,6 +18,10 @@ Fide Connect links your host to your other devices without router port-forwardin
 By default, any device signed into your Fide account can connect. Turn on **Require approval for new devices** in **Settings → Sharing & access** on the host so new devices must present a short code (valid 10 minutes) that you approve from an existing device or via `fide auth connect-device approve <code>`. Revoke devices anytime in **Settings → Sharing & access** or `fide auth connect-device revoke <code>`.
 
 ## Pair over a LAN or private network
+
+<p class="text-sm text-muted-foreground">No Fide account required.</p>
+
+Local desktop use, SSH, Tailscale, and direct pairing all work without a Fide account.
 
 - **Desktop host**: Enable **Settings → Sharing & access → Network access** (restarts desktop) and create a one-time pairing link.
 - **CLI host**: Run `fide up --lan` (background service) or `fide serve --lan` (foreground), then run `fide pair` to generate a QR code / pairing URL.

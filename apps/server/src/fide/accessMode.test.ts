@@ -19,8 +19,11 @@ import {
   type AccessModeServices,
   runAccessRevokeMemberOperation,
   runAccessSetModeOperation,
+  setEnvironmentAccessMode,
   setEnvironmentAccessModeAsCaller,
+  wsSessionCredentialId,
 } from "./accessMode.ts";
+import type { ExternalTurnRegistry } from "./client/ExternalTurnRegistry.ts";
 import {
   FIDE_PAIRING_SUBJECT,
   readCallerContext,
@@ -239,6 +242,72 @@ describe("Fide live access mode", () => {
         [alice.sessionId, bobNew.sessionId, local.sessionId].toSorted(),
       );
       expect(yield* activeSessionIds(env.sessions)).not.toContain(bob2.sessionId);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("interrupts attributable WS turns on confirmed removal and Personal switch without touching other members", () =>
+    Effect.gen(function* () {
+      const env = yield* services;
+      yield* linkTo(env.secrets, WORKSPACE);
+      yield* recordPairingIdentity(env.secrets, {
+        linkUserId: WORKSPACE,
+        ownerUserId: ALICE,
+        callerUserId: ALICE,
+        proofKeyThumbprint: "alice-dev",
+        membershipId: "mem_alice",
+      });
+      yield* recordPairingIdentity(env.secrets, {
+        linkUserId: WORKSPACE,
+        ownerUserId: ALICE,
+        callerUserId: BOB,
+        proofKeyThumbprint: "bob-dev-1",
+        membershipId: "mem_bob",
+      });
+      yield* recordPairingIdentity(env.secrets, {
+        linkUserId: WORKSPACE,
+        ownerUserId: ALICE,
+        callerUserId: BOB,
+        proofKeyThumbprint: "bob-dev-2",
+        membershipId: "mem_bob",
+      });
+      const alice = yield* memberSession(env.sessions, FIDE_PAIRING_SUBJECT, "alice-dev");
+      const bob1 = yield* memberSession(env.sessions, FIDE_PAIRING_SUBJECT, "bob-dev-1");
+      const bob2 = yield* memberSession(env.sessions, "cloud-connect", "bob-dev-2");
+
+      const interrupted: Array<string> = [];
+      const fakeRegistry = {
+        interruptForCredential: (credentialId: string) =>
+          Effect.sync(() => {
+            interrupted.push(credentialId);
+          }),
+      } as unknown as ExternalTurnRegistry["Service"];
+
+      expect(
+        yield* runAccessRevokeMemberOperation(
+          { ...env, externalTurnRegistry: fakeRegistry },
+          { workspaceUserId: WORKSPACE, memberUserId: BOB, membershipId: "mem_bob" },
+        ),
+      ).toEqual({ ok: true, result: { operation: "access.revokeMember", revokedSessions: 2 } });
+
+      expect(interrupted.toSorted()).toEqual(
+        [wsSessionCredentialId(bob1.sessionId), wsSessionCredentialId(bob2.sessionId)].toSorted(),
+      );
+      expect(interrupted).not.toContain(wsSessionCredentialId(alice.sessionId));
+
+      // Personal switch interrupts remaining teammates too, and still succeeds if interruption fails.
+      const carol = yield* memberSession(env.sessions, FIDE_PAIRING_SUBJECT, "carol-dev");
+      const failingRegistry = {
+        interruptForCredential: () => Effect.fail("interrupt failed" as never),
+      } as unknown as ExternalTurnRegistry["Service"];
+
+      expect(
+        yield* setEnvironmentAccessMode(
+          { ...env, externalTurnRegistry: failingRegistry },
+          { accessMode: "personal", ownerUserId: ALICE },
+        ),
+      ).toEqual({ revokedSessions: 1 });
+      expect(yield* activeSessionIds(env.sessions)).not.toContain(carol.sessionId);
+      expect(yield* activeSessionIds(env.sessions)).toContain(alice.sessionId);
     }).pipe(Effect.provide(layer)),
   );
 
