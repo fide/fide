@@ -1042,10 +1042,10 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PluginEditGrants.layer),
       Layer.provide(PluginConnections.layer),
       Layer.provide(SandboxActivity.layer),
+      Layer.provide(ExternalTurnRegistry.layer),
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(BuiltinToolPolicyStore.layer),
       Layer.provide(ThreadSuggestionStore.layer),
-      Layer.provide(ExternalTurnRegistry.layer),
       Layer.provide(FideProviderCredentials.layer),
     ),
     speechStreamRouteLayer,
@@ -1549,7 +1549,6 @@ const layerMakeServer = Layer.unwrap(
       layerHttpListening,
       layerDesktopReadySignal,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
-      layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
     );
@@ -1557,6 +1556,8 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
+      // Serve and session recovery can shut down together while the HTTP listener still owns its port.
+      Layer.merge(layerTailscaleServe),
       // One gateway for the sessions that route through it and the /mcp/up route that serves them.
       Layer.provideMerge(
         McpGateway.layer.pipe(

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Scans the repository's source files.
+// oxlint-disable effecttsgo/node-builtin-import -- Scans the repository's source files.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -24,7 +24,7 @@ const TOOL_MENTION = /\bt3_[a-z]|mcp__t3-code__/;
  */
 const NOT_REWRITTEN: Readonly<Record<string, string>> = {
   // Wrapped by hand with `toFideAgentText`: they mix agent text with identities the build must keep.
-  "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts":
+  "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts":
     "provider adapter; instruction strings are wrapped by hand",
   "packages/provider-cursor/src/server/adapter.ts":
     "provider adapter; instruction strings are wrapped by hand",
