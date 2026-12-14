@@ -1,11 +1,13 @@
-import { fideApi } from "@fide-work/auth";
+import { type FideWorkspace, fideApi } from "@fide-work/auth";
 import { useFideSession, useFideSigningOut, useFideWorkspaces } from "@fide-work/auth/react";
+import { WorkspaceAvatar } from "@fide-work/ui";
 import { useConvexAuth, useQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 
+import { Button } from "~/components/ui/button";
 import type { AppRouter } from "~/router";
-import { FideConnectPage, FideLoginGate } from "./FideConnectPage";
+import { FideConnectPage, FideConnectSignOut, FideLoginGate } from "./FideConnectPage";
 import { fideCloudAuth, useFideRouter } from "./FideCloudProvider";
 import { switchToWorkspace } from "./useFideActiveWorkspace";
 import { useFideAccountId } from "./useFideAccountId";
@@ -95,6 +97,7 @@ function WorkspaceGuard({
   const { accountId } = useFideAccountId();
   const signingOut = useFideSigningOut();
   const workspaces = useFideWorkspaces();
+  const router = useFideRouter();
   const listed = workspaces ? resolveActiveWorkspace(workspaces, slug, null) : null;
   const { workspace } = useQueries(
     accountId && !signingOut && workspaces !== undefined && !listed
@@ -113,7 +116,19 @@ function WorkspaceGuard({
   if (resolvedPublicId !== null) return children;
   return (
     <FideLoginGate>
-      <WorkspaceLookupStatus result={workspace} signingOut={signingOut} />
+      <WorkspaceLookupStatus
+        result={workspace}
+        signingOut={signingOut}
+        workspaces={workspaces}
+        onSelectWorkspace={
+          router
+            ? (target) => {
+                switchToWorkspace(router, target, { keepSettingsPath: false, replace: true });
+                void router.load();
+              }
+            : undefined
+        }
+      />
     </FideLoginGate>
   );
 }
@@ -121,9 +136,13 @@ function WorkspaceGuard({
 function WorkspaceLookupStatus({
   result,
   signingOut,
+  workspaces,
+  onSelectWorkspace,
 }: {
   readonly result: unknown;
   readonly signingOut: boolean;
+  readonly workspaces: readonly FideWorkspace[] | undefined;
+  readonly onSelectWorkspace: ((workspace: FideWorkspace) => void) | undefined;
 }) {
   if (signingOut) {
     return <p className="text-sm text-muted-foreground">Signing out…</p>;
@@ -138,9 +157,34 @@ function WorkspaceLookupStatus({
   // The backend words a missing workspace and a non-member the same way; other failures are bugs.
   if (result instanceof ConvexError && typeof result.data === "string") {
     return (
-      <p role="alert" className="text-sm text-destructive">
-        {result.data}
-      </p>
+      <div className="flex w-full max-w-72 flex-col items-center gap-4">
+        <p role="alert" className="text-sm text-destructive">
+          {result.data}
+        </p>
+        {workspaces && workspaces.length > 0 && onSelectWorkspace ? (
+          <div className="flex w-full flex-col gap-2">
+            <p className="text-xs text-muted-foreground">
+              {workspaces.length === 1 ? "Continue to your workspace" : "Choose a workspace"}
+            </p>
+            <div className="flex max-h-56 flex-col gap-2 overflow-y-auto">
+              {workspaces.map((ws) => (
+                <Button
+                  key={ws.publicId}
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => onSelectWorkspace(ws)}
+                >
+                  <WorkspaceAvatar seed={ws.publicId} icon={ws.icon} className="size-4 shrink-0" />
+                  <span className="truncate">{ws.name}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <FideConnectSignOut label="Sign out" />
+      </div>
     );
   }
   throw result;

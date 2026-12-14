@@ -44,6 +44,7 @@ export interface FideMember {
 export interface FideInvite {
   readonly id: GenericId<"workspaceInvites">;
   readonly email: string;
+  readonly token: string;
   readonly createdByUserId: string;
   readonly createdAt: number;
   readonly expiresAt: number;

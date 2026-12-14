@@ -1,6 +1,6 @@
 import { useAction, useMutation } from "convex/react";
 import type { GenericId } from "convex/values";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { type FideMember, type FideWorkspace, fideApi, fideErrorMessage } from "../api";
 import { useFideAuthContext, useFideSession } from "./context";
@@ -270,6 +270,7 @@ function Invites({
           workspaceId={workspaceId}
           inviteId={invite.id}
           email={invite.email}
+          token={invite.token}
           description={`Sent ${new Intl.DateTimeFormat().format(invite.createdAt)} by ${
             members.find(({ userId }) => userId === invite.createdByUserId)?.name ??
             "a former member"
@@ -284,11 +285,13 @@ function InviteRow({
   workspaceId,
   inviteId,
   email,
+  token,
   description,
 }: {
   readonly workspaceId: string;
   readonly inviteId: GenericId<"workspaceInvites">;
   readonly email: string;
+  readonly token: string;
   readonly description: string;
 }): ReactNode {
   const { inviteOrigin } = useFideAuthContext();
@@ -296,13 +299,43 @@ function InviteRow({
   const sendEmail = useAction(fideApi.invites.sendEmail);
   const { busy, error, run } = useRun("Could not update the invitation. Check your connection.");
   const [resent, setResent] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the clipboard feedback timer on unmount
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  async function handleCopyLink() {
+    setCopyError(null);
+    const url = `${inviteOrigin.replace(/\/+$/, "")}/?fideInvite=${encodeURIComponent(token)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copiedTimerRef.current = null;
+      }, 2000);
+    } catch {
+      setCopyError("Could not copy the invite link.");
+    }
+  }
+
   return (
     <SettingsRow
       title={email}
       description={description}
-      error={error}
+      error={error ?? copyError}
       control={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={busy} onClick={() => void handleCopyLink()}>
+            {copied ? "Copied" : "Copy link"}
+          </Button>
           <Button
             variant="outline"
             disabled={busy}
