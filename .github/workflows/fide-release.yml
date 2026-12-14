@@ -645,6 +645,7 @@ jobs:
             await readNightlyPointer({
               context,
               expectedTag: process.env.RELEASE_TAG,
-              // Allow up to ~60s across the 3 attempts for GitHub's edge redirect to clear after --clobber.
-              sleep: () => new Promise((resolve) => setTimeout(resolve, 30_000)),
+              // Allow up to ~4m across 10 attempts for GitHub's edge redirect cache to clear after --clobber.
+              maxAttempts: 10,
+              sleep: () => new Promise((resolve) => setTimeout(resolve, 25_000)),
             });

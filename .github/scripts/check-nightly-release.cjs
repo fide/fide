@@ -155,6 +155,7 @@ async function readNightlyPointer({
   fetch = globalThis.fetch,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   expectedTag,
+  maxAttempts = 3,
 }) {
   const base = `https://github.com/${context.repo.owner}/${context.repo.repo}`;
   // Uploading deletes the old asset first. A download error must never trigger a rewrite.
@@ -179,7 +180,7 @@ async function readNightlyPointer({
       }
       return tag;
     } catch (error) {
-      if (attempt === 3) throw error;
+      if (attempt >= maxAttempts) throw error;
       await sleep(10_000);
     }
   }
