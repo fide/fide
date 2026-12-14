@@ -221,6 +221,7 @@ export const makePromptGate = (deps: PromptGateDeps): PromptGateShape => {
 
   const callHook = Effect.fn("PluginPromptGate.callHook")(function* (
     plugin: string,
+    projectId: ProjectId,
     hook: FidePluginHook,
     input: Readonly<Record<string, unknown>>,
   ) {
@@ -232,7 +233,7 @@ export const makePromptGate = (deps: PromptGateDeps): PromptGateShape => {
       } satisfies GateResult;
     }
     const outcome = yield* deps
-      .callTool({ plugin, server: hook.server, tool: hook.tool, input })
+      .callTool({ plugin, projectId, server: hook.server, tool: hook.tool, input })
       .pipe(Effect.timeoutOption(deps.timeout), Effect.result);
     if (outcome._tag === "Failure") {
       return { kind: "failed", detail: clip(outcome.failure.message) } satisfies GateResult;
@@ -316,7 +317,7 @@ export const makePromptGate = (deps: PromptGateDeps): PromptGateShape => {
         // A path with no value is not a failure; the hook has nothing to check.
         if (rendered.kind === "skip") continue;
         runs.push(
-          callHook(entry.plugin, hook, rendered.input).pipe(
+          callHook(entry.plugin, thread.projectId, hook, rendered.input).pipe(
             Effect.map((result) => ({ plugin: entry.plugin, hook, result })),
           ),
         );

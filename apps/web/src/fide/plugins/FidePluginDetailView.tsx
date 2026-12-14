@@ -1,3 +1,4 @@
+import { PluginConnectionBindingsSection } from "./PluginConnectionBindingsSection";
 import { PluginViewPermissions } from "./PluginViewPermissions";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, FidePluginEntry, ProjectId } from "@t3tools/contracts";
@@ -693,6 +694,14 @@ function PluginEnvironmentDetail({
               {entry.definition.status === "ok" && (
                 <PluginViewPermissions plugin={entry.name} views={entry.definition.views} />
               )}
+              {entry.definition.status === "ok" && entry.definition.connections?.length ? (
+                <PluginConnectionBindingsSection
+                  environmentId={environment.environmentId}
+                  entry={entry}
+                  dependencies={entry.definition.connections}
+                  projectId={projectRow?.members[0]?.id ?? null}
+                />
+              ) : null}
               {entry.viewsPendingReview?.length ? (
                 <p className="text-sm text-warning">
                   Open a view in the affected project to review its permissions.
@@ -986,6 +995,7 @@ function PluginInlineInputsForm({
     <>
       <form className="space-y-4" aria-busy={saving} onSubmit={handleSubmit}>
         <PluginInputsFields
+          environmentId={environment.environmentId}
           specs={specs}
           draft={draft}
           errors={showErrors && !built.ok ? built.errors : {}}

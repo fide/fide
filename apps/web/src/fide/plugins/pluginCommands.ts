@@ -217,3 +217,20 @@ export const grantPluginEditAccessCommand = createEnvironmentRpcCommand(connecti
   label: "environment-command:fide-plugins:grant-edit-access",
   tag: WS_METHODS.fidePluginGrantEditAccess,
 });
+export const pluginConnectionsList = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fide-plugins:list-connections",
+  tag: WS_METHODS.fidePluginsListConnections,
+  idleTtlMs: 30_000,
+});
+export const bindPluginConnectionCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:bind-connection",
+  tag: WS_METHODS.fidePluginsBindConnection,
+});
+export const unbindPluginConnectionCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:unbind-connection",
+  tag: WS_METHODS.fidePluginsUnbindConnection,
+});
+export const checkConnectionDriftCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-command:fide-plugins:check-connection-drift",
+  tag: WS_METHODS.fidePluginsCheckConnectionDrift,
+});

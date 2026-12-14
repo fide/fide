@@ -28,6 +28,7 @@ type CallTool = (
 /** A hook's tool call on its plugin's server; the tool need not be among the server's picked tools. */
 export interface PluginHookToolCall {
   readonly plugin: string;
+  readonly projectId?: ProjectId | undefined;
   readonly server: string;
   readonly tool: string;
   readonly input: Readonly<Record<string, unknown>>;

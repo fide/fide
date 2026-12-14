@@ -25,6 +25,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import type * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { setEnvironmentAccessModeAsCaller } from "./accessMode.ts";
@@ -33,6 +34,7 @@ import { OAuthAudienceStore } from "./auth/OAuthAudienceStore.ts";
 import { makeClientAccessRpcHandlers } from "./client/ClientAccessRpc.ts";
 import { makeBuiltinToolPolicyRpcHandlers } from "./mcp/BuiltinToolPolicyRpc.ts";
 import { BuiltinToolPolicyStore } from "./mcp/BuiltinToolPolicyStore.ts";
+import { PluginConnections } from "./plugins/PluginConnections.ts";
 import { PluginEditGrants } from "./plugins/PluginEditGrants.ts";
 import * as PluginOAuth from "./plugins/PluginOAuth.ts";
 import * as PluginRecord from "./plugins/PluginRecord.ts";
@@ -61,6 +63,8 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
   const pluginViewWatcher = yield* Effect.serviceOption(PluginViewWatcher);
   const pluginEditGrants = yield* Effect.serviceOption(PluginEditGrants);
+  const pluginConnections = yield* Effect.serviceOption(PluginConnections);
+  const mcpClientOAuth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
   const clientAccessStore = yield* ClientAccessStore;
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const threadSuggestionStore = yield* ThreadSuggestionStore;
@@ -86,6 +90,12 @@ export const captureFideRpcServices = Effect.gen(function* () {
       : []),
     ...(Option.isSome(pluginEditGrants)
       ? [Layer.succeed(PluginEditGrants, pluginEditGrants.value)]
+      : []),
+    ...(Option.isSome(pluginConnections)
+      ? [Layer.succeed(PluginConnections, pluginConnections.value)]
+      : []),
+    ...(Option.isSome(mcpClientOAuth)
+      ? [Layer.succeed(McpClientOAuth.McpClientOAuth, mcpClientOAuth.value)]
       : []),
   );
 });
@@ -120,6 +130,8 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
   const pluginOAuth = yield* Effect.serviceOption(PluginOAuth.PluginOAuth);
   const pluginViewWatcher = yield* Effect.serviceOption(PluginViewWatcher);
   const pluginEditGrants = yield* Effect.serviceOption(PluginEditGrants);
+  const pluginConnections = yield* Effect.serviceOption(PluginConnections);
+  const mcpClientOAuth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
   const clientAccessStore = yield* ClientAccessStore;
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const threadSuggestionStore = yield* ThreadSuggestionStore;
@@ -176,6 +188,8 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
         httpClient: pluginHttpClient,
         viewWatcher: Option.getOrUndefined(pluginViewWatcher),
         editGrants: Option.getOrUndefined(pluginEditGrants),
+        connections: Option.getOrUndefined(pluginConnections),
+        mcpOAuth: Option.getOrUndefined(mcpClientOAuth),
       },
       pluginToolCatalog,
       Option.getOrUndefined(pluginOAuth),

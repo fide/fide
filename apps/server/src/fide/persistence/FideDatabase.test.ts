@@ -30,6 +30,8 @@ const FIDE_TABLES = [
   "builtin_tool_policies",
   "event_cursors",
   "external_threads",
+  "fide_mcp_connections",
+  "fide_plugin_connection_bindings",
   "oauth_grants",
   "plugin_hook_claims",
   "plugin_hook_pull_request_states",
@@ -76,7 +78,7 @@ it.effect("migrates a fresh file and records the manifest", () =>
         const { sql } = yield* FideDatabase.FideDatabase;
         assert.deepStrictEqual(yield* tableNames, FIDE_TABLES);
         assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
-        assert.strictEqual(fideMigrationHead, 3);
+        assert.strictEqual(fideMigrationHead, 4);
         const columns = yield* sql<{ name: string }>`PRAGMA table_info(t3_import_threads)`;
         assert.include(
           columns.map((column) => column.name),

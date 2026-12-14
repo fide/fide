@@ -51,6 +51,7 @@ import { ClientTokenService } from "./fide/client/ClientTokenService.ts";
 import { ExternalTurnRegistry } from "./fide/client/ExternalTurnRegistry.ts";
 import { HeadlessTurnRunner } from "./fide/client/HeadlessTurnRunner.ts";
 import * as PluginHooks from "./fide/plugins/PluginHooks.ts";
+import { PluginConnections } from "./fide/plugins/PluginConnections.ts";
 import { PluginEditGrants } from "./fide/plugins/PluginEditGrants.ts";
 import * as PluginOAuth from "./fide/plugins/PluginOAuth.ts";
 import { PluginViewWatcher } from "./fide/plugins/PluginViewWatcher.ts";
@@ -1033,6 +1034,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PluginOAuth.PluginOAuth.layer),
       Layer.provide(PluginViewWatcher.layer),
       Layer.provide(PluginEditGrants.layer),
+      Layer.provide(PluginConnections.layer),
       Layer.provide(SandboxActivity.layer),
       Layer.provide(ClientAccessStore.layer),
       Layer.provide(BuiltinToolPolicyStore.layer),
@@ -1126,6 +1128,7 @@ const layerMakeRoutes = Layer.mergeAll(
   PluginHooks.layer.pipe(
     Layer.provide(PluginRecord.PluginRecord.layer),
     Layer.provide(PluginToolCatalog.layer),
+    Layer.provide(PluginConnections.layer),
     Layer.provide(
       Layer.mergeAll(
         ProjectionStoreV2.layer,

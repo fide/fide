@@ -20,6 +20,28 @@ const ViewTool = Schema.Struct({
   name: TrimmedNonEmptyString,
   optional: Schema.optionalKey(Schema.Boolean),
 });
+export const FidePluginConnectionToolRequirement = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  optional: Schema.optionalKey(Schema.Boolean),
+  /** Expected JSON Schema subset (e.g. `required`, `properties`) checked for drift. */
+  inputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+});
+export type FidePluginConnectionToolRequirement = typeof FidePluginConnectionToolRequirement.Type;
+
+export const FidePluginConnectionDependency = Schema.Struct({
+  id: ViewKey,
+  title: Schema.optionalKey(TrimmedNonEmptyString),
+  description: Schema.optionalKey(TrimmedNonEmptyString),
+  suggestedServer: Schema.optionalKey(
+    Schema.Struct({
+      name: Schema.optionalKey(TrimmedNonEmptyString),
+      url: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
+  ),
+  tools: Schema.Array(FidePluginConnectionToolRequirement),
+});
+export type FidePluginConnectionDependency = typeof FidePluginConnectionDependency.Type;
+
 export const FidePluginView = Schema.Struct({
   id: ViewKey,
   title: TrimmedNonEmptyString,
@@ -175,6 +197,84 @@ export const FidePluginUnavailable = Schema.Struct({
 
 export const FidePluginOAuthState = Schema.Literals(["signed-out", "connected", "needs-auth"]);
 export type FidePluginOAuthState = typeof FidePluginOAuthState.Type;
+
+export const FideManagedConnectionOwnerKind = Schema.Literals(["standalone", "plugin"]);
+export type FideManagedConnectionOwnerKind = typeof FideManagedConnectionOwnerKind.Type;
+
+export const FideManagedConnection = Schema.Struct({
+  /** Stable opaque ID independent of server name and URL; rotated on replacement. */
+  id: TrimmedNonEmptyString,
+  ownerKind: FideManagedConnectionOwnerKind,
+  /** Owning plugin name when `ownerKind === "plugin"`. */
+  ownerPlugin: Schema.optionalKey(TrimmedNonEmptyString),
+  serverName: TrimmedNonEmptyString,
+  transport: Schema.Literals(["stdio", "http", "streamable-http", "sse"]),
+  summary: Schema.String,
+  url: Schema.optionalKey(Schema.String),
+  oauth: Schema.optionalKey(FidePluginOAuthState),
+  /** Verified account identity when supplied by the service; absent means account unknown. */
+  accountLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Whether agents have this connection enabled globally in settings. */
+  agentEnabled: Schema.Boolean,
+});
+export type FideManagedConnection = typeof FideManagedConnection.Type;
+
+export const FideConnectionDriftIssue = Schema.Struct({
+  tool: Schema.String,
+  optional: Schema.Boolean,
+  kind: Schema.Literals(["missing-tool", "schema-mismatch"]),
+  detail: Schema.String,
+});
+export type FideConnectionDriftIssue = typeof FideConnectionDriftIssue.Type;
+
+export const FideConnectionDriftStatus = Schema.Struct({
+  status: Schema.Literals(["ok", "degraded", "blocked", "unavailable"]),
+  summary: Schema.String,
+  issues: Schema.Array(FideConnectionDriftIssue),
+});
+export type FideConnectionDriftStatus = typeof FideConnectionDriftStatus.Type;
+
+export const FidePluginConnectionBinding = Schema.Struct({
+  projectId: ProjectId,
+  plugin: TrimmedNonEmptyString,
+  dependencyId: ViewKey,
+  connectionId: TrimmedNonEmptyString,
+  /** True when the bound `connectionId` no longer matches a live connection on this environment. */
+  stale: Schema.Boolean,
+  /** Views and hooks on this plugin that depend on this binding. */
+  views: Schema.Array(Schema.String),
+  hooks: Schema.Array(Schema.String),
+  updatedAt: Schema.String,
+});
+export type FidePluginConnectionBinding = typeof FidePluginConnectionBinding.Type;
+
+export const FidePluginsListConnectionsResult = Schema.Struct({
+  connections: Schema.Array(FideManagedConnection),
+  bindings: Schema.Array(FidePluginConnectionBinding),
+});
+export type FidePluginsListConnectionsResult = typeof FidePluginsListConnectionsResult.Type;
+
+export const FidePluginsBindConnectionInput = Schema.Struct({
+  projectId: ProjectId,
+  plugin: TrimmedNonEmptyString,
+  dependencyId: ViewKey,
+  connectionId: TrimmedNonEmptyString,
+});
+export type FidePluginsBindConnectionInput = typeof FidePluginsBindConnectionInput.Type;
+
+export const FidePluginsUnbindConnectionInput = Schema.Struct({
+  projectId: ProjectId,
+  plugin: TrimmedNonEmptyString,
+  dependencyId: ViewKey,
+});
+export type FidePluginsUnbindConnectionInput = typeof FidePluginsUnbindConnectionInput.Type;
+
+export const FidePluginsCheckConnectionDriftInput = Schema.Struct({
+  projectId: ProjectId,
+  plugin: TrimmedNonEmptyString,
+  dependencyId: ViewKey,
+});
+export type FidePluginsCheckConnectionDriftInput = typeof FidePluginsCheckConnectionDriftInput.Type;
 
 /** One MCP tool exposed to models, with its live description and JSON Schema. */
 export const FidePluginMcpTool = Schema.Struct({
@@ -458,6 +558,7 @@ export const FidePluginSummary = Schema.Struct({
   ),
   inputs: Schema.Record(Schema.String, FidePluginInputSpec),
   skipped: Schema.optionalKey(Schema.Array(FidePluginSkippedItem)),
+  connections: Schema.optionalKey(Schema.Array(FidePluginConnectionDependency)),
   views: Schema.optionalKey(Schema.Array(FidePluginView)),
   /** What each hook sends and where; absent from servers that predate hooks. */
   hooks: Schema.optionalKey(Schema.Array(FidePluginHookSummary)),
@@ -1015,6 +1116,10 @@ export const FIDE_PLUGINS_WS_METHODS = {
   fidePluginWatchView: "fide.plugins.watchView",
   fidePluginViewCall: "fide.plugins.viewCall",
   fidePluginGrantEditAccess: "fide.plugins.grantEditAccess",
+  fidePluginsListConnections: "fide.plugins.listConnections",
+  fidePluginsBindConnection: "fide.plugins.bindConnection",
+  fidePluginsUnbindConnection: "fide.plugins.unbindConnection",
+  fidePluginsCheckConnectionDrift: "fide.plugins.checkConnectionDrift",
   fidePluginsNativeMcpIcons: "fide.plugins.nativeMcpIcons",
   fidePluginsListNativeMcp: "fide.plugins.listNativeMcp",
   fidePluginsInspectNativeMcp: "fide.plugins.inspectNativeMcp",
@@ -1210,6 +1315,25 @@ export const FidePluginsRpcs = [
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginGrantEditAccess, {
     payload: FidePluginGrantEditAccess,
     success: FidePluginEditAccessResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsListConnections, {
+    payload: Schema.Struct({}),
+    success: FidePluginsListConnectionsResult,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsBindConnection, {
+    payload: FidePluginsBindConnectionInput,
+    success: FidePluginConnectionBinding,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsUnbindConnection, {
+    payload: FidePluginsUnbindConnectionInput,
+    error: rpcError,
+  }),
+  Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsCheckConnectionDrift, {
+    payload: FidePluginsCheckConnectionDriftInput,
+    success: FideConnectionDriftStatus,
     error: rpcError,
   }),
   Rpc.make(FIDE_PLUGINS_WS_METHODS.fidePluginsCallTool, {

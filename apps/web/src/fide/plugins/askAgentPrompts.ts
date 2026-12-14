@@ -91,3 +91,21 @@ export function buildEditPluginViewPrompt(input: {
     "What I'd like to change:",
   );
 }
+
+export function buildRepairConnectionDriftPrompt(input: {
+  readonly pluginName: string;
+  readonly root: string;
+  readonly dependencyId: string;
+  readonly connectionName: string;
+  readonly summary: string;
+  readonly issues: ReadonlyArray<string>;
+}): string {
+  return lines(
+    `The bound MCP connection \`${input.connectionName}\` for dependency \`${input.dependencyId}\` in Fide plugin \`${input.pluginName}\` (folder \`${input.root}\`) has tool or schema drift.`,
+    `Summary: ${input.summary}`,
+    ...input.issues.map((issue) => `- ${issue}`),
+    "",
+    "Inspect the plugin manifest and view/hook code to see how to adapt to the current tool schemas without silently granting new permissions or writing secrets.",
+    INSPECT_FIRST,
+  );
+}

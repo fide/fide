@@ -1,5 +1,6 @@
 import {
   FIDE_PLUGIN_HOOK_EVENTS,
+  FidePluginConnectionDependency,
   FidePluginHook,
   FidePluginView,
   FidePluginInputSpec,
@@ -143,6 +144,7 @@ const FideServerAuth = Schema.Struct({
 
 const FideExtension = Schema.Struct({
   inputs: Schema.optionalKey(Schema.Record(Schema.String, InputSpec)),
+  connections: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   views: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   // Each entry is checked against `FidePluginHook` below, so a bad one gets its own message.
   hooks: Schema.optionalKey(Schema.Array(Schema.Unknown)),
@@ -287,6 +289,7 @@ export interface PluginDefinition {
   /** Optional OAuth overrides from `extensions["work.fide"]` or Claude `.mcp.json` `oauth`, per server. */
   readonly serverAuth: Readonly<Record<string, PluginServerAuth>>;
   /** Hooks from `extensions["work.fide"].hooks`, as written, for servers this plugin declares. */
+  readonly connections?: readonly FidePluginConnectionDependency[];
   readonly views?: readonly FidePluginView[];
   readonly hooks: readonly FidePluginHook[];
   readonly skipped: readonly FidePluginSkippedItem[];
@@ -919,6 +922,34 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
     }
   }
 
+  const connections: FidePluginConnectionDependency[] = [];
+  const connectionsById = new Map<string, FidePluginConnectionDependency>();
+  for (const [index, raw] of (fideExtension.connections ?? []).entries()) {
+    const where = `extensions["work.fide"].connections[${index}]`;
+    const dep = yield* decode(FidePluginConnectionDependency, manifestFile, raw, "error", where);
+    if (connectionsById.has(dep.id)) {
+      return yield* fail(manifestFile, `${where} repeats connection dependency id "${dep.id}"`);
+    }
+    if (serversByName.has(dep.id)) {
+      return yield* fail(
+        manifestFile,
+        `${where} uses id "${dep.id}", which conflicts with an MCP server declared in ${path.basename(mcpFile)}`,
+      );
+    }
+    if (dep.tools.length === 0) {
+      return yield* fail(manifestFile, `${where}.tools must declare at least one tool`);
+    }
+    const depToolNames = new Set<string>();
+    for (const tool of dep.tools) {
+      if (depToolNames.has(tool.name)) {
+        return yield* fail(manifestFile, `${where}.tools repeats tool name "${tool.name}"`);
+      }
+      depToolNames.add(tool.name);
+    }
+    connectionsById.set(dep.id, dep);
+    connections.push(dep);
+  }
+
   const views: FidePluginView[] = [];
   for (const [index, raw] of (fideExtension.views ?? []).entries()) {
     const where = `extensions["work.fide"].views[${index}]`;
@@ -957,13 +988,22 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
     for (const tool of view.tools ?? []) {
       if (names.has(tool.name))
         return yield* fail(manifestFile, `${where} repeats tool name "${tool.name}"`);
-      if (
+      const externalDep =
+        tool.plugin === undefined ? connectionsById.get(tool.connection) : undefined;
+      if (externalDep) {
+        if (!externalDep.tools.some((declared) => declared.name === tool.name)) {
+          return yield* fail(
+            manifestFile,
+            `${where} requests tool "${tool.name}" on external connection "${tool.connection}", but that tool is not declared in extensions["work.fide"].connections`,
+          );
+        }
+      } else if (
         (tool.plugin === undefined || tool.plugin === manifest.name) &&
         !serversByName.has(tool.connection)
       )
         return yield* fail(
           manifestFile,
-          `${where} names an unknown MCP server "${tool.connection}". Specify its owning plugin or declare it in mcp.json.`,
+          `${where} names an unknown MCP server "${tool.connection}". Specify its owning plugin, declare it in mcp.json, or declare it under extensions["work.fide"].connections.`,
         );
       names.add(tool.name);
     }
@@ -1021,7 +1061,15 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
         return yield* fail(manifestFile, `${where}.statuses lists a status twice; list each once`);
       }
     }
-    if (!serversByName.has(hook.server)) {
+    const externalHookDep = connectionsById.get(hook.server);
+    if (externalHookDep) {
+      if (!externalHookDep.tools.some((declared) => declared.name === hook.tool)) {
+        return yield* fail(
+          manifestFile,
+          `${where}.tool "${hook.tool}" is not declared on external connection "${hook.server}" in extensions["work.fide"].connections`,
+        );
+      }
+    } else if (!serversByName.has(hook.server)) {
       if (mcpDocumentFailed || skippedServerNames.has(hook.server)) {
         warnings.push(
           `${where}: skipped ${hook.event} hook because its server "${hook.server}" could not be read from ${path.basename(mcpFile)}`,
@@ -1030,11 +1078,11 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
       }
       return yield* fail(
         manifestFile,
-        `${where}.server "${hook.server}" names no server in ${path.basename(mcpFile)} (${
+        `${where}.server "${hook.server}" names no server in ${path.basename(mcpFile)} or extensions["work.fide"].connections (${
           serversByName.size === 0
             ? "it has none"
             : `it has ${[...serversByName.keys()].join(", ")}`
-        }); use a server the plugin declares`,
+        }); use a server or connection dependency the plugin declares`,
       );
     }
     const inputProblem = hookInputProblem(hook.event, hook.input);
@@ -1395,6 +1443,7 @@ export const readPluginFolder = Effect.fn("PluginManifest.readPluginFolder")(fun
     serverHeaders,
     serverUrls,
     serverAuth,
+    ...(connections.length ? { connections } : {}),
     ...(views.length ? { views } : {}),
     hooks,
     skipped,

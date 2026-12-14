@@ -14,6 +14,11 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import type { PluginProjectContext } from "./PluginRpc.ts";
+import {
+  callBoundConnectionTool,
+  reconcileLiveConnections,
+  type PluginConnectionRuntimeDeps,
+} from "./PluginConnectionRpc.ts";
 import type { PluginEditGrants } from "./PluginEditGrants.ts";
 import { readViewHtml } from "./PluginInspect.ts";
 import type { PluginRecord } from "./PluginRecord.ts";
@@ -32,6 +37,7 @@ export function makePluginViewHandlers(
   catalog?: PluginToolCatalog["Service"],
   viewWatcher?: PluginViewWatcher["Service"],
   editGrants?: PluginEditGrants["Service"],
+  connectionDeps?: PluginConnectionRuntimeDeps,
 ) {
   const watcher = viewWatcher ?? makePluginViewWatcher({ limitBytes: limit });
   const resolve = Effect.fn("PluginViews.resolve")(function* (
@@ -105,9 +111,36 @@ export function makePluginViewHandlers(
       );
       if (!approved)
         return { view, projectId, html: "", viewFingerprint: fingerprint, review: views };
+      const declaredDeps = Result.isSuccess(plugin.definition)
+        ? (plugin.definition.success.connections ?? [])
+        : [];
       for (const tool of view.tools ?? []) {
         const opening = view.openingTool;
         if (tool.optional && opening?.name !== tool.name) continue;
+        const externalDep =
+          tool.plugin === undefined
+            ? declaredDeps.find((dep) => dep.id === tool.connection)
+            : undefined;
+        if (externalDep) {
+          if (!connectionDeps?.connections) {
+            return yield* problem(
+              `Bind "${externalDep.id}" for ${plugin.name} in Tools before opening this view.`,
+            );
+          }
+          const { connections } = yield* reconcileLiveConnections(connectionDeps);
+          const resolved = yield* connectionDeps.connections.resolveBinding({
+            projectId,
+            plugin: plugin.name,
+            dependencyId: externalDep.id,
+            liveConnections: connections,
+          });
+          if (!resolved) {
+            return yield* problem(
+              `Bind "${externalDep.id}" for ${plugin.name} in Tools (or re-bind if its source changed).`,
+            );
+          }
+          continue;
+        }
         const owner = tool.plugin ?? plugin.name;
         const found = lookupTool(owner, tool.connection, tool.name);
         if (typeof found === "string") return yield* problem(found);
@@ -210,17 +243,31 @@ export function makePluginViewHandlers(
     [WS_METHODS.fidePluginViewCall]: Effect.fn("PluginViews.call")(function* (
       input: typeof FidePluginViewCall.Type,
     ) {
-      const { view, lookupTool, projectId } = yield* resolve(input, input.viewFingerprint);
-      if (
-        projectId !== input.projectId ||
-        !view.tools?.some(
-          (t) =>
-            t.name === input.tool &&
-            t.connection === input.connection &&
-            (t.plugin ?? input.plugin) === input.owner,
-        )
-      )
+      const { plugin, view, lookupTool, projectId } = yield* resolve(input, input.viewFingerprint);
+      const declaredTool = view.tools?.find(
+        (t) =>
+          t.name === input.tool &&
+          t.connection === input.connection &&
+          (t.plugin ?? input.plugin) === input.owner,
+      );
+      if (projectId !== input.projectId || !declaredTool)
         return yield* problem("This view did not request that tool.");
+      const externalDep =
+        declaredTool.plugin === undefined && Result.isSuccess(plugin.definition)
+          ? plugin.definition.success.connections?.find((dep) => dep.id === declaredTool.connection)
+          : undefined;
+      if (externalDep) {
+        if (!connectionDeps) {
+          return yield* problem("Connection bindings are unavailable on this environment.");
+        }
+        return yield* callBoundConnectionTool(connectionDeps, {
+          projectId,
+          plugin,
+          dependency: externalDep,
+          toolName: input.tool,
+          arguments: input.arguments,
+        });
+      }
       if (!catalog) return yield* problem("MCP connections unavailable.");
       const found = lookupTool(input.owner, input.connection, input.tool);
       if (typeof found === "string") return yield* problem(found);

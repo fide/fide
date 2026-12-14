@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Short stable SHA-256 ids for ledger keys.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Short stable SHA-256 ids for ledger keys.
 import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
@@ -50,6 +50,13 @@ import {
   type HookEventContext,
 } from "./PluginHookEvents.ts";
 import { installPromptGate, makePromptGate, PROMPT_GATE_DEADLINE } from "./PluginPromptGate.ts";
+import { HttpClient } from "effect/http";
+import * as Result from "effect/Result";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import * as McpClientOAuth from "../../mcp/McpClientOAuth.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import { callBoundConnectionTool } from "./PluginConnectionRpc.ts";
+import { PluginConnections } from "./PluginConnections.ts";
 import { PluginRecord, type ProjectPluginHooks } from "./PluginRecord.ts";
 import {
   PluginToolCatalog,
@@ -380,7 +387,7 @@ export const makeHookDispatcher = Effect.fn("PluginHooks.makeHookDispatcher")(fu
         );
       }
       const outcome = yield* deps
-        .callTool({ plugin, server: hook.server, tool: hook.tool, input })
+        .callTool({ plugin, projectId: event.projectId, server: hook.server, tool: hook.tool, input })
         .pipe(Effect.timeoutOption(deps.timeout), Effect.result);
       if (outcome._tag === "Failure") {
         return yield* fail(
@@ -752,12 +759,61 @@ export const layer = Layer.effectDiscard(
         ),
     );
 
+    const pluginConnections = yield* Effect.serviceOption(PluginConnections);
+    const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    const mcpOAuth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
+    const httpClient = yield* Effect.serviceOption(HttpClient.HttpClient);
+    const spawner = yield* Effect.serviceOption(ChildProcessSpawner);
+
+    const callHookToolWithBindings = Effect.fn("PluginHooks.callHookToolWithBindings")(function* (
+      call: PluginHookToolCall,
+    ) {
+      const plugins = yield* record.list().pipe(Effect.orElseSucceed(() => []));
+      const plugin = plugins.find((p) => p.name === call.plugin);
+      const externalDep =
+        plugin && Result.isSuccess(plugin.definition)
+          ? plugin.definition.success.connections?.find((dep) => dep.id === call.server)
+          : undefined;
+      if (!externalDep || !plugin || call.projectId === undefined) {
+        return yield* catalog.callHookTool(call);
+      }
+      const res = yield* callBoundConnectionTool(
+        {
+          record,
+          connections: Option.getOrUndefined(pluginConnections),
+          projectContext: {
+            ...(Option.isSome(serverSettings) ? { settings: serverSettings.value } : {}),
+            httpClient,
+            spawner,
+          },
+          catalog,
+          mcpOAuth: Option.getOrUndefined(mcpOAuth),
+        },
+        {
+          projectId: call.projectId,
+          plugin,
+          dependency: externalDep,
+          toolName: call.tool,
+          arguments: call.input,
+        },
+      );
+      const text = res.content
+        .map((item) =>
+          item && typeof item === "object" && "text" in item && typeof item.text === "string"
+            ? item.text
+            : "",
+        )
+        .filter((part) => part.length > 0)
+        .join("\n");
+      return { isError: res.isError, text } satisfies PluginHookToolResult;
+    });
+
     // Gating a prompt keeps no ledger, so an unreadable ledger leaves it running.
     yield* installPromptGate(
       makePromptGate({
         hooksForProject: record.hooksForProject,
         serverStatus: catalog.serverStatus,
-        callTool: catalog.callHookTool,
+        callTool: callHookToolWithBindings,
         readThread: readers.thread,
         readContext: readers.context,
         notify,
@@ -774,7 +830,7 @@ export const layer = Layer.effectDiscard(
     const dispatcher = yield* makeHookDispatcher({
       hooksForProject: record.hooksForProject,
       serverStatus: catalog.serverStatus,
-      callTool: catalog.callHookTool,
+      callTool: callHookToolWithBindings,
       ledger,
       latestSequence: eventSink.latestSequence().pipe(Effect.orElseSucceed(() => 0)),
       notify,

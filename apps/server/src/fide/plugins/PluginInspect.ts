@@ -36,6 +36,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../../package.json" with { type: "json" };
+import type * as McpClientOAuth from "../../mcp/McpClientOAuth.ts";
 import type { ServerSettingsService } from "../../serverSettings.ts";
 import type { PluginRecord } from "./PluginRecord.ts";
 import { inheritedEnv, isAppOnlyTool, toInteractiveToolResult } from "./PluginTools.ts";
@@ -627,6 +628,7 @@ interface StandaloneMcpOptions {
   readonly hostEnv?: NodeJS.ProcessEnv | undefined;
   readonly spawner?: Option.Option<ChildProcessSpawner["Service"]> | undefined;
   readonly httpClient?: Option.Option<HttpClient.HttpClient> | undefined;
+  readonly mcpOAuth?: McpClientOAuth.McpClientOAuth["Service"] | undefined;
   readonly name: string;
   readonly cwd?: string | undefined;
   readonly native?: boolean;
@@ -688,6 +690,17 @@ const standaloneMcpTransport = Effect.fn("PluginInspect.standaloneMcpTransport")
     if (entry.value !== undefined) {
       headers[entry.name] = entry.value;
       if (entry.sensitive) secretValues.push(entry.value);
+    }
+  }
+  const hasAuthHeader = Object.keys(headers).some((key) => key.toLowerCase() === "authorization");
+  if (!hasAuthHeader && options.mcpOAuth !== undefined) {
+    const token = yield* options.mcpOAuth.accessToken({
+      name: options.name,
+      transport,
+    });
+    if (token !== undefined) {
+      headers.Authorization = `Bearer ${token}`;
+      secretValues.push(token);
     }
   }
   return yield* McpClient.http({

@@ -47,6 +47,7 @@ import type { HttpClient } from "effect/http";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import type { McpServerIcons } from "../../mcp/McpServerIcons.ts";
+import type * as McpClientOAuth from "../../mcp/McpClientOAuth.ts";
 import type { ServerSettingsService } from "../../serverSettings.ts";
 import {
   callStandaloneMcpTool,
@@ -68,6 +69,8 @@ import {
   pluginMcpEndpoints,
   overlapsForProject,
 } from "./PluginOverlap.ts";
+import { makePluginConnectionRpcHandlers } from "./PluginConnectionRpc.ts";
+import type { PluginConnections } from "./PluginConnections.ts";
 import type { PluginEditGrants } from "./PluginEditGrants.ts";
 import { makePluginViewHandlers } from "./PluginViews.ts";
 import type { PluginViewWatcher } from "./PluginViewWatcher.ts";
@@ -95,6 +98,7 @@ const toSummary = (definition: PluginDefinition) => ({
         : (definition.serverUrls[server.name] ?? server.url),
   })),
   inputs: definition.inputs,
+  ...(definition.connections ? { connections: definition.connections } : {}),
   ...(definition.views ? { views: definition.views } : {}),
   skipped: [...definition.skipped],
   ...(definition.hooks.length === 0 ? {} : { hooks: definition.hooks.map(summarizeHook) }),
@@ -182,6 +186,8 @@ export interface PluginProjectContext {
   readonly httpClient?: Option.Option<HttpClient.HttpClient> | undefined;
   readonly viewWatcher?: PluginViewWatcher["Service"] | undefined;
   readonly editGrants?: PluginEditGrants["Service"] | undefined;
+  readonly connections?: PluginConnections["Service"] | undefined;
+  readonly mcpOAuth?: McpClientOAuth.McpClientOAuth["Service"] | undefined;
 }
 
 /** Handlers for the `fide.plugins.*` RPCs; ws.ts spreads them into its handler map. */
@@ -336,9 +342,14 @@ export const makePluginRpcHandlers = (
     [WS_METHODS.fidePluginsUninstall]: (input: FidePluginsUninstallInput) =>
       withRecord((service) => service.uninstall(input.name)).pipe(
         Effect.tap(() =>
-          projectContext.editGrants
-            ? projectContext.editGrants.revokePlugin(input.name)
-            : Effect.void,
+          Effect.all([
+            projectContext.editGrants
+              ? projectContext.editGrants.revokePlugin(input.name)
+              : Effect.void,
+            projectContext.connections
+              ? projectContext.connections.unbindPlugin(input.name).pipe(Effect.ignore)
+              : Effect.void,
+          ]),
         ),
       ),
     [WS_METHODS.fidePluginsSetProjectEnabled]: (input: FidePluginsSetProjectEnabledInput) =>
@@ -472,12 +483,26 @@ export const makePluginRpcHandlers = (
       if (catalog !== undefined) yield* catalog.sync();
       return toEntry(updated);
     }),
+    ...makePluginConnectionRpcHandlers({
+      record,
+      connections: projectContext.connections,
+      projectContext,
+      catalog,
+      mcpOAuth: projectContext.mcpOAuth,
+    }),
     ...makePluginViewHandlers(
       record,
       projectContext.getViewProject,
       catalog,
       projectContext.viewWatcher,
       projectContext.editGrants,
+      {
+        record,
+        connections: projectContext.connections,
+        projectContext,
+        catalog,
+        mcpOAuth: projectContext.mcpOAuth,
+      },
     ),
     [WS_METHODS.fidePluginsCallTool]: (input: FidePluginsCallToolInput) => {
       if (input.kind === "standalone") {
