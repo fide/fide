@@ -3612,9 +3612,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               break;
             }
             case "thread.imported-history-cleared": {
-              yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id=${event.threadId} AND run_id IS NULL`;
-              yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id=${event.threadId} AND run_id IS NULL`;
-              yield* sql`DELETE FROM orchestration_v2_projection_plans WHERE thread_id=${event.threadId} AND run_id IS NULL`;
+              writes.push(
+                sql`DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id=${event.threadId} AND run_id IS NULL`,
+                sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id=${event.threadId} AND run_id IS NULL`,
+                sql`DELETE FROM orchestration_v2_projection_plans WHERE thread_id=${event.threadId} AND run_id IS NULL`,
+              );
               break;
             }
             case "message.updated": {

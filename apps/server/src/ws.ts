@@ -1237,10 +1237,32 @@ type SplitWsRpc = Extract<
 >;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+// Fide adds its own RPCs to the non-split side, so split that remainder once more to stay
+// below TypeScript's instantiation depth limit.
+const SECONDARY_WS_RPC_PREFIXES = [
+  "projects",
+  "device",
+  "peerLinks",
+  "workflows",
+  "vcs",
+  "preview",
+  "sourceControl",
+  "scheduledTasks",
+  "terminal",
+  "workspace",
+] as const;
+type SecondaryWsRpc = Extract<
+  Exclude<ServerWsRpc, SplitWsRpc>,
+  { readonly _tag: `${(typeof SECONDARY_WS_RPC_PREFIXES)[number]}.${string}` }
+>;
+const isSecondaryWsRpc = (rpc: ServerWsRpc): rpc is SecondaryWsRpc =>
+  !isSplitWsRpc(rpc) &&
+  SECONDARY_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc | SecondaryWsRpc> =>
+  !isSplitWsRpc(rpc) && !isSecondaryWsRpc(rpc);
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
+const SecondaryWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSecondaryWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
 function toAuthAccessStreamEvent(
   change: Exclude<
@@ -4896,10 +4918,16 @@ export const layerWsRpc = (
           ),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
+      const secondaryHandlers: Pick<typeof handlers, SecondaryWsRpc["_tag"]> = handlers;
+      const otherHandlers: Pick<
+        typeof handlers,
+        Exclude<ServerWsRpc, SplitWsRpc | SecondaryWsRpc>["_tag"]
+      > = handlers;
       return Context.merge(
-        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+        Context.merge(
+          yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+          yield* SecondaryWsRpcGroup.toHandlers(secondaryHandlers),
+        ),
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),

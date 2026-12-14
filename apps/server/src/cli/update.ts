@@ -486,7 +486,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   });
   const binaryName = cliBinaryName();
   const productName = "Fide";
-  const progress = createUpdateProgress(productName);
+  const progress = createUpdateProgress();
   progress.status("Checking for updates...");
   const targetVersion = yield* (
     input.requestedVersion !== undefined

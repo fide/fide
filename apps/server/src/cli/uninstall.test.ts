@@ -350,6 +350,7 @@ const runPosixUninstall = (
     Effect.provide(
       Layer.mergeAll(
         ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+        FetchHttpClient.layer,
         Layer.fresh(TestConsole.layer),
       ),
     ),

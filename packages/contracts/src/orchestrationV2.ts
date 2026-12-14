@@ -2559,7 +2559,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("thread.imported-history-cleared"),
-    payload: Schema.Null,
+    payload: Schema.Struct({}),
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -3445,7 +3445,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("thread.imported-history-cleared"),
-    payload: Schema.Null,
+    payload: Schema.Struct({}),
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,

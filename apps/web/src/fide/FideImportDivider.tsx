@@ -46,7 +46,6 @@ export function FideImportDivider({
     <>
       <TimelineSystemDivider
         label="Imported from T3 Code → Fide"
-        showDetailSeparator={false}
         detail={
           boundary.model && (
             <ImportModel environmentId={threadRef.environmentId} model={boundary.model} />

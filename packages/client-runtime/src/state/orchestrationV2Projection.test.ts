@@ -123,7 +123,7 @@ describe("applyOrchestrationV2ProjectionEvent", () => {
       threadId,
       occurredAt: now,
       type: "thread.imported-history-cleared",
-      payload: null,
+      payload: {},
     });
     expect(next).toEqual(emptyProjection);
   });

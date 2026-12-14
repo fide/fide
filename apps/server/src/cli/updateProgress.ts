@@ -1,7 +1,6 @@
 import type { PinnedRuntimeProgress } from "../cloud/pinnedRuntime.ts";
 
 export function createUpdateProgress(
-  productName: string,
   output: Pick<NodeJS.WriteStream, "write" | "isTTY" | "columns"> = process.stderr,
 ) {
   const interactive = output.isTTY && process.env.TERM !== "dumb";
@@ -40,7 +39,7 @@ export function createUpdateProgress(
         const labels = {
           download: "Downloading...",
           verify: "Verifying the download...",
-          extract: `Extracting ${productName}...`,
+          extract: "Extracting Fide...",
           validate: "Checking the new executable...",
           cached: "Using the downloaded release...",
         };

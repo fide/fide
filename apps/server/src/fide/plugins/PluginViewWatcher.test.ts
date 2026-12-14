@@ -5,12 +5,13 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { PluginEditGrants } from "./PluginEditGrants.ts";
 import { hashViewHtml, makePluginViewWatcher } from "./PluginViewWatcher.ts";
 
-const run = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
+const run = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
   Effect.runPromise(Effect.scoped(effect).pipe(Effect.provide(NodeServices.layer)));
 
 it("watches open bundled entry files with ref-counting and ignores empty mid-write files", () =>
@@ -53,8 +54,7 @@ it("watches open bundled entry files with ref-counting and ignores empty mid-wri
       // Closing the last subscriber tears down the OS watcher.
       assert.equal(watcher.activeWatcherCount(), 0);
     }),
-  ),
-);
+  ));
 
 it("scopes plugin edit grants per thread and revokes on plugin removal", () =>
   Effect.runPromise(
@@ -72,5 +72,4 @@ it("scopes plugin edit grants per thread and revokes on plugin removal", () =>
       yield* grants.revokePlugin("dice");
       assert.deepEqual(yield* grants.rootsForThread(threadA), []);
     }),
-  ),
-);
+  ));

@@ -656,7 +656,7 @@ const run = Effect.fn("T3Import.run")(function* (
             threadId,
             id: EventId.make(NodeCrypto.randomUUID()),
             occurredAt: yield* DateTime.now,
-            payload: null,
+            payload: {},
           });
         }
         const [original] = recovered
