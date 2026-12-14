@@ -1,5 +1,5 @@
 import { fideApi } from "@fide-work/auth";
-import { useFideSession, useFideWorkspaces } from "@fide-work/auth/react";
+import { useFideSession, useFideSigningOut, useFideWorkspaces } from "@fide-work/auth/react";
 import { useConvexAuth, useQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
@@ -93,10 +93,11 @@ function WorkspaceGuard({
   readonly children: ReactNode;
 }) {
   const { accountId } = useFideAccountId();
+  const signingOut = useFideSigningOut();
   const workspaces = useFideWorkspaces();
   const listed = workspaces ? resolveActiveWorkspace(workspaces, slug, null) : null;
   const { workspace } = useQueries(
-    accountId && !listed
+    accountId && !signingOut && workspaces !== undefined && !listed
       ? { workspace: { query: fideApi.workspaces.get, args: { workspaceId: slug } } }
       : {},
   );
@@ -112,12 +113,21 @@ function WorkspaceGuard({
   if (resolvedPublicId !== null) return children;
   return (
     <FideLoginGate>
-      <WorkspaceLookupStatus result={workspace} />
+      <WorkspaceLookupStatus result={workspace} signingOut={signingOut} />
     </FideLoginGate>
   );
 }
 
-function WorkspaceLookupStatus({ result }: { readonly result: unknown }) {
+function WorkspaceLookupStatus({
+  result,
+  signingOut,
+}: {
+  readonly result: unknown;
+  readonly signingOut: boolean;
+}) {
+  if (signingOut) {
+    return <p className="text-sm text-muted-foreground">Signing out…</p>;
+  }
   // Signing out fails live queries with "Unauthenticated" before the client learns it is signed out.
   if (
     result === undefined ||

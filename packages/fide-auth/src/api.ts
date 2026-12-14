@@ -16,7 +16,6 @@ export interface FideAuthMethods {
   readonly github: boolean;
   readonly google: boolean;
   readonly apple: boolean;
-  readonly password: boolean;
 }
 
 export interface FideWorkspace {

@@ -44,6 +44,10 @@ function createClients(options: FideAuthOptions) {
     convex: new ConvexReactClient(options.convexUrl),
     authClient: createAuthClient({
       baseURL: options.authBaseUrl,
+      // Refetching /get-session on tab focus flips `session.isPending` back to true, which
+      // unmounts open sign-in dialogs and wipes in-progress email OTP forms when users switch
+      // tabs to copy a code.
+      sessionOptions: { refetchOnWindowFocus: false },
       plugins: options.crossDomain
         ? [convexClient(), crossDomainClient(), emailOTPClient()]
         : [convexClient(), sameOriginSessionSignalClient(), emailOTPClient()],

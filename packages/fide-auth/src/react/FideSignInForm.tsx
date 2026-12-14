@@ -24,7 +24,6 @@ export type SocialProviderId = "github" | "google" | "apple";
 /** The slice of the auth client the sign-in form calls. */
 export interface SignInClient {
   readonly signIn: {
-    email(input: { email: string; password: string }): Promise<AuthResult>;
     emailOtp?(input: { email: string; otp: string }): Promise<AuthResult>;
     social?(input: {
       provider: SocialProviderId;
@@ -32,15 +31,10 @@ export interface SignInClient {
       errorCallbackURL?: string;
     }): Promise<AuthResult>;
   };
-  readonly signUp: {
-    email(input: { email: string; password: string; name: string }): Promise<AuthResult>;
-  };
   readonly emailOtp?: {
     sendVerificationOtp(input: { email: string; type: "sign-in" }): Promise<AuthResult>;
   };
 }
-
-export type SignInMode = "sign-in" | "sign-up";
 
 const ACCOUNT_NOT_LINKED_MESSAGE =
   "You already have a Fide account. Sign in with your existing method, then link this one in Account settings.";
@@ -114,7 +108,18 @@ export async function verifyEmailCode(
   }
 }
 
-/** Starts a social sign-in redirect for GitHub or Google. */
+function cleanSocialCallbackUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.searchParams.delete("error");
+    parsed.searchParams.delete("ott");
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+/** Starts a social sign-in redirect for GitHub, Google, or Apple. */
 export async function startSocialSignIn(
   client: Pick<SignInClient, "signIn">,
   provider: SocialProviderId,
@@ -123,11 +128,12 @@ export async function startSocialSignIn(
   if (!client.signIn.social) {
     return { ok: false, message: "Social sign-in is unavailable in this client." };
   }
+  const cleanUrl = cleanSocialCallbackUrl(callbackURL);
   try {
     const result = await client.signIn.social({
       provider,
-      callbackURL,
-      errorCallbackURL: callbackURL,
+      callbackURL: cleanUrl,
+      errorCallbackURL: cleanUrl,
     });
     if (result.error) {
       const msg = result.error.message?.toLowerCase() ?? "";
@@ -145,39 +151,7 @@ export async function startSocialSignIn(
   }
 }
 
-/** Validates the fields, calls the password sign-in service, and returns the message to show on failure. */
-export async function submitCredentials(
-  client: SignInClient,
-  mode: SignInMode,
-  fields: { readonly name: string; readonly email: string; readonly password: string },
-): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
-  const email = fields.email.trim();
-  const name = fields.name.trim();
-  if (!email || !fields.password) {
-    return { ok: false, message: "Enter both email and password." };
-  }
-  if (mode === "sign-up" && !name) return { ok: false, message: "Enter your name." };
-  try {
-    const credentials = { email, password: fields.password };
-    const result =
-      mode === "sign-up"
-        ? await client.signUp.email({ ...credentials, name })
-        : await client.signIn.email(credentials);
-    if (result.error) {
-      return {
-        ok: false,
-        message:
-          result.error.message ||
-          (mode === "sign-up" ? "Sign up failed. Try again." : "Sign in failed. Try again."),
-      };
-    }
-    return { ok: true };
-  } catch {
-    return { ok: false, message: "Could not reach the sign-in service. Please try again." };
-  }
-}
-
-/** Passwordless (email code, GitHub, Google, Apple) sign-in with temporary password fallback until passwords retire. */
+/** Passwordless (email code, GitHub, Google, Apple) sign-in form. */
 export function FideSignInForm({
   className,
   onSignedIn,
@@ -195,23 +169,17 @@ export function FideSignInForm({
     github: false,
     google: false,
     apple: false,
-    password: true,
   };
   const id = useId();
-  const [usePassword, setUsePassword] = useState(false);
-  const [mode, setMode] = useState<SignInMode>("sign-in");
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(() =>
     typeof window !== "undefined" ? authCallbackErrorMessage(window.location.search) : null,
   );
   const pending = useRef(false);
-  const signUp = mode === "sign-up";
   const hasSocial = showSocial && (methods.github || methods.google || methods.apple);
 
   async function handleSocial(provider: SocialProviderId) {
@@ -284,25 +252,9 @@ export function FideSignInForm({
     }
   }
 
-  async function submitPassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await submitCredentials(authClient, mode, { name, email, password });
-      if (result.ok) onSignedIn?.();
-      else setError(result.message);
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
-
   return (
     <div className={cn("flex flex-col gap-4", className)}>
-      {hasSocial && !usePassword ? (
+      {hasSocial ? (
         <div className="flex flex-col gap-2">
           {methods.github ? (
             <Button
@@ -348,8 +300,7 @@ export function FideSignInForm({
         </div>
       ) : null}
 
-      {!usePassword ? (
-        otpSentTo ? (
+      {otpSentTo ? (
           <form
             onSubmit={(event) => void handleVerifyOtp(event)}
             aria-busy={busy}
@@ -438,103 +389,7 @@ export function FideSignInForm({
               {busy ? "Sending code…" : "Continue with email"}
             </Button>
           </form>
-        )
-      ) : (
-        <form
-          onSubmit={(event) => void submitPassword(event)}
-          aria-busy={busy}
-          className="flex flex-col gap-4"
-        >
-          {signUp ? (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={`${id}-name`}>Name</Label>
-              <Input
-                id={`${id}-name`}
-                name="name"
-                autoComplete="name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                disabled={busy}
-                required
-                autoFocus
-              />
-            </div>
-          ) : null}
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${id}-email`}>Email</Label>
-            <Input
-              id={`${id}-email`}
-              name="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              disabled={busy}
-              required
-              autoFocus={!signUp}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${id}-password`}>Password</Label>
-            <Input
-              id={`${id}-password`}
-              name="password"
-              type="password"
-              autoComplete={signUp ? "new-password" : "current-password"}
-              minLength={signUp ? 8 : undefined}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              disabled={busy}
-              required
-            />
-          </div>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <Button type="submit" size="lg" className="w-full" disabled={busy}>
-            {busy
-              ? signUp
-                ? "Creating account…"
-                : "Signing in…"
-              : signUp
-                ? "Create account"
-                : "Sign in"}
-          </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            {signUp ? "Already have an account?" : "New here?"}{" "}
-            <button
-              type="button"
-              className="text-foreground underline underline-offset-4 disabled:opacity-50"
-              disabled={busy}
-              onClick={() => {
-                setMode(signUp ? "sign-in" : "sign-up");
-                setError(null);
-              }}
-            >
-              {signUp ? "Sign in" : "Create an account"}
-            </button>
-          </p>
-        </form>
       )}
-
-      {methods.password ? (
-        <p className="text-center text-xs text-muted-foreground">
-          <button
-            type="button"
-            className="text-foreground underline underline-offset-4 disabled:opacity-50"
-            disabled={busy}
-            onClick={() => {
-              setUsePassword((current) => !current);
-              setError(null);
-              setStatus(null);
-            }}
-          >
-            {usePassword ? "Use email code instead" : "Sign in with password"}
-          </button>
-        </p>
-      ) : null}
     </div>
   );
 }
