@@ -1,8 +1,8 @@
-import { useMutation } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import type { GenericId } from "convex/values";
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
 
-import { type FideWorkspace, fideApi, fideErrorMessage } from "../api";
+import { type FideAcceptInviteResult, type FideWorkspace, fideApi, fideErrorMessage } from "../api";
 import { reportWorkspaceChange, useFideAuthContext } from "./context";
 import { SettingsRow, SettingsSection } from "./layout";
 import { Button, Input, WorkspaceAvatar } from "@fide-work/ui";
@@ -10,12 +10,24 @@ import { Button, Input, WorkspaceAvatar } from "@fide-work/ui";
 export function useFideWorkspaceActions() {
   const create = useMutation(fideApi.workspaces.create);
   const accept = useMutation(fideApi.invites.accept);
+  const requestVerification = useAction(fideApi.invites.requestVerification);
   const { createWorkspaceNote, onWorkspaceChange } = useFideAuthContext();
   return {
     createWorkspace: (name: string) =>
       reportWorkspaceChange(() => create({ name }), onWorkspaceChange),
-    joinWorkspace: (token: string) =>
-      reportWorkspaceChange(() => accept({ token }), onWorkspaceChange),
+    joinWorkspace: async (
+      token: string,
+      verificationCode?: string,
+    ): Promise<FideAcceptInviteResult> => {
+      const result = await accept(
+        verificationCode !== undefined ? { token, verificationCode } : { token },
+      );
+      if (result.status === "accepted") {
+        onWorkspaceChange?.({ publicId: result.publicId, slug: result.slug });
+      }
+      return result;
+    },
+    requestInviteVerification: (token: string) => requestVerification({ token }),
     createWorkspaceNote,
   };
 }

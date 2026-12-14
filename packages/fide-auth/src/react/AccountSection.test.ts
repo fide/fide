@@ -1,6 +1,12 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { nameToSave, saveAccountName } from "./AccountSection";
+import {
+  confirmPrimaryEmailChange,
+  nameToSave,
+  requestPrimaryEmailChange,
+  saveAccountName,
+  sendCurrentEmailCode,
+} from "./AccountSection";
 
 it("saves only a changed, non-empty name, trimmed", () => {
   expect(nameToSave("  Ada  ", "Grace")).toBe("Ada");
@@ -30,4 +36,33 @@ it("returns the fallback when the request throws", async () => {
   expect(await saveAccountName(updateUser, "Ada")).toBe(
     "Could not save your name. Please try again.",
   );
+});
+
+it("runs the two-step email change flow (verify current email, then confirm new email)", async () => {
+  const sendVerificationOtp = vi.fn(async () => ({ error: null }));
+  const requestEmailChange = vi.fn(async () => ({ error: null }));
+  const changeEmail = vi.fn(async () => ({ error: null }));
+  const client = { emailOtp: { sendVerificationOtp, requestEmailChange, changeEmail } };
+
+  expect(await sendCurrentEmailCode(client, "old@fide.test")).toBeNull();
+  expect(sendVerificationOtp).toHaveBeenCalledWith({
+    email: "old@fide.test",
+    type: "email-verification",
+  });
+
+  expect(
+    await requestPrimaryEmailChange(client, { newEmail: "new@fide.test", currentOtp: "111222" }),
+  ).toBeNull();
+  expect(requestEmailChange).toHaveBeenCalledWith({
+    newEmail: "new@fide.test",
+    otp: "111222",
+  });
+
+  expect(
+    await confirmPrimaryEmailChange(client, { newEmail: "new@fide.test", newOtp: "333444" }),
+  ).toBeNull();
+  expect(changeEmail).toHaveBeenCalledWith({
+    newEmail: "new@fide.test",
+    otp: "333444",
+  });
 });

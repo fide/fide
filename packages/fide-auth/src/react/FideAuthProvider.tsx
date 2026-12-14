@@ -1,8 +1,8 @@
 import { ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
-import { useConvexAuth, useMutation } from "convex/react";
-import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useAction, useConvexAuth, useMutation } from "convex/react";
+import { type FormEvent, type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
 
-import { type FideWorkspaceRef, fideApi } from "../api";
+import { type FideWorkspaceRef, fideApi, fideErrorMessage } from "../api";
 import { searchWithoutInvite } from "../inviteLink";
 import { acceptInvite } from "./acceptInvite";
 import { type FideAuth, hasPendingInvite, takePendingInvite } from "./createFideAuth";
@@ -14,6 +14,16 @@ import {
 } from "./context";
 import { SignInDialog } from "./FideSignInForm";
 import { setSigningOut } from "./signOut";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Label,
+} from "@fide-work/ui";
 
 export interface FideInviteOptions {
   /**
@@ -117,6 +127,12 @@ export function FideAuthProvider({
   );
 }
 
+interface PendingVerification {
+  readonly token: string;
+  readonly workspaceName: string;
+  readonly invitedEmail: string;
+}
+
 /** Accepts the invite link this page was opened with once the visitor is signed in. */
 function InviteAcceptance({
   auth,
@@ -131,14 +147,29 @@ function InviteAcceptance({
 }): ReactNode {
   const { isAuthenticated } = useConvexAuth();
   const accept = useMutation(fideApi.invites.accept);
-  const run = useEffectEvent(async (token: string) => {
-    try {
-      const result = await acceptInvite(token, accept);
-      if (result.ok) onAccepted(result.workspace);
-      else onError(result.message);
-    } finally {
-      onSettled();
+  const requestVerification = useAction(fideApi.invites.requestVerification);
+  const [verification, setVerification] = useState<PendingVerification | null>(null);
+  const [codeSent, setCodeSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const settleInvite = useEffectEvent((token: string, result: Awaited<ReturnType<typeof acceptInvite>>) => {
+    if (result.ok) {
+      onAccepted(result.workspace);
+    } else if (result.kind === "verification_required") {
+      setVerification({
+        token,
+        workspaceName: result.workspaceName,
+        invitedEmail: result.invitedEmail,
+      });
+      setCodeSent(false);
+      setCode("");
+      setError(null);
+    } else {
+      onError(result.message);
     }
+    onSettled();
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs pending invite token with browser history and Convex accept mutation on auth transition
@@ -152,9 +183,117 @@ function InviteAcceptance({
       "",
       pathname + searchWithoutInvite(search) + hash,
     );
-    void run(token);
-  }, [isAuthenticated, auth]);
-  return null;
+    void acceptInvite(token, accept).then((result) => settleInvite(token, result));
+  }, [isAuthenticated, auth, accept]);
+
+  async function sendCode() {
+    if (!verification || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await requestVerification({ token: verification.token });
+      setCodeSent(true);
+    } catch (cause) {
+      setError(fideErrorMessage(cause, "Could not send a verification code. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!verification || !code.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await acceptInvite(verification.token, accept, code.trim());
+      if (result.ok) {
+        setVerification(null);
+        onAccepted(result.workspace);
+      } else if (result.kind === "invalid_code") {
+        setError(result.message);
+      } else if (result.kind === "error") {
+        setError(result.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={verification !== null}
+      onOpenChange={(open) => {
+        if (!open && !busy) setVerification(null);
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Verify invited email</DialogTitle>
+          <DialogDescription>
+            {verification
+              ? `This invitation to ${verification.workspaceName} was sent to ${verification.invitedEmail}. Verify that mailbox to join on your current Fide account without changing your sign-in email.`
+              : null}
+          </DialogDescription>
+        </DialogHeader>
+        {verification ? (
+          codeSent ? (
+            <form onSubmit={(event) => void submitCode(event)} className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="invite-verify-code">6-digit code</Label>
+                <Input
+                  id="invite-verify-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="123456"
+                  value={code}
+                  disabled={busy}
+                  onChange={(event) => setCode(event.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+              {error ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCode()}>
+                  Resend code
+                </Button>
+                <Button type="submit" disabled={busy || !code.trim()}>
+                  {busy ? "Verifying…" : "Join workspace"}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {error ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setVerification(null)}
+                >
+                  Cancel
+                </Button>
+                <Button type="button" disabled={busy} onClick={() => void sendCode()}>
+                  {busy ? "Sending…" : `Send code to ${verification.invitedEmail}`}
+                </Button>
+              </div>
+            </div>
+          )
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 /** Ends the signing-out state once Convex reports no session, so queries resume at the next sign-in. */

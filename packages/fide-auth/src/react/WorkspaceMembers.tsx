@@ -1,8 +1,8 @@
 import { useAction, useMutation } from "convex/react";
+import type { GenericId } from "convex/values";
 import { type FormEvent, type ReactNode, useState } from "react";
 
 import { type FideMember, type FideWorkspace, fideApi, fideErrorMessage } from "../api";
-import { inviteLink } from "../inviteLink";
 import { useFideAuthContext, useFideSession } from "./context";
 import { useFideQuery } from "./signOut";
 import { SettingsRow, SettingsSection } from "./layout";
@@ -26,7 +26,7 @@ function useRun(fallback: string) {
 }
 
 /**
- * Inline panel for inviting a workspace member by email (via Resend) or copying a shareable link.
+ * Inline panel for sending a single-use, expiring email invitation to a workspace member.
  * Shown only for workspace owners.
  */
 export function InviteMemberForm({
@@ -38,23 +38,18 @@ export function InviteMemberForm({
 }): ReactNode {
   const { inviteOrigin } = useFideAuthContext();
   const sendEmail = useAction(fideApi.invites.sendEmail);
-  const createLink = useMutation(fideApi.invites.create);
 
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (workspace.role !== "owner") return null;
 
-  const busy = sending || copying;
-
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = email.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || sending) return;
     setSending(true);
     setError(null);
     setSentTo(null);
@@ -73,22 +68,6 @@ export function InviteMemberForm({
     }
   }
 
-  async function handleCopyLink() {
-    if (busy) return;
-    setCopying(true);
-    setCopied(false);
-    setError(null);
-    try {
-      const { token } = await createLink({ workspaceId: workspace.publicId });
-      await navigator.clipboard.writeText(inviteLink(inviteOrigin, token));
-      setCopied(true);
-    } catch (cause) {
-      setError(fideErrorMessage(cause, "Could not create an invite link. Check your connection."));
-    } finally {
-      setCopying(false);
-    }
-  }
-
   return (
     <section
       aria-labelledby="invite-member-heading"
@@ -99,11 +78,17 @@ export function InviteMemberForm({
           Invite member
         </h2>
         {onClose ? (
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+          <Button type="button" variant="ghost" size="sm" disabled={sending} onClick={onClose}>
             Cancel
           </Button>
         ) : null}
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        Joining grants access to every current and future Shared environment in this workspace,
+        including files and credentials reachable by unrestricted agents. Personal environments stay
+        private.
+      </p>
 
       <form onSubmit={(event) => void handleSubmit(event)} aria-busy={sending} className="space-y-3">
         <div className="space-y-1.5">
@@ -116,13 +101,17 @@ export function InviteMemberForm({
               autoFocus
               placeholder="name@company.com"
               value={email}
-              disabled={busy}
+              disabled={sending}
               onChange={(event) => setEmail(event.target.value)}
             />
-            <Button type="submit" disabled={busy || !email.trim()}>
+            <Button type="submit" disabled={sending || !email.trim()}>
               {sending ? "Sending…" : "Send invite"}
             </Button>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Invitations are single-use, expire after 7 days, and require verifying the recipient
+            email.
+          </p>
         </div>
 
         {sentTo ? (
@@ -137,28 +126,13 @@ export function InviteMemberForm({
           </p>
         ) : null}
       </form>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-        <p className="text-xs text-muted-foreground">
-          Or share a reusable invite link with someone directly.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => void handleCopyLink()}
-        >
-          {copying ? "Creating…" : copied ? "Link copied" : "Copy invite link"}
-        </Button>
-      </div>
     </section>
   );
 }
 
 /**
- * Members of the workspace, plus active invite links for owners. Leaving or being removed drops
- * the workspace from the workspace list, which moves the account to another workspace.
+ * Members of the workspace, plus pending email invitations for owners. Leaving or being removed
+ * drops the workspace from the workspace list, which moves the account to another workspace.
  */
 export function WorkspaceMembers({
   workspace,
@@ -273,17 +247,17 @@ function Invites({
   const invites = useFideQuery(fideApi.invites.list, { workspaceId });
   if (!invites || invites.length === 0) return null;
   return (
-    <SettingsSection title="Invite links">
+    <SettingsSection title="Pending invitations">
       {invites.map((invite) => (
         <InviteRow
-          key={invite.token}
+          key={invite.id}
           workspaceId={workspaceId}
-          token={invite.token}
+          inviteId={invite.id}
           email={invite.email}
-          description={`Created ${new Date(invite.createdAt).toLocaleDateString()} by ${
+          description={`Sent ${new Intl.DateTimeFormat().format(invite.createdAt)} by ${
             members.find(({ userId }) => userId === invite.createdByUserId)?.name ??
             "a former member"
-          }`}
+          } · Expires ${new Intl.DateTimeFormat().format(invite.expiresAt)}`}
         />
       ))}
     </SettingsSection>
@@ -292,22 +266,23 @@ function Invites({
 
 function InviteRow({
   workspaceId,
-  token,
+  inviteId,
   email,
   description,
 }: {
   readonly workspaceId: string;
-  readonly token: string;
-  readonly email?: string | undefined;
+  readonly inviteId: GenericId<"workspaceInvites">;
+  readonly email: string;
   readonly description: string;
 }): ReactNode {
   const { inviteOrigin } = useFideAuthContext();
   const revoke = useMutation(fideApi.invites.revoke);
-  const { busy, error, run } = useRun("Could not update the invite link. Check your connection.");
-  const [copied, setCopied] = useState(false);
+  const sendEmail = useAction(fideApi.invites.sendEmail);
+  const { busy, error, run } = useRun("Could not update the invitation. Check your connection.");
+  const [resent, setResent] = useState(false);
   return (
     <SettingsRow
-      title={email ?? `Link …${token.slice(-6)}`}
+      title={email}
       description={description}
       error={error}
       control={
@@ -317,19 +292,19 @@ function InviteRow({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await navigator.clipboard.writeText(inviteLink(inviteOrigin, token));
-                setCopied(true);
+                await sendEmail({ workspaceId, email, origin: inviteOrigin });
+                setResent(true);
               })
             }
           >
-            {copied ? "Copied" : "Copy"}
+            {resent ? "Resent" : "Resend"}
           </Button>
           <Button
             variant="outline"
             disabled={busy}
-            onClick={() => void run(() => revoke({ workspaceId, token }))}
+            onClick={() => void run(() => revoke({ workspaceId, inviteId }))}
           >
-            Revoke
+            Cancel
           </Button>
         </div>
       }

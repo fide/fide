@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { parseFideAuthOptions } from "./createFideAuth";
+import { parseFideAuthOptions, sameOriginSessionSignalClient } from "./createFideAuth";
 
 const valid = {
   convexUrl: "https://example.convex.cloud",
@@ -34,5 +34,19 @@ describe("parseFideAuthOptions", () => {
     expect(() => parseFideAuthOptions({ ...valid, convexUrl: "ws://example" })).toThrow(
       /convexUrl must be an absolute/,
     );
+  });
+});
+
+describe("sameOriginSessionSignalClient", () => {
+  it("notifies Better Auth's $sessionSignal when updateSession is called after ?ott exchange", () => {
+    const notify = vi.fn();
+    const plugin = sameOriginSessionSignalClient();
+    const actions = plugin.getActions?.(
+      vi.fn() as never,
+      { notify } as never,
+      undefined,
+    ) as { updateSession: () => void };
+    actions.updateSession();
+    expect(notify).toHaveBeenCalledWith("$sessionSignal");
   });
 });

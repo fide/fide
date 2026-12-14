@@ -11,6 +11,14 @@ export type FideWorkspaceRole = "owner" | "member";
 /** An icon a workspace owner picks rather than uploads. */
 export type FideWorkspaceIconChoice = Exclude<WorkspaceIcon, { readonly kind: "image" }>;
 
+export interface FideAuthMethods {
+  readonly emailOtp: boolean;
+  readonly github: boolean;
+  readonly google: boolean;
+  readonly apple: boolean;
+  readonly password: boolean;
+}
+
 export interface FideWorkspace {
   readonly publicId: string;
   readonly name: string;
@@ -35,11 +43,17 @@ export interface FideMember {
 }
 
 export interface FideInvite {
-  readonly token: string;
-  readonly email?: string;
+  readonly id: GenericId<"workspaceInvites">;
+  readonly email: string;
   readonly createdByUserId: string;
   readonly createdAt: number;
+  readonly expiresAt: number;
 }
+
+export type FideAcceptInviteResult =
+  | { readonly status: "accepted"; readonly publicId: string; readonly slug: string }
+  | { readonly status: "verification_required"; readonly workspaceName: string; readonly invitedEmail: string }
+  | { readonly status: "invalid_code"; readonly message: string };
 
 type Query<Args extends Record<string, unknown>, Result> = FunctionReference<
   "query",
@@ -61,6 +75,9 @@ type Action<Args extends Record<string, unknown>, Result = null> = FunctionRefer
 >;
 
 export interface FideApi {
+  readonly auth: {
+    readonly getAuthMethods: Query<Record<string, never>, FideAuthMethods>;
+  };
   readonly workspaces: {
     readonly list: Query<Record<string, never>, FideWorkspace[]>;
     readonly get: Query<{ workspaceId: string }, FideWorkspace>;
@@ -83,16 +100,22 @@ export interface FideApi {
     readonly leave: Mutation<{ workspaceId: string }>;
   };
   readonly invites: {
-    readonly create: Mutation<{ workspaceId: string }, { token: string }>;
-    readonly sendEmail: Action<{ workspaceId: string; email: string; origin: string }, { token: string }>;
+    readonly sendEmail: Action<
+      { workspaceId: string; email: string; origin: string },
+      { inviteId: GenericId<"workspaceInvites">; expiresAt: number }
+    >;
     readonly list: Query<{ workspaceId: string }, FideInvite[]>;
-    readonly revoke: Mutation<{ workspaceId: string; token: string }>;
-    readonly accept: Mutation<{ token: string }, FideWorkspaceRef>;
+    readonly revoke: Mutation<{ workspaceId: string; inviteId: GenericId<"workspaceInvites"> }>;
+    readonly requestVerification: Action<{ token: string }, { invitedEmail: string }>;
+    readonly accept: Mutation<{ token: string; verificationCode?: string }, FideAcceptInviteResult>;
   };
 }
 
 /** Fide workspace, member, and invite functions. Use them with `convex/react` hooks. */
 export const fideApi: FideApi = {
+  auth: {
+    getAuthMethods: makeFunctionReference("auth:getAuthMethods"),
+  },
   workspaces: {
     list: makeFunctionReference("workspaces:list"),
     get: makeFunctionReference("workspaces:get"),
@@ -108,10 +131,10 @@ export const fideApi: FideApi = {
     leave: makeFunctionReference("members:leave"),
   },
   invites: {
-    create: makeFunctionReference("invites:create"),
     sendEmail: makeFunctionReference("invites:sendEmail"),
     list: makeFunctionReference("invites:list"),
     revoke: makeFunctionReference("invites:revoke"),
+    requestVerification: makeFunctionReference("invites:requestVerification"),
     accept: makeFunctionReference("invites:accept"),
   },
 };

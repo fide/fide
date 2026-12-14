@@ -22,15 +22,26 @@ export function FideWorkspaceDialog({
   readonly open: boolean;
   readonly onClose: () => void;
 }) {
-  const { createWorkspace, joinWorkspace, createWorkspaceNote } = useFideWorkspaceActions();
+  const { createWorkspace, joinWorkspace, requestInviteVerification, createWorkspaceNote } =
+    useFideWorkspaceActions();
   const nameId = useId();
   const inviteId = useId();
+  const codeId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState<"create" | "join" | null>(null);
+  const [busy, setBusy] = useState<"create" | "join" | "verify" | null>(null);
+  const [pendingVerify, setPendingVerify] = useState<{
+    readonly token: string;
+    readonly workspaceName: string;
+    readonly invitedEmail: string;
+    readonly codeSent: boolean;
+  } | null>(null);
+  const [verificationCode, setVerificationCode] = useState("");
   const [error, setError] = useState<{ action: "create" | "join"; message: string } | null>(null);
 
   function close() {
     setError(null);
+    setPendingVerify(null);
+    setVerificationCode("");
     onClose();
   }
 
@@ -47,15 +58,70 @@ export function FideWorkspaceDialog({
     setBusy(action);
     setError(null);
     try {
-      if (token) await joinWorkspace(token);
-      else await createWorkspace(value);
-      close();
+      if (token) {
+        const result = await joinWorkspace(token);
+        if (result.status === "accepted") {
+          close();
+        } else if (result.status === "verification_required") {
+          setPendingVerify({
+            token,
+            workspaceName: result.workspaceName,
+            invitedEmail: result.invitedEmail,
+            codeSent: false,
+          });
+          setVerificationCode("");
+        } else {
+          setError({ action: "join", message: result.message });
+        }
+      } else {
+        await createWorkspace(value);
+        close();
+      }
     } catch (cause) {
       const fallback =
         action === "join"
           ? "Could not join this workspace. Try again."
           : "Could not create your workspace. Try again.";
       setError({ action, message: cloudErrorMessage(cause, fallback) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendVerificationCode() {
+    if (!pendingVerify || busy) return;
+    setBusy("verify");
+    setError(null);
+    try {
+      await requestInviteVerification(pendingVerify.token);
+      setPendingVerify({ ...pendingVerify, codeSent: true });
+    } catch (cause) {
+      setError({
+        action: "join",
+        message: cloudErrorMessage(cause, "Could not send a verification code. Try again."),
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function submitVerificationCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!pendingVerify || !verificationCode.trim() || busy) return;
+    setBusy("verify");
+    setError(null);
+    try {
+      const result = await joinWorkspace(pendingVerify.token, verificationCode.trim());
+      if (result.status === "accepted") {
+        close();
+      } else if (result.status === "invalid_code") {
+        setError({ action: "join", message: result.message });
+      }
+    } catch (cause) {
+      setError({
+        action: "join",
+        message: cloudErrorMessage(cause, "Could not verify that code. Try again."),
+      });
     } finally {
       setBusy(null);
     }
@@ -106,36 +172,97 @@ export function FideWorkspaceDialog({
                 </p>
               ) : null}
             </form>
-            <form
-              onSubmit={(event) => void submit(event, "join")}
-              aria-busy={busy === "join"}
-              className="space-y-2 pt-4"
-            >
-              <Label htmlFor={inviteId}>Workspace invite link</Label>
-              <p className="text-xs text-muted-foreground">
-                Use the link from an invite email or ask a workspace owner to share one.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  id={inviteId}
-                  name="value"
-                  type="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                  readOnly={busy !== null}
-                  className="min-w-40 flex-1"
-                />
-                <Button type="submit" variant="outline" disabled={busy !== null}>
-                  {busy === "join" ? "Joining…" : "Join workspace"}
-                </Button>
-              </div>
-              {error?.action === "join" ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {error.message}
+            {pendingVerify ? (
+              <div className="space-y-2 pt-4">
+                <p className="text-xs text-muted-foreground">
+                  This invitation to <strong>{pendingVerify.workspaceName}</strong> was sent to{" "}
+                  <strong>{pendingVerify.invitedEmail}</strong>. Verify that mailbox to join on your
+                  current Fide account without changing your sign-in email.
                 </p>
-              ) : null}
-            </form>
+                {pendingVerify.codeSent ? (
+                  <form
+                    onSubmit={(event) => void submitVerificationCode(event)}
+                    className="space-y-2"
+                  >
+                    <Label htmlFor={codeId}>6-digit verification code</Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        id={codeId}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="123456"
+                        value={verificationCode}
+                        readOnly={busy !== null}
+                        onChange={(event) => setVerificationCode(event.target.value)}
+                        required
+                        className="min-w-40 flex-1"
+                      />
+                      <Button type="submit" disabled={busy !== null || !verificationCode.trim()}>
+                        {busy === "verify" ? "Verifying…" : "Join workspace"}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy !== null}
+                      onClick={() => void sendVerificationCode()}
+                    >
+                      {busy === "verify"
+                        ? "Sending…"
+                        : `Send code to ${pendingVerify.invitedEmail}`}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={busy !== null}
+                      onClick={() => setPendingVerify(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+                {error?.action === "join" ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    {error.message}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <form
+                onSubmit={(event) => void submit(event, "join")}
+                aria-busy={busy === "join"}
+                className="space-y-2 pt-4"
+              >
+                <Label htmlFor={inviteId}>Workspace invite link</Label>
+                <p className="text-xs text-muted-foreground">
+                  Paste the single-use link from your workspace invitation email.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id={inviteId}
+                    name="value"
+                    type="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                    readOnly={busy !== null}
+                    className="min-w-40 flex-1"
+                  />
+                  <Button type="submit" variant="outline" disabled={busy !== null}>
+                    {busy === "join" ? "Joining…" : "Join workspace"}
+                  </Button>
+                </div>
+                {error?.action === "join" ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    {error.message}
+                  </p>
+                ) : null}
+              </form>
+            )}
           </div>
         </DialogPanel>
       </DialogPopup>

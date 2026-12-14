@@ -1,4 +1,6 @@
 import { convexClient, crossDomainClient } from "@convex-dev/better-auth/client/plugins";
+import type { BetterAuthClientPlugin } from "better-auth/client";
+import { emailOTPClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { ConvexReactClient } from "convex/react";
 
@@ -21,12 +23,30 @@ export interface FideAuthOptions {
   readonly crossDomain?: boolean;
 }
 
+/**
+ * Lets `ConvexBetterAuthProvider` refresh `useSession()` after exchanging a `?ott=` OAuth
+ * callback token on same-origin web hosts (where `crossDomainClient()` is omitted so sessions
+ * stay in HttpOnly cookies rather than local storage).
+ */
+export function sameOriginSessionSignalClient(): BetterAuthClientPlugin {
+  return {
+    id: "fide-same-origin-session-signal",
+    getActions: (_, $store) => ({
+      updateSession: () => {
+        $store.notify("$sessionSignal");
+      },
+    }),
+  };
+}
+
 function createClients(options: FideAuthOptions) {
   return {
     convex: new ConvexReactClient(options.convexUrl),
     authClient: createAuthClient({
       baseURL: options.authBaseUrl,
-      plugins: options.crossDomain ? [convexClient(), crossDomainClient()] : [convexClient()],
+      plugins: options.crossDomain
+        ? [convexClient(), crossDomainClient(), emailOTPClient()]
+        : [convexClient(), sameOriginSessionSignalClient(), emailOTPClient()],
     }),
   };
 }
