@@ -101,7 +101,7 @@ Each key must match a server name declared in `mcp.json`:
 
 ### `views`
 
-A view opens in a thread tab independently of a tool result. Start with a self-contained HTML file at `views/index.html`. Include scripts and styles inline. A bundled view can omit `mcp.json` entirely.
+A view opens in a thread tab independently of a tool result. Start with a self-contained HTML file at `views/index.html`. Include scripts and styles inline. A bundled view can omit `mcp.json` entirely, or declare external connection dependencies under `extensions["work.fide"].connections` (with `id`, optional `suggestedServer`, and required/optional `tools` + expected `inputSchema`) so users can bind the view or hooks to an existing standalone MCP connection (such as Linear) even when agents have that server turned off.
 
 For React and Vite, see the [Dice plugin](https://github.com/ChrisLally/fide-plugins/tree/main/dice). Keep your package manifest, lockfile, source and Vite config inside the plugin folder so someone can rebuild it independently. Add `vite-plugin-singlefile` as a development dependency and use a dedicated output directory.
 
