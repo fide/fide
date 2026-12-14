@@ -1,7 +1,15 @@
-import { FideSignInForm } from "@fide-work/auth/react";
+import { fideApi } from "@fide-work/auth";
+import {
+  FideSignInForm,
+  authCallbackErrorMessage,
+  startSocialSignIn,
+  useFideAuth,
+  useFideQuery,
+  type SocialProviderId,
+} from "@fide-work/auth/react";
 import { FideIcon } from "@fide-work/ui";
 import { MailIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { Button } from "~/components/ui/button";
@@ -59,12 +67,35 @@ async function leaveSignIn(button: HTMLButtonElement, skip: () => void | Promise
 }
 
 export function FideSignIn({ onSkip }: FideSignInProps) {
+  const { authClient } = useFideAuth();
+  const methods = useFideQuery(fideApi.auth.getAuthMethods, {});
   const [email, setEmail] = useState(false);
+  const [busyProvider, setBusyProvider] = useState<SocialProviderId | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    typeof window !== "undefined" ? authCallbackErrorMessage(window.location.search) : null,
+  );
+  const pending = useRef(false);
+
+  async function handleSocial(provider: SocialProviderId) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusyProvider(provider);
+    setError(null);
+    try {
+      const callbackURL = typeof window !== "undefined" ? window.location.href : "/";
+      const result = await startSocialSignIn(authClient, provider, callbackURL);
+      if (!result.ok) setError(result.message);
+    } finally {
+      pending.current = false;
+      setBusyProvider(null);
+    }
+  }
+
   return (
     <div className="flex w-full flex-col items-center gap-6">
       {email ? (
         <div className="flex w-full max-w-80 flex-col gap-2 text-start">
-          <FideSignInForm />
+          <FideSignInForm showSocial={false} />
           <Button variant="ghost-muted" onClick={() => setEmail(false)}>
             Back
           </Button>
@@ -72,25 +103,49 @@ export function FideSignIn({ onSkip }: FideSignInProps) {
       ) : (
         <div className="grid w-full max-w-60 gap-2.5 text-center">
           <div className="grid [--primary:var(--foreground)] [--primary-foreground:var(--background)]">
-            <Button size="lg" onClick={() => setEmail(true)}>
+            <Button size="lg" disabled={busyProvider !== null} onClick={() => setEmail(true)}>
               <MailIcon aria-hidden className="size-4" /> Continue with email
             </Button>
           </div>
-          <Button size="lg" variant="outline" disabled>
-            <FideSocialIcon provider="github" /> Continue with GitHub
-          </Button>
-          <Button size="lg" variant="outline" disabled>
-            <FideSocialIcon provider="google" /> Continue with Google
-          </Button>
-          <Button size="lg" variant="outline" disabled>
-            <FideSocialIcon provider="apple" /> Continue with Apple
-          </Button>
-          <p className="mt-1 text-xs text-muted-foreground">
-            GitHub, Google, and Apple coming soon
-          </p>
+          {methods?.github ? (
+            <Button
+              size="lg"
+              variant="outline"
+              disabled={busyProvider !== null}
+              onClick={() => void handleSocial("github")}
+            >
+              <FideSocialIcon provider="github" /> Continue with GitHub
+            </Button>
+          ) : null}
+          {methods?.google ? (
+            <Button
+              size="lg"
+              variant="outline"
+              disabled={busyProvider !== null}
+              onClick={() => void handleSocial("google")}
+            >
+              <FideSocialIcon provider="google" /> Continue with Google
+            </Button>
+          ) : null}
+          {methods?.apple ? (
+            <Button
+              size="lg"
+              variant="outline"
+              disabled={busyProvider !== null}
+              onClick={() => void handleSocial("apple")}
+            >
+              <FideSocialIcon provider="apple" /> Continue with Apple
+            </Button>
+          ) : null}
+          {error ? (
+            <p role="alert" className="mt-1 text-xs text-destructive">
+              {error}
+            </p>
+          ) : null}
           {onSkip ? (
             <Button
               variant="ghost-muted"
+              disabled={busyProvider !== null}
               onClick={(event) => void leaveSignIn(event.currentTarget, onSkip)}
             >
               Look around first

@@ -19,7 +19,12 @@ export {
   type FideAuthProviderProps,
   type FideInviteOptions,
 } from "./FideAuthProvider";
-export { FideSignInForm } from "./FideSignInForm";
+export {
+  FideSignInForm,
+  authCallbackErrorMessage,
+  startSocialSignIn,
+  type SocialProviderId,
+} from "./FideSignInForm";
 export { AccountSection as FideAccountSection } from "./AccountSection";
 export {
   InviteMemberForm as FideInviteMemberForm,

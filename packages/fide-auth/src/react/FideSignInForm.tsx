@@ -177,14 +177,17 @@ export async function submitCredentials(
   }
 }
 
-/** Passwordless (email code, GitHub, Google) sign-in with temporary password fallback until passwords retire. */
+/** Passwordless (email code, GitHub, Google, Apple) sign-in with temporary password fallback until passwords retire. */
 export function FideSignInForm({
   className,
   onSignedIn,
+  showSocial = true,
 }: {
   readonly className?: string;
   /** Called after the sign-in service accepts the credentials. */
   readonly onSignedIn?: () => void;
+  /** Whether to render social sign-in buttons above the email form. Defaults to true. */
+  readonly showSocial?: boolean;
 }): ReactNode {
   const { authClient } = useFideAuth();
   const methods = useFideQuery(fideApi.auth.getAuthMethods, {}) ?? {
@@ -209,7 +212,7 @@ export function FideSignInForm({
   );
   const pending = useRef(false);
   const signUp = mode === "sign-up";
-  const hasSocial = methods.github || methods.google || methods.apple;
+  const hasSocial = showSocial && (methods.github || methods.google || methods.apple);
 
   async function handleSocial(provider: SocialProviderId) {
     if (pending.current) return;

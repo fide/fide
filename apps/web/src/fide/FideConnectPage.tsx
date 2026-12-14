@@ -69,6 +69,15 @@ export function FideConnectAccountGate({
 }) {
   const session = useFideSession();
   const { accountId, sessionFailed } = useFideAccountId();
+  // Better Auth refetches /get-session on tab focus, which briefly flips accountId back to
+  // undefined. Keep the sign-in form mounted once signed-out state has settled so switching tabs
+  // to copy an email code never wipes the form.
+  const [settledSignedOut, setSettledSignedOut] = useState(false);
+  if (accountId === null && !session.data && !settledSignedOut) {
+    setSettledSignedOut(true);
+  } else if (typeof accountId === "string" && settledSignedOut) {
+    setSettledSignedOut(false);
+  }
   if (sessionFailed) {
     return (
       <>
@@ -81,10 +90,10 @@ export function FideConnectAccountGate({
       </>
     );
   }
-  if (accountId === undefined) {
+  if (accountId === undefined && !settledSignedOut) {
     return <p className="text-sm text-muted-foreground">Checking your session…</p>;
   }
-  if (accountId === null) {
+  if (accountId === null || accountId === undefined) {
     // A session the backend rejects cannot approve anything, so the way forward is a new one.
     return session.data ? (
       <>
