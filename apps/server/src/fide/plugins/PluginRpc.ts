@@ -586,6 +586,7 @@ export const makePluginRpcHandlers = (
         hostEnv: projectContext.hostEnv,
         spawner: projectContext.spawner,
         httpClient: projectContext.httpClient,
+        mcpOAuth: projectContext.mcpOAuth,
         name: input.name,
         ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
       }),

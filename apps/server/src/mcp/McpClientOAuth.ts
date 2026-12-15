@@ -366,6 +366,7 @@ const make = Effect.gen(function* () {
     if (resource === undefined) return null;
     const resourcePath = resource.pathname === "/" ? "" : resource.pathname;
     const protectedResource =
+      (resource.search.length > 0 ? yield* challengedMetadata(resource) : undefined) ??
       (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource${resourcePath}`)) ??
       (yield* metadata(`${resource.origin}/.well-known/oauth-protected-resource`)) ??
       (yield* challengedMetadata(resource));
