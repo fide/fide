@@ -437,13 +437,12 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 16px;
+        gap: 12px;
       }
 
       #boot-shell-logo {
         width: 64px;
         height: 64px;
-        object-fit: contain;
       }
 
       #boot-shell-progress {
@@ -501,10 +500,10 @@
       }
 
       #boot-shell-wordmark {
-        font-size: 20px;
-        font-weight: 700;
+        font-size: 24px;
+        font-weight: 600;
         line-height: 1;
-        letter-spacing: -0.025em;
+        letter-spacing: -0.04em;
         white-space: nowrap;
       }
 
@@ -750,8 +749,14 @@
     <div id="root">
       <div id="boot-shell">
         <div id="boot-shell-card" aria-label="Fide splash screen">
-          <img id="boot-shell-logo" src="/favicon.svg" alt="Fide" />
-          <span id="boot-shell-wordmark" aria-hidden="true">Fide</span>
+          <svg id="boot-shell-logo" viewBox="0 0 110 110" fill="currentColor" aria-hidden="true">
+            <g transform="translate(6.875 6.875) scale(0.875)">
+              <rect x="0" y="0" width="26" height="110" rx="13" />
+              <rect x="42" y="0" width="68" height="26" rx="13" />
+              <circle cx="55" cy="55" r="13" />
+            </g>
+          </svg>
+          <span id="boot-shell-wordmark">Fide</span>
           <div id="boot-shell-progress" hidden>
             <p id="boot-shell-progress-title">Finishing update</p>
             <div id="boot-shell-progress-track" aria-hidden="true">

@@ -25,6 +25,28 @@ function useRun(fallback: string) {
   return { busy, error, run };
 }
 
+type InviteId = GenericId<"workspaceInvites">;
+
+function InviteDetails() {
+  return (
+    <details className="rounded-xl border border-border/60 bg-muted/30 px-3 py-3 text-sm text-muted-foreground sm:px-4">
+      <summary className="cursor-pointer text-foreground marker:text-muted-foreground">
+        Members can access all current and future Shared environments.
+      </summary>
+      <div className="mt-2 space-y-2 pl-4">
+        <p>
+          This includes files and credentials that unrestricted agents can reach. Personal
+          environments stay private.
+        </p>
+        <p>
+          Only someone who verifies the invited email can join. The link works once and expires
+          after 7 days.
+        </p>
+      </div>
+    </details>
+  );
+}
+
 /**
  * Inline panel for sending a single-use, expiring email invitation to a workspace member.
  * Shown only for workspace owners.
@@ -32,8 +54,10 @@ function useRun(fallback: string) {
 export function InviteMemberForm({
   workspace,
   onClose,
+  onSent,
 }: {
   readonly workspace: FideWorkspace;
+  readonly onSent?: (id: InviteId, email: string) => void;
   readonly onClose?: () => void;
 }): ReactNode {
   const { inviteOrigin } = useFideAuthContext();
@@ -54,12 +78,13 @@ export function InviteMemberForm({
     setError(null);
     setSentTo(null);
     try {
-      await sendEmail({
+      const { inviteId } = await sendEmail({
         workspaceId: workspace.publicId,
         email: trimmed,
         origin: inviteOrigin,
       });
-      setSentTo(trimmed);
+      if (onSent) onSent(inviteId, trimmed);
+      else setSentTo(trimmed);
       setEmail("");
     } catch (cause) {
       setError(fideErrorMessage(cause, "Could not send the invite email. Check your connection."));
@@ -84,13 +109,11 @@ export function InviteMemberForm({
         ) : null}
       </div>
 
-      <p className="text-xs text-muted-foreground">
-        Joining grants access to every current and future Shared environment in this workspace,
-        including files and credentials reachable by unrestricted agents. Personal environments stay
-        private.
-      </p>
-
-      <form onSubmit={(event) => void handleSubmit(event)} aria-busy={sending} className="space-y-3">
+      <form
+        onSubmit={(event) => void handleSubmit(event)}
+        aria-busy={sending}
+        className="space-y-3"
+      >
         <div className="space-y-1.5">
           <Label htmlFor="invite-member-email">Email address</Label>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -108,10 +131,6 @@ export function InviteMemberForm({
               {sending ? "Sending…" : "Send invite"}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Invitations are single-use, expire after 7 days, and require verifying the recipient
-            email.
-          </p>
         </div>
 
         {sentTo ? (
@@ -157,11 +176,19 @@ export function WorkspaceMembers({
   const owner = workspace.role === "owner";
   const [inviting, setInviting] = useState(false);
   const [removedMemberName, setRemovedMemberName] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ id: InviteId; email: string } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expire the highlight after the latest successful send
+  useEffect(() => {
+    if (!sent) return;
+    const timer = window.setTimeout(() => setSent(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [sent]);
+  function handleSent(id: InviteId, email: string) {
+    setRemovedMemberName(null);
+    setSent({ id, email });
+  }
   return (
     <>
-      {owner && showInviteAction && inviting ? (
-        <InviteMemberForm workspace={workspace} onClose={() => setInviting(false)} />
-      ) : null}
       <SettingsSection
         title="Members"
         headerAction={
@@ -169,17 +196,24 @@ export function WorkspaceMembers({
             ? renderInviteAction({
                 "aria-expanded": inviting,
                 disabled: inviting,
-                onClick: () => setInviting(true),
+                onClick: () => {
+                  setRemovedMemberName(null);
+                  setInviting(true);
+                },
               })
             : null
         }
       >
         {removedMemberName ? (
-          <p role="status" className="px-4 py-2.5 text-xs text-muted-foreground">
-            Removed {removedMemberName}. Reachable Shared sandboxes disconnect right away; offline
-            sandboxes and Shared Fide Connect hosts expire within 1 hour. Rotate any shared
-            credentials they could access if needed.
-          </p>
+          <details className="px-4 py-2.5 text-sm text-muted-foreground">
+            <summary className="cursor-pointer hover:text-foreground">
+              Removed {removedMemberName}. Review access
+            </summary>
+            <p className="mt-2">
+              Reachable Shared sandboxes disconnect immediately. Offline sandboxes and Shared Fide
+              Connect sessions expire within an hour. Rotate any credentials they could access.
+            </p>
+          </details>
         ) : null}
         {members === undefined ? (
           <SettingsRow title="Loading members…" />
@@ -191,12 +225,37 @@ export function WorkspaceMembers({
               member={member}
               you={member.email === email}
               owner={owner}
-              onRemoved={(name) => setRemovedMemberName(name)}
+              onRemoved={(name) => {
+                setSent(null);
+                setRemovedMemberName(name);
+              }}
             />
           ))
         )}
       </SettingsSection>
-      {owner ? <Invites workspaceId={workspaceId} members={members ?? []} /> : null}
+      <span className="sr-only" role="status">
+        {sent
+          ? `Invite sent to ${sent.email}.`
+          : removedMemberName
+            ? `Removed ${removedMemberName}.`
+            : null}
+      </span>
+      {owner && showInviteAction && inviting ? (
+        <InviteMemberForm
+          workspace={workspace}
+          onClose={() => setInviting(false)}
+          onSent={handleSent}
+        />
+      ) : null}
+      {owner ? (
+        <Invites
+          workspaceId={workspaceId}
+          members={members ?? []}
+          inviting={inviting && showInviteAction}
+          highlightedId={sent?.id}
+          onSent={handleSent}
+        />
+      ) : null}
     </>
   );
 }
@@ -252,32 +311,39 @@ function MemberRow({
 function Invites({
   workspaceId,
   members,
+  inviting,
+  highlightedId,
+  onSent,
 }: {
+  readonly inviting: boolean;
+  readonly highlightedId: InviteId | undefined;
+  readonly onSent: (id: InviteId, email: string) => void;
   readonly workspaceId: string;
   readonly members: readonly FideMember[];
 }): ReactNode {
   const invites = useFideQuery(fideApi.invites.list, { workspaceId });
-  if (!invites || invites.length === 0) return null;
+  if (!invites?.length) return inviting ? <InviteDetails /> : null;
   return (
-    <SettingsSection title="Pending invitations">
-      <p className="px-4 py-2 text-xs text-muted-foreground">
-        Accepting an invitation grants access to every current and future Shared environment in this
-        workspace, including files and credentials reachable by unrestricted agents.
-      </p>
-      {invites.map((invite) => (
-        <InviteRow
-          key={invite.id}
-          workspaceId={workspaceId}
-          inviteId={invite.id}
-          email={invite.email}
-          token={invite.token}
-          description={`Sent ${new Intl.DateTimeFormat().format(invite.createdAt)} by ${
-            members.find(({ userId }) => userId === invite.createdByUserId)?.name ??
-            "a former member"
-          } · Expires ${new Intl.DateTimeFormat().format(invite.expiresAt)}`}
-        />
-      ))}
-    </SettingsSection>
+    <>
+      <InviteDetails />
+      <SettingsSection title="Pending invitations">
+        {invites.map((invite) => (
+          <InviteRow
+            key={invite.id}
+            highlighted={invite.id === highlightedId}
+            onSent={onSent}
+            workspaceId={workspaceId}
+            inviteId={invite.id}
+            email={invite.email}
+            token={invite.token}
+            description={`Sent ${new Intl.DateTimeFormat().format(invite.createdAt)} by ${
+              members.find(({ userId }) => userId === invite.createdByUserId)?.name ??
+              "a former member"
+            } · Expires ${new Intl.DateTimeFormat().format(invite.expiresAt)}`}
+          />
+        ))}
+      </SettingsSection>
+    </>
   );
 }
 
@@ -287,7 +353,11 @@ function InviteRow({
   email,
   token,
   description,
+  highlighted,
+  onSent,
 }: {
+  readonly highlighted: boolean;
+  readonly onSent: (id: InviteId, email: string) => void;
   readonly workspaceId: string;
   readonly inviteId: GenericId<"workspaceInvites">;
   readonly email: string;
@@ -298,7 +368,11 @@ function InviteRow({
   const revoke = useMutation(fideApi.invites.revoke);
   const sendEmail = useAction(fideApi.invites.sendEmail);
   const { busy, error, run } = useRun("Could not update the invitation. Check your connection.");
-  const [resent, setResent] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the pending row can be below a long member list
+  useEffect(() => {
+    if (highlighted) row.current?.scrollIntoView({ block: "nearest" });
+  }, [highlighted]);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
@@ -327,36 +401,41 @@ function InviteRow({
   }
 
   return (
-    <SettingsRow
-      title={email}
-      description={description}
-      error={error ?? copyError}
-      control={
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={busy} onClick={() => void handleCopyLink()}>
-            {copied ? "Copied" : "Copy link"}
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await sendEmail({ workspaceId, email, origin: inviteOrigin });
-                setResent(true);
-              })
-            }
-          >
-            {resent ? "Resent" : "Resend"}
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => void run(() => revoke({ workspaceId, inviteId }))}
-          >
-            Cancel
-          </Button>
-        </div>
-      }
-    />
+    <div
+      ref={row}
+      className={`scroll-my-3 first:rounded-t-xl last:rounded-b-xl motion-safe:transition-shadow motion-safe:duration-500 ${highlighted ? "ring-2 ring-inset ring-primary/70" : ""}`}
+    >
+      <SettingsRow
+        title={email}
+        description={description}
+        error={error ?? copyError}
+        control={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" disabled={busy} onClick={() => void handleCopyLink()}>
+              {copied ? "Copied" : "Copy link"}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const result = await sendEmail({ workspaceId, email, origin: inviteOrigin });
+                  onSent(result.inviteId, email);
+                })
+              }
+            >
+              Resend
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => void run(() => revoke({ workspaceId, inviteId }))}
+            >
+              Cancel
+            </Button>
+          </div>
+        }
+      />
+    </div>
   );
 }
