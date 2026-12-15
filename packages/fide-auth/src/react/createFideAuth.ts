@@ -72,6 +72,11 @@ export function takePendingInvite(auth: FideAuth): string | null {
   return token;
 }
 
+/** Queues `token` to be accepted at the next sign-in, such as after switching accounts. */
+export function restorePendingInvite(auth: FideAuth, token: string): void {
+  pendingInvites.set(auth, token);
+}
+
 function requireAbsoluteUrl(value: unknown, name: keyof FideAuthOptions, example: string): string {
   if (typeof value !== "string" || !value.trim()) {
     throw new Error(`createFideAuth: set ${name} to an absolute URL, such as ${example}.`);

@@ -3,6 +3,7 @@ import {
   inviteLink,
   inviteTokenFromLink,
   inviteTokenFromSearch,
+  searchWithInvite,
   searchWithoutInvite,
 } from "./inviteLink";
 
@@ -32,5 +33,11 @@ describe("inviteLink", () => {
   it("removes only the invite parameter", () => {
     expect(searchWithoutInvite("?fideInvite=abc&a=1")).toBe("?a=1");
     expect(searchWithoutInvite("?fideInvite=abc")).toBe("");
+  });
+
+  it("puts the invite back while keeping other query parameters", () => {
+    expect(inviteTokenFromSearch(searchWithInvite("?a=1", "abc"))).toBe("abc");
+    expect(searchWithInvite("?a=1", "abc")).toBe("?a=1&fideInvite=abc");
+    expect(searchWithInvite("", "abc")).toBe("?fideInvite=abc");
   });
 });

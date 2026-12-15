@@ -2,6 +2,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
 import { fideApi } from "../api";
 import { useFideAuth, useFideSession } from "./context";
+import { EmailChip } from "./EmailChip";
 import { SettingsRow, SettingsSection } from "./layout";
 import { useFideQuery } from "./signOut";
 import { Button, Input } from "@fide-work/ui";
@@ -75,12 +76,16 @@ export function providerLabel(providerId: string): string {
 
 /** The signed-in account's email, editable name, and linked sign-in methods. Renders nothing while signed out. */
 export function AccountSection(): ReactNode {
-  const { data } = useFideSession();
+  const { data, refetch } = useFideSession();
   if (!data) return null;
   return (
     <>
       <SettingsSection title="Account">
-        <EmailRow email={data.user.email} verified={Boolean(data.user.emailVerified)} />
+        <EmailRow
+          email={data.user.email}
+          verified={Boolean(data.user.emailVerified)}
+          onChanged={() => void refetch()}
+        />
         <NameRow name={data.user.name} />
       </SettingsSection>
       <SignInMethodsSection />
@@ -163,9 +168,11 @@ type EmailChangeStep = "idle" | "enter-new" | "verify-current" | "verify-new";
 function EmailRow({
   email,
   verified,
+  onChanged,
 }: {
   readonly email: string;
   readonly verified: boolean;
+  readonly onChanged: () => void;
 }): ReactNode {
   const { authClient } = useFideAuth();
   const [step, setStep] = useState<EmailChangeStep>("idle");
@@ -227,6 +234,7 @@ function EmailRow({
     if (message) {
       setError(message);
     } else {
+      onChanged();
       reset();
     }
   }
@@ -258,8 +266,13 @@ function EmailRow({
   if (step === "verify-current") {
     return (
       <SettingsRow
-        title="Verify current email"
-        description={`Enter the 6-digit code sent to ${email} to authorize changing to ${newEmail}.`}
+        title="Verify current email (1 of 2)"
+        description={
+          <>
+            Enter the 6-digit code sent to <EmailChip>{email}</EmailChip> to switch to{" "}
+            <EmailChip>{newEmail}</EmailChip>.
+          </>
+        }
         error={error}
         control={
           <form
@@ -294,8 +307,13 @@ function EmailRow({
   if (step === "verify-new") {
     return (
       <SettingsRow
-        title="Confirm new email"
-        description={`Enter the 6-digit code sent to ${newEmail}.`}
+        title="Confirm new email (2 of 2)"
+        description={
+          <>
+            Enter the 6-digit code sent to <EmailChip>{newEmail}</EmailChip>. No code is sent if
+            that address already belongs to another Fide account.
+          </>
+        }
         error={error}
         control={
           <form

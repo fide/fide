@@ -26,3 +26,9 @@ export function searchWithoutInvite(search: string): string {
   const rest = params.toString();
   return rest ? `?${rest}` : "";
 }
+
+export function searchWithInvite(search: string, token: string): string {
+  const params = new URLSearchParams(search);
+  params.set(INVITE_PARAM, token);
+  return `?${params.toString()}`;
+}

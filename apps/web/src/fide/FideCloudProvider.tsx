@@ -11,6 +11,7 @@ import { FideLabsSync } from "./FideLabsSync";
 import { FideWorkspaceConnectionSync } from "./FideWorkspaceConnectionSync";
 import { FideSuggestionsWatcher } from "./suggestions/FideSuggestionsWatcher";
 import { FIDE_CLOUD_AUTH_PATH, fideCloudConvexUrl, fideCloudOrigin } from "./cloudConfig";
+import { FideSignInPage } from "./FideSignIn";
 import { FideWorkspaceIconPicker } from "./FideWorkspaceIconPicker";
 import { FideCloudSessionTracker } from "./fideCloudSessionState";
 import { leaveCurrentWorkspace, switchToWorkspace } from "./useFideActiveWorkspace";
@@ -51,6 +52,7 @@ export function FideCloudProvider({
     },
     onError: (message) =>
       toastManager.add({ type: "error", title: "Could not accept invite", description: message }),
+    verificationShell: FideSignInPage,
   };
   if (!fideCloudAuth) {
     return <FideRouterContext value={router}>{children}</FideRouterContext>;

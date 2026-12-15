@@ -3,17 +3,24 @@ import { useAction, useConvexAuth, useMutation } from "convex/react";
 import { type FormEvent, type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
 
 import { type FideWorkspaceRef, fideApi, fideErrorMessage } from "../api";
-import { searchWithoutInvite } from "../inviteLink";
+import { searchWithInvite, searchWithoutInvite } from "../inviteLink";
 import { acceptInvite } from "./acceptInvite";
-import { type FideAuth, hasPendingInvite, takePendingInvite } from "./createFideAuth";
+import {
+  type FideAuth,
+  hasPendingInvite,
+  restorePendingInvite,
+  takePendingInvite,
+} from "./createFideAuth";
 import {
   FideAuthContext,
   type FideDialogs,
   FideDialogsContext,
   type FideWorkspaceIconPicker,
+  useFideSession,
 } from "./context";
+import { EmailChip } from "./EmailChip";
 import { SignInDialog } from "./FideSignInForm";
-import { setSigningOut } from "./signOut";
+import { setSigningOut, signOutOfFide } from "./signOut";
 import {
   Button,
   Dialog,
@@ -35,6 +42,8 @@ export interface FideInviteOptions {
   readonly onAccepted: (workspace: FideWorkspaceRef) => void;
   /** Accepting the invite failed; `message` is written for the person who opened the link. */
   readonly onError: (message: string) => void;
+  /** Optional full-page shell (such as the sign-in page) for mailbox verification instead of a modal dialog. */
+  readonly verificationShell?: (props: { readonly children: ReactNode }) => ReactNode;
 }
 
 export interface FideAuthProviderProps {
@@ -116,8 +125,10 @@ export function FideAuthProvider({
           <InviteAcceptance
             auth={auth}
             onSettled={() => setInvitePending(false)}
+            onRestored={() => setInvitePending(true)}
             onAccepted={invites.onAccepted}
             onError={invites.onError}
+            verificationShell={invites.verificationShell}
           />
           <SigningOutReset />
           <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} />
@@ -137,15 +148,20 @@ interface PendingVerification {
 function InviteAcceptance({
   auth,
   onSettled,
+  onRestored,
   onAccepted,
   onError,
+  verificationShell: VerificationShell,
 }: {
   readonly auth: FideAuth;
   readonly onSettled: () => void;
+  readonly onRestored: () => void;
   readonly onAccepted: FideInviteOptions["onAccepted"];
   readonly onError: FideInviteOptions["onError"];
+  readonly verificationShell: FideInviteOptions["verificationShell"];
 }): ReactNode {
   const { isAuthenticated } = useConvexAuth();
+  const session = useFideSession();
   const accept = useMutation(fideApi.invites.accept);
   const requestVerification = useAction(fideApi.invites.requestVerification);
   const [verification, setVerification] = useState<PendingVerification | null>(null);
@@ -200,6 +216,35 @@ function InviteAcceptance({
     }
   }
 
+  // Keeps the invite in memory for an email-code sign-in and in the address for an OAuth redirect,
+  // so the other account joins without a code once signed in.
+  async function switchAccount() {
+    if (!verification || busy) return;
+    const { token } = verification;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await signOutOfFide(auth.authClient);
+      if (result.error) {
+        setError(result.error.message || "Could not sign out. Try again.");
+        return;
+      }
+      restorePendingInvite(auth, token);
+      const { pathname, search, hash } = window.location;
+      window.history.replaceState(
+        window.history.state,
+        "",
+        pathname + searchWithInvite(search, token) + hash,
+      );
+      setVerification(null);
+      onRestored();
+    } catch {
+      setError("Could not reach the sign-in service. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!verification || !code.trim() || busy) return;
@@ -220,6 +265,154 @@ function InviteAcceptance({
     }
   }
 
+  const currentEmail = session.data?.user.email?.trim() ?? "";
+  const sameEmail =
+    verification !== null &&
+    currentEmail.toLowerCase() === verification.invitedEmail.toLowerCase();
+  const description = verification ? (
+    sameEmail ? (
+      <>
+        Verify <EmailChip>{verification.invitedEmail}</EmailChip> to join{" "}
+        {verification.workspaceName}.
+      </>
+    ) : (
+      <>
+        This invitation to {verification.workspaceName} was sent to{" "}
+        <EmailChip>{verification.invitedEmail}</EmailChip>.
+        {currentEmail ? (
+          <>
+            {" "}
+            You're signed in as <EmailChip>{currentEmail}</EmailChip>.
+          </>
+        ) : null}{" "}
+        {codeSent
+          ? "Enter the code sent to the invited address to join with this account."
+          : "Send a code to the invited address to join with this account."}
+      </>
+    )
+  ) : null;
+
+  const switchAccountButton = sameEmail ? null : (
+    <Button type="button" variant="ghost" disabled={busy} onClick={() => void switchAccount()}>
+      Use a different account
+    </Button>
+  );
+
+  const isFullPage = Boolean(VerificationShell);
+  const body = verification ? (
+    codeSent ? (
+      <form onSubmit={(event) => void submitCode(event)} className="flex w-full flex-col gap-3 text-start">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="invite-verify-code">6-digit code</Label>
+          <Input
+            id="invite-verify-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="123456"
+            value={code}
+            disabled={busy}
+            onChange={(event) => setCode(event.target.value)}
+            required
+            autoFocus
+          />
+        </div>
+        {error ? (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
+        {isFullPage ? (
+          <div className="flex flex-col gap-2">
+            <div className="grid [--primary:var(--foreground)] [--primary-foreground:var(--background)]">
+              <Button type="submit" size="lg" disabled={busy || !code.trim()}>
+                {busy ? "Verifying…" : "Join workspace"}
+              </Button>
+            </div>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCode()}>
+              Resend code
+            </Button>
+            {switchAccountButton}
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setVerification(null)}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <div className="flex justify-end gap-2">
+            {switchAccountButton}
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCode()}>
+              Resend code
+            </Button>
+            <Button type="submit" disabled={busy || !code.trim()}>
+              {busy ? "Verifying…" : "Join workspace"}
+            </Button>
+          </div>
+        )}
+      </form>
+    ) : (
+      <div className="flex w-full flex-col gap-2.5">
+        {error ? (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
+        {isFullPage ? (
+          <>
+            <div className="grid [--primary:var(--foreground)] [--primary-foreground:var(--background)]">
+              <Button type="button" size="lg" disabled={busy} onClick={() => void sendCode()}>
+                {busy ? "Sending…" : "Send verification code"}
+              </Button>
+            </div>
+            {switchAccountButton}
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setVerification(null)}
+            >
+              Cancel
+            </Button>
+          </>
+        ) : (
+          <div className="flex justify-end gap-2">
+            {switchAccountButton}
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setVerification(null)}
+            >
+              Cancel
+            </Button>
+            <Button type="button" disabled={busy} onClick={() => void sendCode()}>
+              {busy ? "Sending…" : "Send verification code"}
+            </Button>
+          </div>
+        )}
+      </div>
+    )
+  ) : null;
+
+  if (VerificationShell) {
+    if (!verification) return null;
+    return (
+      <VerificationShell>
+        <div className="flex w-full max-w-80 flex-col items-center gap-5 text-center">
+          <div className="space-y-1.5">
+            <h2 className="text-sm font-medium text-foreground">Verify invited email</h2>
+            <p className="text-xs leading-loose text-balance text-muted-foreground">{description}</p>
+          </div>
+          {body}
+        </div>
+      </VerificationShell>
+    );
+  }
+
   return (
     <Dialog
       open={verification !== null}
@@ -230,67 +423,9 @@ function InviteAcceptance({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Verify invited email</DialogTitle>
-          <DialogDescription>
-            {verification
-              ? `This invitation to ${verification.workspaceName} was sent to ${verification.invitedEmail}. Verify that mailbox to join on your current Fide account without changing your sign-in email.`
-              : null}
-          </DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        {verification ? (
-          codeSent ? (
-            <form onSubmit={(event) => void submitCode(event)} className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="invite-verify-code">6-digit code</Label>
-                <Input
-                  id="invite-verify-code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  placeholder="123456"
-                  value={code}
-                  disabled={busy}
-                  onChange={(event) => setCode(event.target.value)}
-                  required
-                  autoFocus
-                />
-              </div>
-              {error ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {error}
-                </p>
-              ) : null}
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCode()}>
-                  Resend code
-                </Button>
-                <Button type="submit" disabled={busy || !code.trim()}>
-                  {busy ? "Verifying…" : "Join workspace"}
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {error ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {error}
-                </p>
-              ) : null}
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setVerification(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="button" disabled={busy} onClick={() => void sendCode()}>
-                  {busy ? "Sending…" : `Send code to ${verification.invitedEmail}`}
-                </Button>
-              </div>
-            </div>
-          )
-        ) : null}
+        {body}
       </DialogContent>
     </Dialog>
   );
