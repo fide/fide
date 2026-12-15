@@ -34,7 +34,7 @@ Fide fills in variables when an agent session starts, from the environment Fide 
 
 A key an agent saved shows in the file as an empty value with `"valueRedacted": true`. Leave that line as it is to keep the key. Keys are stored under the server's name, so after renaming a server, set its keys again. Fide reads a value you write as written: a key typed into the file reaches the server as written. Header values and OAuth client secrets show hidden in the app, and the next settings save moves them to the secret store. On a **Shared** environment, use team credentials rather than personal accounts—anyone with unrestricted shell access can read files available to the environment's OS user. Keep private accounts on a separate **Personal** environment.
 
-Most servers that sign in with OAuth need nothing more: the first agent session that uses one shows a notice with a **Sign in** button. Some, such as Google's, only accept a client you registered with them yourself. In **Settings → Tools**, edit the server and fill in **OAuth client**, or give that client's ID and secret under `oauth` in the file, with the secret as a `${NAME}` variable or saved through the app:
+Most servers that sign in with OAuth need nothing more: the agent's thread shows a notice with a **Sign in** button. Some, such as Google's, only accept a client you registered with them yourself. In **Settings → Tools**, edit the server and fill in **OAuth client**, or give that client's ID and secret under `oauth` in the file, with the secret as a `${NAME}` variable or saved through the app:
 
 ```json
 {
@@ -50,7 +50,9 @@ Most servers that sign in with OAuth need nothing more: the first agent session 
 }
 ```
 
-With **Settings → Labs → MCP gateway** on, Fide signs in to such servers itself, and every agent that gets your servers reaches them through Fide, keeping sign-in out of each agent's config. With it off, only Claude and Codex use `oauth`; other agents connect without it.
+**Settings → Labs → MCP gateway** is on by default. Fide signs in to such servers itself, and every agent that gets your servers reaches them through Fide, so you sign in once and keep sign-in out of each agent's config. When an agent adds a server that needs sign-in, at environment or project scope, its thread shows a sign-in notice right away. Changing a server's address or removing it signs out of the old address.
+
+**Settings → Tools** shows sign-in controls only for environment servers. Sign in to a project server from the notice in a thread. If you turn the MCP gateway off in Labs, only Claude and Codex use `oauth`; other agents connect without it.
 
 Set `"enabled": false` on a server to switch it off without removing it. The names `t3-code` and `t3-code-direct` are reserved for Fide's own servers.
 

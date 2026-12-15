@@ -133,7 +133,7 @@ export function FideNewSandbox({ onCreated }: { readonly onCreated: () => void }
               {workspaces.map((ws) => (
                 <SelectItem key={ws.publicId} value={ws.publicId}>
                   {ws.name}
-                  {ws.role !== "owner" ? " (member)" : ""}
+                  {ws.role !== "owner" ? ` (${ws.role})` : ""}
                 </SelectItem>
               ))}
             </SelectPopup>

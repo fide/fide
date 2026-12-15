@@ -31,7 +31,7 @@ export function isWellFormedDeviceUserCode(input: string): boolean {
 
 interface ConnectWorkspaceChoice {
   readonly publicId: string;
-  readonly role: "owner" | "member";
+  readonly role: "owner" | "admin" | "member";
 }
 
 /**

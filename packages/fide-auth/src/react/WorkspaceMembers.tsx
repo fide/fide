@@ -2,7 +2,13 @@ import { useAction, useMutation } from "convex/react";
 import type { GenericId } from "convex/values";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
-import { type FideMember, type FideWorkspace, fideApi, fideErrorMessage } from "../api";
+import {
+  type FideMember,
+  type FideWorkspace,
+  type FideWorkspaceRole,
+  fideApi,
+  fideErrorMessage,
+} from "../api";
 import { useFideAuthContext, useFideSession } from "./context";
 import { useFideQuery } from "./signOut";
 import { SettingsRow, SettingsSection } from "./layout";
@@ -49,7 +55,7 @@ function InviteDetails() {
 
 /**
  * Inline panel for sending a single-use, expiring email invitation to a workspace member.
- * Shown only for workspace owners.
+ * Shown only for workspace owners and admins.
  */
 export function InviteMemberForm({
   workspace,
@@ -68,7 +74,7 @@ export function InviteMemberForm({
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (workspace.role !== "owner") return null;
+  if (workspace.role === "member") return null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,7 +156,7 @@ export function InviteMemberForm({
 }
 
 /**
- * Members of the workspace, plus pending email invitations for owners. Leaving or being removed
+ * Members of the workspace, plus pending email invitations for owners and admins. Leaving or being removed
  * drops the workspace from the workspace list, which moves the account to another workspace.
  */
 export function WorkspaceMembers({
@@ -173,7 +179,7 @@ export function WorkspaceMembers({
   const workspaceId = workspace.publicId;
   const email = useFideSession().data?.user.email;
   const members = useFideQuery(fideApi.members.list, { workspaceId });
-  const owner = workspace.role === "owner";
+  const canInvite = workspace.role !== "member";
   const [inviting, setInviting] = useState(false);
   const [removedMemberName, setRemovedMemberName] = useState<string | null>(null);
   const [sent, setSent] = useState<{ id: InviteId; email: string } | null>(null);
@@ -192,7 +198,7 @@ export function WorkspaceMembers({
       <SettingsSection
         title="Members"
         headerAction={
-          owner && showInviteAction
+          canInvite && showInviteAction
             ? renderInviteAction({
                 "aria-expanded": inviting,
                 disabled: inviting,
@@ -224,7 +230,7 @@ export function WorkspaceMembers({
               workspaceId={workspaceId}
               member={member}
               you={member.email === email}
-              owner={owner}
+              actorRole={workspace.role}
               onRemoved={(name) => {
                 setSent(null);
                 setRemovedMemberName(name);
@@ -240,14 +246,14 @@ export function WorkspaceMembers({
             ? `Removed ${removedMemberName}.`
             : null}
       </span>
-      {owner && showInviteAction && inviting ? (
+      {canInvite && showInviteAction && inviting ? (
         <InviteMemberForm
           workspace={workspace}
           onClose={() => setInviting(false)}
           onSent={handleSent}
         />
       ) : null}
-      {owner ? (
+      {canInvite ? (
         <Invites
           workspaceId={workspaceId}
           members={members ?? []}
@@ -260,48 +266,80 @@ export function WorkspaceMembers({
   );
 }
 
+const ROLE_LABELS: Record<FideWorkspaceRole, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  member: "Member",
+};
+
 function MemberRow({
   workspaceId,
   member,
   you,
-  owner,
+  actorRole,
   onRemoved,
 }: {
   readonly workspaceId: string;
   readonly member: FideMember;
   readonly you: boolean;
-  readonly owner: boolean;
+  readonly actorRole: FideWorkspaceRole;
   readonly onRemoved: (name: string) => void;
 }): ReactNode {
   const { onWorkspaceLeave } = useFideAuthContext();
   const remove = useMutation(fideApi.members.remove);
   const leave = useMutation(fideApi.members.leave);
   const { busy, error, run } = useRun("Could not update members. Check your connection.");
-  const role = member.role === "owner" ? "Owner" : "Member";
+  const setRole = useMutation(fideApi.members.setMemberRole);
+  const role = ROLE_LABELS[member.role];
+  // Owners remove anyone; admins remove only plain members. Owners' roles never change here.
+  const canRemove =
+    !you && (actorRole === "owner" || (actorRole === "admin" && member.role === "member"));
+  const canChangeRole = !you && actorRole === "owner" && member.role !== "owner";
   return (
     <SettingsRow
       title={you ? `${member.name} (you)` : member.name}
       description={`${member.email} · ${role}`}
       error={error}
       control={
-        you || owner ? (
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                if (you) {
-                  await leave({ workspaceId });
-                  onWorkspaceLeave?.(workspaceId);
-                } else {
-                  await remove({ workspaceId, userId: member.userId });
-                  onRemoved(member.name);
+        you || canRemove || canChangeRole ? (
+          <div className="flex flex-wrap gap-2">
+            {canChangeRole ? (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void run(() =>
+                    setRole({
+                      workspaceId,
+                      userId: member.userId,
+                      role: member.role === "admin" ? "member" : "admin",
+                    }),
+                  )
                 }
-              })
-            }
-          >
-            {you ? "Leave" : "Remove"}
-          </Button>
+              >
+                {member.role === "admin" ? "Demote to Member" : "Promote to Admin"}
+              </Button>
+            ) : null}
+            {you || canRemove ? (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    if (you) {
+                      await leave({ workspaceId });
+                      onWorkspaceLeave?.(workspaceId);
+                    } else {
+                      await remove({ workspaceId, userId: member.userId });
+                      onRemoved(member.name);
+                    }
+                  })
+                }
+              >
+                {you ? "Leave" : "Remove"}
+              </Button>
+            ) : null}
+          </div>
         ) : null
       }
     />

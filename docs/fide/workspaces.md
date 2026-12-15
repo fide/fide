@@ -29,9 +29,10 @@ Sign in to Fide with a 6-digit email code, GitHub, Google, or Apple—no passwor
 
 Open **Settings → Members** to manage who belongs to the workspace:
 
-- **Email invitations:** Owners invite people by email. Each invitation is single-use, expires after 7 days, and requires verifying control of the invited email address. Joining grants access to every current and future **Shared** environment in the workspace (not **Personal** environments or owner controls).
+- **Email invitations:** Owners and Admins invite people by email. Invitees always join as Members. Each invitation is single-use, expires after 7 days, and requires verifying control of the invited email address. Joining grants access to every current and future **Shared** environment in the workspace (not **Personal** environments or owner controls).
 - **Joining with a different email:** If you're invited at a work email while signed into a personal Fide account, open the invitation link and enter the one-time verification code sent to the invited address. You join under your existing Fide account without changing your primary sign-in email.
-- **Resend or cancel invitations:** Owners can resend or cancel pending invitations under **Settings → Members**. If an owner leaves or loses owner access, their outstanding invitations are cancelled automatically.
+- **Resend or cancel invitations:** Owners and Admins can resend or cancel pending invitations under **Settings → Members**. If an inviter leaves or is demoted to Member, their outstanding invitations are cancelled automatically.
+- **Admins:** Owners can promote a Member to **Admin** (and demote them back) under **Settings → Members**. Admins can invite people and remove Members, but only Owners can remove Admins or Owners, change roles, edit workspace settings, manage hosting, or create and delete sandboxes.
 - **Removing or leaving:** Members can leave at any time, and every workspace keeps at least one owner. Removing a member (or leaving) immediately revokes workspace access, pending invitations, and workspace CLI grants, and disconnects reachable **Shared** sandboxes (interrupting active runs they started). Offline sandboxes and **Shared** Fide Connect hosts expire within 1 hour. Rotate any shared credentials they could reach if needed. To invite a former member back, send a fresh invitation—earlier links cannot be reused.
 
 ## What a workspace shares

@@ -38,15 +38,25 @@ const layerEnvironment = (overrides: {
   readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
   readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
   readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
+  readonly onSaveServer?: (
+    input: Parameters<McpSignIn.McpSignIn["Service"]["saveServer"]>[0],
+  ) => void;
 }) =>
   Layer.mergeAll(
     ThreadCommandExecutor.layer,
     Layer.mock(McpSignIn.McpSignIn)({
       // Saves as settings would; sign-in cleanup is McpSignIn's own concern, tested there.
-      saveServer: ({ name, config }) =>
-        overrides.updateSettings === undefined
+      saveServer: (input) => {
+        overrides.onSaveServer?.(input);
+        if (input.projectId !== undefined) {
+          return overrides.updateProjectMcpServer === undefined
+            ? Effect.die("updateProjectMcpServer not mocked")
+            : overrides.updateProjectMcpServer(input.projectId, input.name, input.config);
+        }
+        return overrides.updateSettings === undefined
           ? Effect.die("updateSettings not mocked")
-          : overrides.updateSettings({ mcpServers: { [name]: config } }),
+          : overrides.updateSettings({ mcpServers: { [input.name]: input.config } });
+      },
     }),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
@@ -77,9 +87,6 @@ const layerEnvironment = (overrides: {
       ...(overrides.updateSettings === undefined
         ? {}
         : { updateSettings: overrides.updateSettings }),
-      ...(overrides.updateProjectMcpServer === undefined
-        ? {}
-        : { updateProjectMcpServer: overrides.updateProjectMcpServer }),
     }),
     Layer.mock(Projects.ProjectService)({
       getById: (id) =>
@@ -219,12 +226,15 @@ it.effect("t3_mcp_server_update with projectId switches the environment's server
     },
   };
   let saved: unknown;
+  let saveInput: unknown;
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const result = yield* toolkit
       .handle("t3_mcp_server_update", { projectId, name: "docs", server: { enabled: false } })
       .pipe(Stream.unwrap, Stream.runCollect);
 
+    // Through McpSignIn, like the environment's servers, so its thread can be asked to sign in.
+    expect(saveInput).toEqual({ threadId, projectId, name: "docs", config: { enabled: false } });
     expect(saved).toEqual([projectId, "docs", { enabled: false }]);
     expect(result.at(-1)?.result).toEqual({
       servers: {
@@ -253,6 +263,9 @@ it.effect("t3_mcp_server_update with projectId switches the environment's server
               projectSettingsOverrides: {
                 [projectId]: { defaultAutoPull: false, mcpServers: { linear } },
               },
+            },
+            onSaveServer: (input) => {
+              saveInput = input;
             },
             updateProjectMcpServer: (id, name, server) =>
               Effect.sync(() => {

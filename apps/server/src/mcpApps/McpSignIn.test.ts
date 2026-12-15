@@ -10,7 +10,9 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -252,13 +254,19 @@ const toolsHarness = (
     readonly projectSettingsOverrides?: NonNullable<
       Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0]
     >["projectSettingsOverrides"];
+    /** The project of the thread that saves, so its own servers are the ones it reaches. */
+    readonly threadProjectId?: ProjectId;
+    /** Runs before each grant lookup, so a test can hold a save between its read and cleanup. */
+    readonly beforeHoldsToken?: Effect.Effect<void>;
   } = {},
 ) => {
   // `old` is switched off in settings but still holds T3's sign-in.
-  // Grants by server name and configured client, as the real store matches them.
+  // Grants by server name, address and configured client, as the real store matches them.
   const grantOf = (server: ResolvedMcpServer) =>
-    `${server.name}\n${server.transport.type === "http" ? (server.transport.oauth?.clientId ?? "") : ""}`;
-  const signedIn = new Set<string>(["old\n"]);
+    server.transport.type === "http"
+      ? `${server.name}\n${server.transport.url}\n${server.transport.oauth?.clientId ?? ""}`
+      : server.name;
+  const signedIn = new Set<string>(["old\nhttps://old.example/mcp\n"]);
   const calls = {
     serverChanged: [] as Array<string>,
     notices: [] as Array<string>,
@@ -289,7 +297,10 @@ const toolsHarness = (
                 ? ("signedIn" as const)
                 : ("signedOut" as const),
           ),
-        holdsToken: (server) => Effect.succeed(signedIn.has(grantOf(server))),
+        holdsToken: (server) =>
+          (options.beforeHoldsToken ?? Effect.void).pipe(
+            Effect.andThen(Effect.sync(() => signedIn.has(grantOf(server)))),
+          ),
         start: () => Effect.succeed({ authorizationUrl: "https://logs.example/authorize" }),
         complete: (server) => Effect.sync(() => void signedIn.add(grantOf(server))),
         signOut: (server) =>
@@ -353,7 +364,10 @@ const toolsHarness = (
     Layer.provide(
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         getThreadShell: () =>
-          Effect.succeed({ projectId: null, toolOverrides: undefined } as never),
+          Effect.succeed({
+            projectId: options.threadProjectId ?? null,
+            toolOverrides: undefined,
+          } as never),
         getThreadRecords: () =>
           Effect.succeed({
             runs: [
@@ -371,7 +385,11 @@ const toolsHarness = (
     Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
     Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
   );
-  return { calls, signIn: McpSignIn.McpSignIn.pipe(Effect.provide(layer)) };
+  return {
+    calls,
+    grants: { add: (server: ResolvedMcpServer) => void signedIn.add(grantOf(server)) },
+    signIn: McpSignIn.McpSignIn.pipe(Effect.provide(layer)),
+  };
 };
 
 it.effect("lists the environment's servers for the gateway without a secret", () =>
@@ -631,5 +649,122 @@ it.effect("signs out a grant a project's server at the same address can't use", 
     yield* service.saveServer({ threadId: undefined, name, config: shared });
     const listed = (yield* service.gatewayServers).servers.find((s) => s.name === "shared");
     assert.strictEqual(listed?.signIn, "signed-out");
+  }),
+);
+
+it.effect(
+  "asks an agent's thread to sign in to a project server it adds, and forgets old ones",
+  () =>
+    Effect.gen(function* () {
+      const project = ProjectId.make("project-a");
+      const { calls, grants, signIn } = toolsHarness(true, { threadProjectId: project });
+      const service = yield* signIn;
+      const name = McpServerName.make("added");
+      const at = (url: string) => ({
+        enabled: true,
+        transport: { type: "http" as const, url, headers: [] },
+      });
+      const saved = yield* service.saveServer({
+        threadId,
+        projectId: project,
+        name,
+        config: at("https://added.example/mcp"),
+      });
+      assert.deepStrictEqual(
+        saved.projectSettingsOverrides[project]?.mcpServers?.[name],
+        at("https://added.example/mcp"),
+      );
+      assert.isFalse(Object.hasOwn(saved.mcpServers, name));
+      assert.deepStrictEqual(calls.notices, ["added (requested)"]);
+
+      // Signed in from that notice, then moved: the old address's grant goes, and the new one asks.
+      grants.add({ name, transport: at("https://added.example/mcp").transport });
+      yield* service.saveServer({
+        threadId,
+        projectId: project,
+        name,
+        config: at("https://moved.example/mcp"),
+      });
+      assert.deepStrictEqual(calls.signedOut, [
+        { name, transport: at("https://added.example/mcp").transport },
+      ]);
+      assert.deepStrictEqual(calls.notices, ["added (requested)", "added (requested)"]);
+
+      grants.add({ name, transport: at("https://moved.example/mcp").transport });
+      yield* service.saveServer({ threadId, projectId: project, name, config: null });
+      assert.deepStrictEqual(calls.signedOut.at(-1), {
+        name,
+        transport: at("https://moved.example/mcp").transport,
+      });
+      assert.deepStrictEqual(calls.serverChanged, ["added", "added"]);
+    }),
+);
+
+it.effect("keeps the environment's sign-in when a project's same-named server changes", () =>
+  Effect.gen(function* () {
+    const project = ProjectId.make("project-a");
+    const shared = {
+      enabled: true,
+      transport: { type: "http" as const, url: "https://shared.example/mcp", headers: [] },
+    };
+    const own = {
+      enabled: true,
+      transport: { type: "http" as const, url: "https://own.example/mcp", headers: [] },
+    };
+    const { calls, grants, signIn } = toolsHarness(true, {
+      extraServers: { shared },
+      projectSettingsOverrides: { [project]: { mcpServers: { shared } } },
+    });
+    const service = yield* signIn;
+    const name = McpServerName.make("shared");
+    yield* service.gatewaySignInStart({ server: name });
+    yield* service.gatewaySignInComplete({ server: name, callbackUrl });
+    // The project leaves the address it shared with the environment, then drops its own server.
+    yield* service.saveServer({ threadId: undefined, projectId: project, name, config: own });
+    grants.add({ name, transport: own.transport });
+    yield* service.saveServer({ threadId: undefined, projectId: project, name, config: null });
+    assert.deepStrictEqual(calls.signedOut, [{ name, transport: own.transport }]);
+    const listed = (yield* service.gatewayServers).servers.find((s) => s.name === "shared");
+    assert.strictEqual(listed?.signIn, "signed-in");
+  }),
+);
+
+it.effect("signs out a grant two projects shared when both leave it at once", () =>
+  Effect.gen(function* () {
+    const first = ProjectId.make("project-a");
+    const second = ProjectId.make("project-b");
+    const at = (url: string) => ({
+      enabled: true,
+      transport: { type: "http" as const, url, headers: [] },
+    });
+    const shared = at("https://shared.example/mcp");
+    const entered = yield* Deferred.make<void>();
+    const gate = yield* Deferred.make<void>();
+    const { calls, grants, signIn } = toolsHarness(true, {
+      projectSettingsOverrides: {
+        [first]: { mcpServers: { shared } },
+        [second]: { mcpServers: { shared } },
+      },
+      beforeHoldsToken: Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(Deferred.await(gate)),
+      ),
+    });
+    const service = yield* signIn;
+    const name = McpServerName.make("shared");
+    grants.add({ name, transport: shared.transport });
+    const save = (projectId: ProjectId, config: typeof shared | null) =>
+      service
+        .saveServer({ threadId: undefined, projectId, name, config })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+    // The first project's move stops before saving, checking its new address for an old grant.
+    // The second project's removal starts then: read before the move saved, each would keep the
+    // shared grant for the other.
+    const moving = yield* save(first, at("https://moved.example/mcp"));
+    yield* Deferred.await(entered);
+    const removing = yield* save(second, null);
+    yield* Deferred.succeed(gate, undefined);
+    yield* Fiber.join(moving);
+    yield* Fiber.join(removing);
+    assert.deepStrictEqual(calls.signedOut, [{ name, transport: shared.transport }]);
   }),
 );

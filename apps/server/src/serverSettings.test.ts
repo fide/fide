@@ -162,6 +162,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect("enables the MCP gateway by default and keeps an explicit off", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      assert.isTrue((yield* service.getSettings).mcpGatewayEnabled);
+
+      yield* service.updateSettings({ mcpGatewayEnabled: false });
+      assert.isFalse((yield* service.getSettings).mcpGatewayEnabled);
+      assert.isFalse(
+        (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath)))
+          .mcpGatewayEnabled,
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

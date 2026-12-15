@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
   type ServerSettings,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,7 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../../config.ts";
@@ -33,6 +34,7 @@ import {
   writeSkillFile,
 } from "./PluginInspect.ts";
 import { PluginRecord } from "./PluginRecord.ts";
+import { makePluginRpcHandlers, type PluginProjectContext } from "./PluginRpc.ts";
 
 const mcpEchoServer = `
 import { createInterface } from "node:readline";
@@ -309,6 +311,41 @@ it.effect("inspects standalone stdio MCP server tools and allows reading its scr
       },
     });
     assert.include(readScript.content, "roll_die");
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, FetchHttpClient.layer))),
+);
+
+it.effect("inspects a standalone MCP server with the project's stored MCP sign-in", () =>
+  Effect.gen(function* () {
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: {
+        notes: {
+          enabled: true,
+          transport: { type: "http", url: "http://127.0.0.1:9/mcp", headers: [] },
+        },
+      },
+    };
+    const sent: Array<string | undefined> = [];
+    const httpClient = HttpClient.make((request) =>
+      Effect.sync(() => {
+        sent.push(request.headers["authorization"]);
+        return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }));
+      }),
+    );
+    const rpc = makePluginRpcHandlers(
+      {} as PluginRecord["Service"],
+      {} as never,
+      {
+        settings: fakeSettingsService(settings),
+        httpClient: Option.some(httpClient),
+        mcpOAuth: { accessToken: () => Effect.succeed("stored-token") },
+      } as unknown as PluginProjectContext,
+    );
+
+    yield* rpc[WS_METHODS.fidePluginsInspectMcpServer]({ name: "notes" });
+
+    assert.isAbove(sent.length, 0);
+    assert.isTrue(sent.every((header) => header === "Bearer stored-token"));
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, FetchHttpClient.layer))),
 );
 

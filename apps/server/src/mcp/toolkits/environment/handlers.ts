@@ -4,8 +4,10 @@ import {
   type McpServerVariable,
   OrchestratorMcpFailure,
   type ProjectId,
+  type ProviderMcpSignInError,
   type SecretRef,
   type ServerSettings,
+  type ServerSettingsError,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -350,6 +352,13 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         const { caller } = yield* check;
         const { settings } = yield* access;
         const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        const signIn = yield* McpSignIn.McpSignIn;
+        const threadId = scope.thread?.threadId;
+        const saveFailed = Effect.mapError((error: ServerSettingsError | ProviderMcpSignInError) =>
+          error._tag === "ProviderMcpSignInError"
+            ? new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail })
+            : unavailable(),
+        );
         if (projectId !== undefined) {
           yield* requireProject(projectId);
           const entry =
@@ -361,24 +370,16 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
                   current.mcpServers[name],
                   caller?.projectId,
                 );
-          const saved = yield* settings
-            .updateProjectMcpServer(projectId, name, entry)
-            .pipe(Effect.mapError(unavailable));
+          const saved = yield* signIn
+            .saveServer({ threadId, projectId, name, config: entry })
+            .pipe(saveFailed);
           return mcpServersView(saved.projectSettingsOverrides[projectId]?.mcpServers ?? {});
         }
         const config =
           server === null
             ? null
             : yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
-        const saved = yield* (yield* McpSignIn.McpSignIn)
-          .saveServer({ threadId: scope.thread?.threadId, name, config })
-          .pipe(
-            Effect.mapError((error) =>
-              error._tag === "ProviderMcpSignInError"
-                ? new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail })
-                : unavailable(),
-            ),
-          );
+        const saved = yield* signIn.saveServer({ threadId, name, config }).pipe(saveFailed);
         return mcpServersView(saved.mcpServers);
       });
       return yield* scope.thread === undefined

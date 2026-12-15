@@ -6,7 +6,7 @@ import { ConvexError, type GenericId } from "convex/values";
 // private `@fide-work/convex` package. `test/api.contract.ts` fails typechecking when a
 // handler's arguments or result drift from these.
 
-export type FideWorkspaceRole = "owner" | "member";
+export type FideWorkspaceRole = "owner" | "admin" | "member";
 
 /** An icon a workspace owner picks rather than uploads. */
 export type FideWorkspaceIconChoice = Exclude<WorkspaceIcon, { readonly kind: "image" }>;
@@ -52,7 +52,11 @@ export interface FideInvite {
 
 export type FideAcceptInviteResult =
   | { readonly status: "accepted"; readonly publicId: string; readonly slug: string }
-  | { readonly status: "verification_required"; readonly workspaceName: string; readonly invitedEmail: string }
+  | {
+      readonly status: "verification_required";
+      readonly workspaceName: string;
+      readonly invitedEmail: string;
+    }
   | { readonly status: "invalid_code"; readonly message: string };
 
 type Query<Args extends Record<string, unknown>, Result> = FunctionReference<
@@ -97,6 +101,11 @@ export interface FideApi {
   readonly members: {
     readonly list: Query<{ workspaceId: string }, FideMember[]>;
     readonly remove: Mutation<{ workspaceId: string; userId: string }>;
+    readonly setMemberRole: Mutation<{
+      workspaceId: string;
+      userId: string;
+      role: "admin" | "member";
+    }>;
     readonly leave: Mutation<{ workspaceId: string }>;
   };
   readonly invites: {
@@ -128,6 +137,7 @@ export const fideApi: FideApi = {
   members: {
     list: makeFunctionReference("members:list"),
     remove: makeFunctionReference("members:remove"),
+    setMemberRole: makeFunctionReference("members:setMemberRole"),
     leave: makeFunctionReference("members:leave"),
   },
   invites: {

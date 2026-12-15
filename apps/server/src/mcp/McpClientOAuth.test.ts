@@ -34,7 +34,7 @@ const oauthServer = (
     readonly tokenError?: string;
     /** Where the metadata lives: the usual well-knowns, only under an issuer's path (OpenID
      * Connect), or only in the challenge to an unauthenticated request. */
-    readonly discovery?: "standard" | "oidc-appended" | "challenge";
+    readonly discovery?: "standard" | "oidc-appended" | "challenge" | "challenge-for-query";
     /** Metadata past the size T3 reads. */
     readonly oversizedMetadata?: boolean;
   } = {},
@@ -47,6 +47,8 @@ const oauthServer = (
           readonly url: string;
           readonly grants: Array<string>;
           readonly tokenRequests: Array<TokenRequest>;
+          /** Every request path the server saw. */
+          readonly paths: Array<string>;
           /** What the next refresh answers; a normal grant when unset. */
           refresh: { readonly status: number; readonly body: unknown } | undefined;
           /** A refresh with a set answer says it arrived, and sends it once released. */
@@ -56,6 +58,7 @@ const oauthServer = (
           const discovery = options.discovery ?? "standard";
           const grants: Array<string> = [];
           const tokenRequests: Array<TokenRequest> = [];
+          const paths: Array<string> = [];
           const server = NodeHttp.createServer((request, response) => {
             let body = "";
             request.on("data", (chunk) => (body += chunk));
@@ -68,15 +71,22 @@ const oauthServer = (
               const path = (request.url ?? "").split("?")[0] ?? "";
               const issuer =
                 options.issuer ?? (discovery === "oidc-appended" ? `${base}/tenant` : base);
+              paths.push(path);
               const resourceDocument = {
                 resource: `${base}/mcp`,
                 authorization_servers: [options.authorizationServer ?? issuer],
               };
+              // "challenge-for-query": the well-known document describes `/mcp` alone, and only the
+              // challenge to the query-string address names that address as its resource.
+              const challenging = discovery === "challenge" || discovery === "challenge-for-query";
               if (path.startsWith("/.well-known/oauth-protected-resource")) {
                 return discovery === "challenge" ? json(404, {}) : json(200, resourceDocument);
               }
+              if (discovery === "challenge-for-query" && path === "/prm") {
+                return json(200, { ...resourceDocument, resource: `${base}/mcp?connection=abc` });
+              }
               if (discovery === "challenge" && path === "/prm") return json(200, resourceDocument);
-              if (discovery === "challenge" && path === "/mcp" && request.method === "GET") {
+              if (challenging && path === "/mcp" && request.method === "GET") {
                 response.writeHead(401, {
                   "www-authenticate": `Bearer resource_metadata="${base}/prm"`,
                 });
@@ -132,6 +142,7 @@ const oauthServer = (
             url: "",
             grants,
             tokenRequests,
+            paths,
             refresh: undefined as { readonly status: number; readonly body: unknown } | undefined,
             held: undefined as
               | { readonly arrived: () => void; readonly release: Promise<void> }
@@ -492,6 +503,26 @@ it.effect("finds metadata under an issuer's path and in a sign-in challenge", ()
       };
       assert.strictEqual(yield* oauth.status(server), "signedOut", discovery);
     }
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("asks a query-string address's own challenge, and keeps well-known for a bare path", () =>
+  Effect.gen(function* () {
+    const oauth = yield* McpClientOAuth.McpClientOAuth;
+    const at = (url: string): ResolvedMcpServer => ({
+      name: "notes",
+      transport: { type: "http", url, headers: [] },
+    });
+
+    const challenged = yield* oauthServer({ discovery: "challenge-for-query" });
+    assert.strictEqual(
+      yield* oauth.status(at(`${challenged.url}?connection=abc`)),
+      "signedOut",
+    );
+
+    const plain = yield* oauthServer();
+    assert.strictEqual(yield* oauth.status(at(plain.url)), "signedOut");
+    assert.notInclude(plain.paths, "/mcp");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

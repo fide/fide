@@ -6,6 +6,7 @@ import {
   type McpGatewaySignInCompleteInput,
   type McpGatewaySignInStartResult,
   type McpServerConfig,
+  type McpServerProjectOverride,
   type McpServerTransport,
   type McpServerName,
   type ServerSettings as ServerSettingsValue,
@@ -17,6 +18,7 @@ import {
   type ProviderMcpSignInCompleteResult,
   type ProviderMcpSignInStartInput,
   type ProviderMcpSignInStartResult,
+  type ProjectId,
   type ServerSettingsError,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -29,6 +31,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
@@ -82,16 +85,20 @@ export class McpSignIn extends Context.Service<
      * has goes, and one that signs in with OAuth asks the agent's thread for a sign-in.
      */
     /**
-     * Saves one of the environment's servers for an agent, `null` removing it. A grant left at an
-     * address it newly takes goes first, so a failure stops the save; a removed or changed
-     * address is signed out after it, and a server that signs in with OAuth asks the agent's
+     * Saves an environment's server for an agent, or a project's with `projectId`; `null` removes
+     * it. A grant left at an address it newly takes goes first, so a failure stops the save; a
+     * removed or changed address is signed out after it, and an OAuth server asks the agent's
      * thread for a sign-in. A save settings refuse, such as under a policy lock, changes nothing.
      */
-    readonly saveServer: (input: {
-      readonly threadId: ThreadId | undefined;
-      readonly name: McpServerName;
-      readonly config: McpServerConfig | null;
-    }) => Effect.Effect<ServerSettingsValue, ServerSettingsError | ProviderMcpSignInError>;
+    readonly saveServer: (
+      input: {
+        readonly threadId: ThreadId | undefined;
+        readonly name: McpServerName;
+      } & (
+        | { readonly projectId?: undefined; readonly config: McpServerConfig | null }
+        | { readonly projectId: ProjectId; readonly config: McpServerProjectOverride | null }
+      ),
+    ) => Effect.Effect<ServerSettingsValue, ServerSettingsError | ProviderMcpSignInError>;
   }
 >()("t3/mcpApps/McpSignIn") {}
 
@@ -111,6 +118,11 @@ const make = Effect.gen(function* () {
   const fail = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
 
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  /**
+   * Cleanup decides from a settings read whether another scope still uses a grant, so each save
+   * reads, writes and cleans up alone: two removals reading together would each keep it for the other.
+   */
+  const savesLock = yield* Semaphore.make(1);
   const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
   /**
    * Servers with `${NAME}` references expanded as agents' sessions expand them, so T3 signs in to
@@ -705,7 +717,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
     // Open relays end, so each routed agent's next call finds no sign-in and asks for one.
     if (Option.isSome(gateway)) yield* gateway.value.serverChanged(input.server);
-  });
+  }, savesLock.withPermits(1));
 
   /** Whether two configs of a server reach the same address once `${NAME}` references expand. */
   const sameAddress = Effect.fn("McpSignIn.sameAddress")(function* (
@@ -736,18 +748,20 @@ const make = Effect.gen(function* () {
     cause: McpClientOAuth.McpClientOAuthError,
   ) => Effect.logWarning("mcp-sign-in.sign-out-failed", { server, stage, cause });
 
+  /** `projectId` null for the environment's own servers. */
   const beforeServerSaved = Effect.fn("McpSignIn.beforeServerSaved")(function* (input: {
     readonly current: ServerSettingsValue;
+    readonly projectId: ProjectId | null;
     readonly name: string;
-    readonly previous: McpServerConfig | undefined;
-    readonly next: McpServerConfig | null;
+    readonly previous: McpServerProjectOverride | undefined;
+    readonly next: McpServerProjectOverride | null;
   }) {
     const before = input.previous?.transport;
     const after = input.next?.transport;
     if (Option.isNone(oauth) || after?.type !== "http") return;
     if (before !== undefined && (yield* sameAddress(input.name, before, after))) return;
-    // A project's own server there shares the grant, which is then in use, not left over.
-    if (yield* otherConfigUses(input.current, input.name, after)) return;
+    // Another scope's server there shares the grant, which is then in use, not left over.
+    if (yield* otherConfigUses(input.current, input.name, after, input.projectId)) return;
     const [added] = yield* expanded([{ name: input.name, transport: after }]);
     if (added === undefined || !(yield* oauth.value.holdsToken(added))) return;
     yield* oauth.value.signOut(added).pipe(
@@ -760,10 +774,10 @@ const make = Effect.gen(function* () {
 
   const serverSaved = Effect.fn("McpSignIn.serverSaved")(function* (input: {
     readonly current: ServerSettingsValue;
-    readonly threadId: ThreadId | undefined;
+    readonly projectId: ProjectId | null;
     readonly name: string;
-    readonly previous: McpServerConfig | undefined;
-    readonly next: McpServerConfig | null;
+    readonly previous: McpServerProjectOverride | undefined;
+    readonly next: McpServerProjectOverride | null;
   }) {
     if (Option.isNone(oauth)) return;
     const before = input.previous?.transport;
@@ -773,8 +787,11 @@ const make = Effect.gen(function* () {
       (after === undefined || !(yield* sameAddress(input.name, before, after)))
     ) {
       const [previous] = yield* expanded([{ name: input.name, transport: before }]);
-      // A project's own server at the old address still uses the grant.
-      if (previous !== undefined && !(yield* otherConfigUses(input.current, input.name, before))) {
+      // Another scope's server at the old address still uses the grant.
+      if (
+        previous !== undefined &&
+        !(yield* otherConfigUses(input.current, input.name, before, input.projectId))
+      ) {
         yield* oauth.value.signOut(previous).pipe(
           Effect.tapError((error) => signOutFailed(input.name, "after-save", error)),
           Effect.mapError((error) =>
@@ -787,7 +804,21 @@ const make = Effect.gen(function* () {
       }
       if (Option.isSome(gateway)) yield* gateway.value.serverChanged(input.name);
     }
-    if (input.threadId === undefined || after?.type !== "http" || Option.isNone(settings)) return;
+  });
+
+  const announceSaved = Effect.fn("McpSignIn.announceSaved")(function* (input: {
+    readonly threadId: ThreadId | undefined;
+    readonly name: string;
+    readonly next: McpServerProjectOverride | null;
+  }) {
+    const after = input.next?.transport;
+    if (
+      Option.isNone(oauth) ||
+      input.threadId === undefined ||
+      after?.type !== "http" ||
+      Option.isNone(settings)
+    )
+      return;
     // The server this thread reaches under that name, a project's own one included: only the one
     // just saved is announced.
     const read = yield* Effect.all([
@@ -812,34 +843,46 @@ const make = Effect.gen(function* () {
     if (status === "signedOut") yield* notices.announce(input.threadId, input.name, true);
   });
 
-  const saveServer = Effect.fn("McpSignIn.saveServer")(function* (input: {
-    readonly threadId: ThreadId | undefined;
-    readonly name: McpServerName;
-    readonly config: McpServerConfig | null;
-  }) {
+  const saveServer = Effect.fn("McpSignIn.saveServer")(function* (
+    input: Parameters<McpSignIn["Service"]["saveServer"]>[0],
+  ) {
     if (Option.isNone(settings)) {
       return yield* fail(input.name, "This environment's settings aren't available.");
     }
-    const current = yield* settings.value.getSettings;
-    const previous = Object.hasOwn(current.mcpServers, input.name)
-      ? current.mcpServers[input.name]
-      : undefined;
-    yield* beforeServerSaved({ current, name: input.name, previous, next: input.config });
-    // Once the save commits, its cleanup must run: cancelled in between, an old address's grant
-    // would outlive the server it belonged to.
-    return yield* Effect.gen(function* () {
-      const saved = yield* settings.value.updateSettings({
-        mcpServers: { [input.name]: input.config },
-      });
-      yield* serverSaved({
-        current,
-        threadId: input.threadId,
-        name: input.name,
-        previous,
-        next: input.config,
-      });
-      return saved;
-    }).pipe(Effect.uninterruptible);
+    const saved = yield* savesLock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* settings.value.getSettings;
+        const servers =
+          input.projectId === undefined
+            ? current.mcpServers
+            : (current.projectSettingsOverrides[input.projectId]?.mcpServers ?? {});
+        const saving = {
+          current,
+          projectId: input.projectId ?? null,
+          name: input.name,
+          previous: Object.hasOwn(servers, input.name) ? servers[input.name] : undefined,
+          next: input.config,
+        };
+        yield* beforeServerSaved(saving);
+        // Once the save commits, its cleanup must run: cancelled in between, an old address's
+        // grant would outlive the server it belonged to.
+        return yield* Effect.gen(function* () {
+          const saved =
+            input.projectId === undefined
+              ? yield* settings.value.updateSettings({ mcpServers: { [input.name]: input.config } })
+              : yield* settings.value.updateProjectMcpServer(
+                  input.projectId,
+                  input.name,
+                  input.config,
+                );
+          yield* serverSaved(saving);
+          return saved;
+        }).pipe(Effect.uninterruptible);
+      }),
+    );
+    // Outside the lock: the sign-in check can wait on the server, and reads settings afresh.
+    yield* announceSaved({ threadId: input.threadId, name: input.name, next: input.config });
+    return saved;
   });
 
   return McpSignIn.of({
