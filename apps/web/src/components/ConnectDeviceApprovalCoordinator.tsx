@@ -21,7 +21,7 @@ import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocal
 import { m } from "../i18n/messages";
 import { authEnvironment } from "../state/auth";
 import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
-import { useEnvironments } from "../state/environments";
+import { useEnvironments, useRetainedRelayEnvironments } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
 import { useEnvironmentsWithScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -37,6 +37,7 @@ interface ManagedHost {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly approvalRequired: boolean;
+  readonly shared: boolean;
 }
 
 /**
@@ -45,6 +46,7 @@ interface ManagedHost {
  */
 export function ConnectDeviceApprovalCoordinator() {
   const { environments } = useEnvironments();
+  const retainedRelay = useRetainedRelayEnvironments();
   const connected = environments.flatMap((environment): ReadonlyArray<ManagedHost> =>
     environment.connection.phase === "connected" && environment.serverConfig
       ? [
@@ -52,6 +54,8 @@ export function ConnectDeviceApprovalCoordinator() {
             environmentId: environment.environmentId,
             label: environment.label,
             approvalRequired: environment.serverConfig.settings.requireConnectDeviceApproval,
+            shared:
+              retainedRelay.get(environment.environmentId)?.environment.accessMode === "shared",
           },
         ]
       : [],
@@ -114,7 +118,9 @@ function NewConnectDeviceToast({ hosts }: { readonly hosts: ReadonlyArray<Manage
         {},
         ConnectDevicesSeenThrough,
       );
-    const notice = mergeUnseenConnectDevices(watched.filter((host) => !host.approvalRequired));
+    const notice = mergeUnseenConnectDevices(
+      watched.filter((host) => !host.approvalRequired && !host.shared),
+    );
     const quiet = watched.filter(
       (host) => !notice.hosts.includes(host) && seen[host.environmentId] !== host.newest,
     );
