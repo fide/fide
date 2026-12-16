@@ -20,7 +20,8 @@ import * as FcmDeliveryQueueSender from "./agentActivity/FcmDeliveryQueueSender.
 import * as IdentityProvider from "./auth/IdentityProvider.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as RelayConfiguration from "./Config.ts";
-import * as FideAuth from "./fide/fideAuth.ts";
+import { RelayHyperdrive } from "./fide/relayDatabase.ts";
+import * as RelaySettings from "./fide/relaySettings.ts";
 import * as DatabaseHealth from "./databaseHealth.ts";
 import * as RelayDb from "./db.ts";
 import {
@@ -63,10 +64,7 @@ export const layer = Api.make(
         date: "2026-05-22",
         flags: ["nodejs_compat"],
       },
-      // Requests run several Postgres queries in sequence. At the user's edge
-      // each one paid the round trip to the database (~300 ms from JNB); next
-      // to Neon `aws-us-west-2` the request pays that distance once.
-      placement: { region: "aws:us-west-2" },
+      placement: RelaySettings.placement,
       domain: relayPublicDomain,
       observability: RELAY_WORKER_OBSERVABILITY,
     })),
@@ -120,19 +118,11 @@ export const layer = Api.make(
     const t3ChatBaseUrl = yield* Config.String("T3CHAT_URL").pipe(
       Config.withDefault("https://t3.chat"),
     );
-    // Clerk only resolves T3 Chat users' emails; sign-in is Fide's. A relay without
-    // T3CHAT_LINK_SECRET needs no Clerk keys.
-    const clerkKeys = t3ChatLinkSecret
-      ? {
-          clerkSecretKey: yield* Config.Redacted("CLERK_SECRET_KEY"),
-          clerkPublishableKey: yield* Config.String("CLERK_PUBLISHABLE_KEY"),
-        }
-      : {};
-    const fideAuthConfig = yield* FideAuth.fideRelayAuthConfig;
+    const { clerkKeys, authLayer } = yield* RelaySettings.relayAuth(t3ChatLinkSecret);
 
     const cloudMintPrivateKey = yield* cloudMintKeyPair.privateKey;
     const cloudMintPublicKey = yield* cloudMintKeyPair.publicKey;
-    const relayHyperdrive = yield* RelayDb.RelayHyperdrive;
+    const relayHyperdrive = yield* RelayHyperdrive;
     const hyperdrive = yield* Cloudflare.Hyperdrive.Connect(relayHyperdrive);
     // Named statements collide behind Hyperdrive transaction pooling (Effect-TS/effect#8320); use unnamed statements.
     const db = yield* Drizzle.Postgres(hyperdrive.connectionString, {
@@ -278,7 +268,7 @@ export const layer = Api.make(
 
     const layerConfig = Layer.mergeAll(
       Layer.effect(RelayConfiguration.RelayConfiguration, loadSettings),
-      Layer.succeed(FideAuth.FideRelayAuthConfig, fideAuthConfig),
+      authLayer,
     );
     const layerDb = Layer.succeed(RelayDb.RelayDb, db);
     const layerCloudflareClients = ManagedEndpointProvider.layerCloudflareClients(
@@ -464,7 +454,7 @@ export const layer = Api.make(
       (stream) => FcmDeliveryQueueConsumer.processBatch(stream).pipe(Effect.provide(layerRuntime)),
     );
 
-    yield* Cloudflare.Workers.cron("0 * * * *", () =>
+    yield* Cloudflare.Workers.cron(RelaySettings.cron, () =>
       Effect.all(
         [
           RelayRuntime.runRelayCronPrune,

@@ -1,6 +1,5 @@
-import { usePluginSurfaceActions } from "~/fide/plugins/usePluginViewActions";
-import { usePluginSurfaceTabActions } from "~/fide/plugins/usePluginSurfaceTabActions";
-import { PluginViewKeepAliveHost } from "~/fide/plugins/PluginViewKeepAliveHost";
+// Fide: plugin surfaces, Tools action, and keep-alive host for the right panel.
+import { useFideRightPanelPlugins } from "~/fide/plugins/fideRightPanelPlugins";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -1586,10 +1585,6 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
-  const pluginSurfaces = usePluginSurfaceActions(
-    isServerThread && serverConfig?.environment.capabilities.fideServer ? activeThreadRef : null,
-    activeThread?.projectId ?? null,
-  );
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -2938,11 +2933,18 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectCwd,
     onDiffPanelOpen,
   });
-  const pluginSurfaceTabActions = usePluginSurfaceTabActions({
-    threadRef:
-      isServerThread && serverConfig?.environment.capabilities.fideServer ? activeThreadRef : null,
+  // Fide: plugin views, Tools surface, and keep-alive host for the right panel.
+  const fideRightPanelPlugins = useFideRightPanelPlugins({
+    threadRef: activeThreadRef,
+    fideServer: serverConfig?.environment.capabilities.fideServer === true,
+    isServerThread,
+    projectId: activeThread?.projectId ?? null,
     composerDraftTarget,
-    onShowTools: addToolsSurfaceStable,
+    onAddTools: addToolsSurfaceStable,
+    surfaces: renderedRightPanelSurfaces,
+    activeSurface: renderedRightPanelSurface,
+    visible: rightPanelOpen,
+    onSendAppMessage: sendAppMessageStable,
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
@@ -3989,75 +3991,64 @@ export default function ChatView(props: ChatViewProps) {
   }
 
   const rightPanelContent = activeThreadRef ? (
-    <>
-      <PluginViewKeepAliveHost
-        threadRef={activeThreadRef}
-        surfaces={renderedRightPanelSurfaces}
-        activeSurfaceId={renderedRightPanelSurface?.id ?? null}
-        visible={rightPanelOpen}
-        onSendAppMessage={sendAppMessageStable}
-      />
-      {renderedRightPanelSurface?.kind === "plugin-view" ? null : (
-        <RightPanelSurfaceContent
-          surface={renderedRightPanelSurface}
-          onSendAppMessage={sendAppMessageStable}
-          activeSurfaceId={activeRightPanelSurface?.id ?? null}
-          threadRef={activeThreadRef}
-          serverThreadRef={routeKind === "server" ? routeThreadRef : null}
-          environmentId={activeThread.environmentId}
-          visible={rightPanelOpen}
-          composerDraftTarget={composerDraftTarget}
-          keybindings={keybindings}
-          previewScripts={activeProject ? activeProjectScripts : undefined}
-          workspaceMutationId={filesMutationId}
-          workspaceRevision={workspaceRevision.revision}
-          getShortcutContext={getShortcutContextStable}
-          onSendAnnotation={sendPreviewAnnotationStable}
-          onCloseSurface={closeRightPanelSurface}
-          sideChatParentPanel={sideChatParentPanel}
-          onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
-          onOpenInMainView={openSurfaceInMainView}
-          terminal={{
-            launchContext: activeTerminalLaunchContext ?? null,
-            keybindings,
-            onAddTerminalContext: addTerminalContextToDraftStable,
-            onSplitTerminal: splitPanelTerminalStable,
-            onSplitTerminalVertical: splitPanelTerminalVerticalStable,
-            onNewTerminal: addTerminalSurfaceStable,
-            onActiveTerminalChange: activatePanelTerminalStable,
-            onCloseTerminal: closePanelTerminalStable,
-            splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
-            splitVerticalShortcutLabel: splitTerminalVerticalShortcutLabel ?? undefined,
-            newShortcutLabel: newTerminalShortcutLabel ?? undefined,
-            closeShortcutLabel: closeTerminalShortcutLabel ?? undefined,
-          }}
-          pullRequest={{
-            capabilityKnown: pullRequestsCapabilityKnown,
-            supported: supportsPullRequests,
-            projectId: activeThread.projectId,
-            pullRequests: visiblePullRequests,
-            linkedPullRequest: linkedThreadPullRequest,
-            branchPullRequest:
-              activeThreadShell?.branchPullRequest ?? activeThread.branchPullRequest,
-            onBack:
-              pullRequestsSurfaceAvailable && visiblePullRequestCount > 1
-                ? addPullRequestsSurfaceStable
-                : undefined,
-          }}
-          issuesSupported={serverConfig?.environment.capabilities.issues === true}
-          files={{
-            projectId: activeProject?.id,
-            projectName: activeProject?.title ?? null,
-            workspaceRoot: activeWorkspaceRoot,
-            availableEditors,
-            pendingSurfaceIds: pendingFileSurfaceIds,
-            onOpenFile: openFileSurfaceStable,
-            onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
-            onPendingChange: handleFilePendingChangeStable,
-          }}
-        />
-      )}
-    </>
+    <RightPanelSurfaceContent
+      surface={renderedRightPanelSurface}
+      // Fide: lets plugin views send messages to the active thread.
+      onSendAppMessage={sendAppMessageStable}
+      activeSurfaceId={activeRightPanelSurface?.id ?? null}
+      threadRef={activeThreadRef}
+      serverThreadRef={routeKind === "server" ? routeThreadRef : null}
+      environmentId={activeThread.environmentId}
+      visible={rightPanelOpen}
+      composerDraftTarget={composerDraftTarget}
+      keybindings={keybindings}
+      previewScripts={activeProject ? activeProjectScripts : undefined}
+      workspaceMutationId={filesMutationId}
+      workspaceRevision={workspaceRevision.revision}
+      getShortcutContext={getShortcutContextStable}
+      onSendAnnotation={sendPreviewAnnotationStable}
+      onCloseSurface={closeRightPanelSurface}
+      sideChatParentPanel={sideChatParentPanel}
+      onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
+      onOpenInMainView={openSurfaceInMainView}
+      terminal={{
+        launchContext: activeTerminalLaunchContext ?? null,
+        keybindings,
+        onAddTerminalContext: addTerminalContextToDraftStable,
+        onSplitTerminal: splitPanelTerminalStable,
+        onSplitTerminalVertical: splitPanelTerminalVerticalStable,
+        onNewTerminal: addTerminalSurfaceStable,
+        onActiveTerminalChange: activatePanelTerminalStable,
+        onCloseTerminal: closePanelTerminalStable,
+        splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
+        splitVerticalShortcutLabel: splitTerminalVerticalShortcutLabel ?? undefined,
+        newShortcutLabel: newTerminalShortcutLabel ?? undefined,
+        closeShortcutLabel: closeTerminalShortcutLabel ?? undefined,
+      }}
+      pullRequest={{
+        capabilityKnown: pullRequestsCapabilityKnown,
+        supported: supportsPullRequests,
+        projectId: activeThread.projectId,
+        pullRequests: visiblePullRequests,
+        linkedPullRequest: linkedThreadPullRequest,
+        branchPullRequest: activeThreadShell?.branchPullRequest ?? activeThread.branchPullRequest,
+        onBack:
+          pullRequestsSurfaceAvailable && visiblePullRequestCount > 1
+            ? addPullRequestsSurfaceStable
+            : undefined,
+      }}
+      issuesSupported={serverConfig?.environment.capabilities.issues === true}
+      files={{
+        projectId: activeProject?.id,
+        projectName: activeProject?.title ?? null,
+        workspaceRoot: activeWorkspaceRoot,
+        availableEditors,
+        pendingSurfaceIds: pendingFileSurfaceIds,
+        onOpenFile: openFileSurfaceStable,
+        onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
+        onPendingChange: handleFilePendingChangeStable,
+      }}
+    />
   ) : null;
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
@@ -4920,9 +4911,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
-          pluginSurfaces={pluginSurfaces}
-          pluginSurfaceTabActions={pluginSurfaceTabActions}
-          onAddTools={addToolsSurfaceStable}
+          // Fide: plugin views, Tools surface, and keep-alive host.
+          fidePlugins={fideRightPanelPlugins}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}
@@ -4934,7 +4924,6 @@ export default function ChatView(props: ChatViewProps) {
           subagentsStatus={subagentsTabStatus}
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
-          toolsAvailable={activeThreadRef !== null}
         >
           {rightPanelContent}
         </ChatRightPanel>

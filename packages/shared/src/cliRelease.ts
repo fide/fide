@@ -3,13 +3,19 @@ import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
 
-const CLI_RELEASE_REPOSITORY = "fide/fide";
-const UPSTREAM_CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+// Fide: point CLI release URLs at fide/fide while keeping upstream lookup for stock T3 servers.
+import {
+  FIDE_CLI_ARCHIVE_PREFIX,
+  FIDE_CLI_RELEASE_REPOSITORY,
+  fideCliReleaseIndexPageUrl,
+} from "./fide/cliRelease.ts";
+export {
+  FIDE_CLI_RELEASE_API_URL as CLI_RELEASE_API_URL,
+  fideCliReleasesPageUrl as cliReleasesPageUrl,
+} from "./fide/cliRelease.ts";
 
-export function cliReleasesPageUrl(fideServer: boolean): string {
-  return `https://github.com/${fideServer ? CLI_RELEASE_REPOSITORY : UPSTREAM_CLI_RELEASE_REPOSITORY}/releases`;
-}
-export const CLI_RELEASE_API_URL = `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases`;
+const CLI_RELEASE_REPOSITORY = FIDE_CLI_RELEASE_REPOSITORY;
+export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
 
@@ -44,10 +50,10 @@ export function cliArchiveTarCommand(
 }
 
 export function cliArchiveFileName(version: string, platformKey: CliArchivePlatformKey): string {
-  return `fide-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
+  return `${FIDE_CLI_ARCHIVE_PREFIX}-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-export const CLI_RELEASE_DEFAULT_BASE_URL = `${cliReleasesPageUrl(true)}/download`;
+export const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
 
 export function cliReleaseDownloadBaseUrl(
   version: string,
@@ -144,10 +150,8 @@ export function acceptsTrackSwitchRelease(
 
 /** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
 export function cliReleaseIndexPageUrl(page: number, pageSize = 100, fideServer = true): string {
-  const base = fideServer
-    ? CLI_RELEASE_API_URL
-    : `https://api.github.com/repos/${UPSTREAM_CLI_RELEASE_REPOSITORY}/releases`;
-  return `${base}?per_page=${pageSize}&page=${page}`;
+  // Fide: route stock T3 vs Fide server release lookups via fide/cliRelease.ts.
+  return fideCliReleaseIndexPageUrl(page, pageSize, fideServer);
 }
 
 /** Draft assets are not publicly downloadable; include them only when authenticated. */

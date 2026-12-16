@@ -11,6 +11,11 @@ import { describe, expect, it } from "vite-plus/test";
 import type { FideProviderEligibilityState } from "../providerEligibility";
 import { diffArrivedSuggestions, formatSuggestionToastPreview } from "./pendingSuggestionCounts";
 import {
+  FIDE_SUGGEST_PLACEHOLDER,
+  FIDE_SUGGEST_SURFACE_CLASS,
+  fideComposerSuggestions,
+} from "./fideComposerSuggestions";
+import {
   canSuggestOnEnvironment,
   deriveDraftSuggestionTitle,
   shouldSuggestMessage,
@@ -174,5 +179,44 @@ describe("diffArrivedSuggestions", () => {
     const preview = formatSuggestionToastPreview("x".repeat(120), 20);
     expect(preview.length).toBeLessThanOrEqual(20);
     expect(preview.endsWith("…")).toBe(true);
+  });
+});
+
+describe("fideComposerSuggestions", () => {
+  it("defaults to non-suggesting mode with attachments and speech enabled", () => {
+    const state = fideComposerSuggestions({});
+    expect(state.isSuggesting).toBe(false);
+    expect(state.allowAttachments).toBe(true);
+    expect(state.allowSpeechControls).toBe(true);
+    expect(state.mainSurfaceClassName).toBeUndefined();
+    expect(state.placeholder).toBeNull();
+    expect(state.controlsBarProps).toEqual({});
+    expect(state.footerPrimaryActionsProps).toEqual({
+      suggestingMessage: false,
+      canToggleSuggestMessage: false,
+      onToggleSuggestMessage: undefined,
+    });
+  });
+
+  it("applies suggestion surface, placeholder, and disables attachments/speech when suggesting", () => {
+    const onToggle = () => {};
+    const getModelSuggestOnlyReason = () => "Owner approval required";
+    const state = fideComposerSuggestions({
+      suggestingMessage: true,
+      canToggleSuggestMessage: true,
+      onToggleSuggestMessage: onToggle,
+      getModelSuggestOnlyReason,
+    });
+    expect(state.isSuggesting).toBe(true);
+    expect(state.allowAttachments).toBe(false);
+    expect(state.allowSpeechControls).toBe(false);
+    expect(state.mainSurfaceClassName).toBe(FIDE_SUGGEST_SURFACE_CLASS);
+    expect(state.placeholder).toBe(FIDE_SUGGEST_PLACEHOLDER);
+    expect(state.controlsBarProps).toEqual({ getModelSuggestOnlyReason });
+    expect(state.footerPrimaryActionsProps).toEqual({
+      suggestingMessage: true,
+      canToggleSuggestMessage: true,
+      onToggleSuggestMessage: onToggle,
+    });
   });
 });

@@ -10,7 +10,11 @@ import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-react";
 
 import { APP_VERSION } from "./branding";
-import { type FideCliFeeds, resolveTargetServerVersion } from "./fide/fideCliUpdates";
+import {
+  type FideCliFeeds,
+  fideManualServerUpdateCommand,
+  resolveFideServerTargetVersion,
+} from "./fide/fideCliUpdates";
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 import type { MessageResolver } from "./i18n/messages";
 
@@ -89,10 +93,10 @@ export function resolveServerConfigVersionMismatch(
   // Fide: a Fide server's target is its release feed's, never APP_VERSION; read with useFideCliFeeds.
   fideFeeds: FideCliFeeds,
 ): VersionMismatch | null {
-  if (!serverConfig) return null;
-  const target = resolveTargetServerVersion(serverConfig, APP_VERSION, fideFeeds);
-  if (target.status !== "available") return null;
-  return resolveVersionMismatch(serverConfig.environment.serverVersion, target.version, resolve);
+  const targetVersion = resolveFideServerTargetVersion(serverConfig, APP_VERSION, fideFeeds);
+  return targetVersion === null
+    ? null
+    : resolveVersionMismatch(serverConfig?.environment.serverVersion, targetVersion, resolve);
 }
 
 export function resolveServerSelfUpdateCapability(
@@ -110,26 +114,21 @@ export function supportsDesktopAppUpdate(
 export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
-  // Fide: its npm package is `@fide-work/cli` (never unscoped `fide`, which is third-party), and
-  // an unknown install defaults to `fide update`. Written as two template literals because the UI
-  // text build rewrites a bare "t3" string literal.
+  // Fide: delegate Fide servers to fideManualServerUpdateCommand (`@fide-work/cli` / `fide update`).
   fideServer = false,
 ): string {
+  if (fideServer) return fideManualServerUpdateCommand(targetVersion, installation);
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const packageSpec = fideServer ? `@fide-work/cli@${targetVersion}` : `t3@${targetVersion}`;
   if (installation?.kind === "npm-global") {
-    return `npm install --global --prefix ${quote(installation.prefix)} ${packageSpec}`;
+    return `npm install --global --prefix ${quote(installation.prefix)} t3@${targetVersion}`;
   }
   if (installation?.kind === "t3-launcher") {
     // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
     return `${quote(installation.launcher)} update --base-dir ${quote(installation.baseDir)} ${targetVersion}`;
   }
-  if (fideServer && installation === undefined) {
-    return `fide update ${targetVersion}`;
-  }
   const runner =
     installation?.kind === "pnpm-dlx" ? "pnpm dlx" : installation?.kind === "bunx" ? "bunx" : "npx";
-  return `${runner} ${packageSpec}`;
+  return `${runner} t3@${targetVersion}`;
 }
 
 export function buildVersionMismatchDismissalKey(

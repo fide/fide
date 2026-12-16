@@ -21,7 +21,11 @@ import {
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
-import { type FideCliFeeds, fideServerUpdateTarget } from "~/fide/fideCliUpdates";
+import {
+  type FideCliFeeds,
+  collectFideChannelSwitchTargets,
+  collectFideServerUpdateTargets,
+} from "~/fide/fideCliUpdates";
 import {
   countUpdatedProviders,
   type ProviderUpdateRunOutcome,
@@ -103,33 +107,32 @@ export function resolveFleetTargetVersion(
  * release before it restarts, so no registry precheck runs here. */
 export function collectServerUpdateTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
-  requestedTargetVersion: string,
+  targetVersion: string,
   resolve: MessageResolver = mSource,
-  // Fide: Fide servers update to their release feed's version; see fideServerUpdateTarget.
+  // Fide: Fide servers update to their release feed's version; see collectFideServerUpdateTargets.
   fideFeeds?: FideCliFeeds,
 ): {
   readonly targets: ServerUpdateTarget[];
   readonly skipped: SkippedMachine[];
 } {
+  if (fideFeeds !== undefined) {
+    return collectFideServerUpdateTargets(machines, targetVersion, fideFeeds, (slice, version) =>
+      collectServerUpdateTargets(slice, version, resolve),
+    );
+  }
   const targets: ServerUpdateTarget[] = [];
   const skipped: SkippedMachine[] = [];
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
-    const skip = (reason: string) =>
-      skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
-    const fideTarget = fideServerUpdateTarget(config, requestedTargetVersion, fideFeeds);
-    if (fideTarget.status !== "available") {
-      if (fideTarget.status === "failed") skip(fideTarget.reason);
-      continue;
-    }
-    const targetVersion = fideTarget.version;
     if (
       config !== null &&
-      resolveVersionMismatch(config.environment.serverVersion, targetVersion, resolve) === null
+      resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
     ) {
       continue;
     }
+    const skip = (reason: string) =>
+      skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
     const unavailable = unavailableReason(machine, resolve);
     if (config === null || unavailable !== null) {
       skip(unavailable ?? resolve(msg("not connected")));
@@ -341,11 +344,22 @@ function managedMachineUpdateDenial(
 
 /** Servers move to the release; desktop-managed hosts reinstall their app on its track. A desktop
  * host already current gets a track-only request, since its saved track may still differ. */
+// Fide: route Fide servers to fideRelease and stock servers to release.
 export function collectChannelSwitchTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
   stockRelease: ChannelSwitchRelease | null,
   resolve: MessageResolver = mSource,
   fideRelease?: ChannelSwitchRelease,
+): { readonly targets: ServerUpdateTarget[]; readonly skipped: SkippedMachine[] } {
+  return collectFideChannelSwitchTargets(machines, stockRelease, fideRelease, (slice, release) =>
+    collectChannelSwitchTargetsForRelease(slice, release, resolve),
+  );
+}
+
+function collectChannelSwitchTargetsForRelease(
+  machines: ReadonlyArray<UpdateEverythingMachine>,
+  release: ChannelSwitchRelease,
+  resolve: MessageResolver = mSource,
 ): { readonly targets: ServerUpdateTarget[]; readonly skipped: SkippedMachine[] } {
   const targets: ServerUpdateTarget[] = [];
   const skipped: SkippedMachine[] = [];
@@ -354,12 +368,6 @@ export function collectChannelSwitchTargets(
     if (machine.hostedByThisApp) continue;
     const skip = (reason: string) =>
       skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
-    const release =
-      config?.environment.capabilities.fideServer === true ? fideRelease : stockRelease;
-    if (!release) {
-      skip("Could not determine the release for this server");
-      continue;
-    }
     const target = (
       selfUpdate: ServerSelfUpdateCapability,
       targetVersion: string,
@@ -571,7 +579,7 @@ export function resolveRestoredRetry(
   if (
     current.connected &&
     config !== null &&
-    resolveVersionMismatch(config.environment.serverVersion, targetVersion, m) === null
+    resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
   ) {
     return "current";
   }

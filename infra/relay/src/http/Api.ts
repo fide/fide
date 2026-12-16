@@ -322,7 +322,7 @@ export const layerClientAuth = Layer.effect(
         const verified = yield* FideAuth.verifyFideBearerToken(config, token).pipe(
           Effect.tapError((error) =>
             Effect.annotateCurrentSpan(
-              "relay.auth.verification_failure",
+              "relay.auth.clerk_verification_failure",
               FideAuth.fideVerificationFailureReason(error.cause),
             ),
           ),
@@ -330,7 +330,7 @@ export const layerClientAuth = Layer.effect(
         );
         if (!verified.sub) {
           yield* Effect.annotateCurrentSpan({
-            "relay.auth.verification_failure": "missing_subject",
+            "relay.auth.clerk_verification_failure": "missing_subject",
           });
           return yield* relayAuthInvalidError("invalid_bearer");
         }
@@ -1152,13 +1152,7 @@ export const layerClientApi = HttpApiBuilder.group(
             const { payload } = args;
             yield* appendRelayCredentialResponseHeaders;
             const principal = yield* RelayClientPrincipal;
-            const { userId } = principal;
-            const result = yield* linker.link({
-              userId,
-              ...(principal.personalUserId ? { personalUserId: principal.personalUserId } : {}),
-              ...(principal.linkOwnerUserId ? { linkOwnerUserId: principal.linkOwnerUserId } : {}),
-              request: payload,
-            });
+            const result = yield* linker.link(FideAccess.linkRequest(principal, payload));
             return {
               ok: true,
               cloudUserId: result.linkUserId,
@@ -1204,19 +1198,18 @@ export const layerClientApi = HttpApiBuilder.group(
             links,
             principal,
             params.environmentId,
-            (userId) =>
+            (input) =>
               unlinkEnvironmentRecord({
-                userId,
-                environmentId: params.environmentId,
+                ...input,
                 managedEndpointNamespace: config.managedEndpointNamespace,
-              }).pipe(
-                Effect.catchTags({
-                  SqlError: () => relayInternalErrorResponse("internal_error"),
-                  ManagedEndpointDeprovisioningFailed: () =>
-                    relayInternalErrorResponse("upstream_unavailable"),
-                }),
-              ),
-          ).pipe(FideAccess.mapForbiddenToAuthInvalid);
+              }),
+          ).pipe(
+            Effect.catchTags({
+              SqlError: () => relayInternalErrorResponse("internal_error"),
+              ManagedEndpointDeprovisioningFailed: () =>
+                relayInternalErrorResponse("upstream_unavailable"),
+            }),
+          );
           return { ok: unlinked };
         }, mapRelayCommonApiErrors("not_authorized")),
       )
@@ -1230,11 +1223,11 @@ export const layerClientApi = HttpApiBuilder.group(
             links,
             principal,
             params.environmentId,
-            (userId) =>
+            (input) =>
               managedEndpointProvider
-                .release({ userId, environmentId: params.environmentId })
+                .release(input)
                 .pipe(Effect.catch(() => relayInternalErrorResponse("upstream_unavailable"))),
-          ).pipe(FideAccess.mapForbiddenToAuthInvalid);
+          );
           return { ok: released };
         }, mapRelayCommonApiErrors("not_authorized")),
       )
@@ -1369,11 +1362,10 @@ export const layerDpopClientApi = HttpApiBuilder.group(
               expectedAccessToken: token,
             }).pipe(Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs));
             return yield* connector.connect({
-              userId: yield* FideAccess.resolveLinkOwner(links, principal, params.environmentId),
+              ...(yield* FideAccess.connectIdentity(links, principal, params.environmentId)),
               environmentId: params.environmentId,
               clientProofKeyThumbprint,
               ...(payload.deviceId ? { deviceId: payload.deviceId } : {}),
-              ...(principal.personalUserId ? { callerUserId: principal.personalUserId } : {}),
             });
           },
           mapRelayCommonApiErrors("invalid_dpop"),

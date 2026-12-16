@@ -11,7 +11,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as RelayDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
-import { makePgliteRelayDb } from "../persistence/pgliteTestDb.ts";
+import { makePgliteRelayDb } from "../../testkit/PGliteRelayDb.ts";
 import { relayEnvironmentLinks, relayManagedEndpointAllocations } from "../persistence/schema.ts";
 import * as FideAccess from "./fideAccess.ts";
 import * as LinkAccessMode from "./linkAccessMode.ts";

@@ -1,3 +1,8 @@
+// Fide: teammate message suggestion composer props & presentation
+import {
+  type FideComposerSuggestionsProps,
+  fideComposerSuggestions,
+} from "~/fide/suggestions/fideComposerSuggestions";
 import { copySnapshot } from "./copySnapshot";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { recordingFile } from "../files/voiceWaveform";
@@ -476,7 +481,8 @@ export interface ChatComposerHandle {
   setMultipleModelSelections: (selections: ReadonlyArray<ModelSelection>) => void;
 }
 
-export interface ChatComposerProps {
+// Fide: teammate suggestion props come from FideComposerSuggestionsProps
+export interface ChatComposerProps extends FideComposerSuggestionsProps {
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -503,9 +509,6 @@ export interface ChatComposerProps {
   phase: SessionPhase;
   canInterrupt: boolean;
   isSendBusy: boolean;
-  suggestingMessage?: boolean;
-  canToggleSuggestMessage?: boolean;
-  onToggleSuggestMessage?: (() => void) | undefined;
   canResume: boolean;
   isRevertingCheckpoint?: boolean;
   sendDisabledReason: string | null;
@@ -625,7 +628,6 @@ export interface ChatComposerProps {
   ) => void;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
-  getModelSuggestOnlyReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
 
   focusComposer: () => void;
@@ -734,9 +736,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     phase,
     canInterrupt,
     isSendBusy,
-    suggestingMessage = false,
-    canToggleSuggestMessage = false,
-    onToggleSuggestMessage,
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
@@ -792,7 +791,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onProviderModelSelect,
     onOpenProviderSetup,
     getModelDisabledReason,
-    getModelSuggestOnlyReason,
     handleRuntimeModeChange,
     focusComposer,
     scheduleComposerFocus,
@@ -806,6 +804,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
   } = props;
+  // Fide: teammate message suggestion state & presentation
+  const fideSuggestions = fideComposerSuggestions(props);
   const {
     activePendingProgress: incomingPendingProgress,
     activePendingResolvedAnswers,
@@ -2457,7 +2457,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Another draft's recording dims this mic in place, so the footer keeps its width.
   const showMic = speechInput.available || speechDownload || speechInput.busyElsewhere;
   const speechControls =
-    !suggestingMessage && (showMic || speechInput.state.phase === "error") ? (
+    showMic || speechInput.state.phase === "error" ? (
       <>
         <ComposerSpeechNotice
           state={speechInput.state}
@@ -3326,7 +3326,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onModelPickerOpenChange={setIsComposerModelPickerOpen}
         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
         getModelDisabledReason={getModelDisabledReason}
-        {...(getModelSuggestOnlyReason ? { getModelSuggestOnlyReason } : {})}
+        {...fideSuggestions.controlsBarProps}
       />
     </RuntimeModeLimitsTargetContext>
   );
@@ -4721,7 +4721,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           data-chat-composer-main-surface="true"
           className={cn(
             composerMainSurfaceClassName(composerProviderState.composerFrameClassName),
-            suggestingMessage && "border-dashed border-guest/45",
+            // Fide: dashed border when composing a teammate suggestion
+            fideSuggestions.mainSurfaceClassName,
           )}
           ref={composerMainSurfaceRef}
           data-inline-resting-controls="true"
@@ -4966,9 +4967,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : suggestingMessage
-                                ? gt`Suggest a message for the environment owner…`
-                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : // Fide: teammate suggestion placeholder
+                                (fideSuggestions.placeholder ??
+                                offeredPromptSuggestion ??
+                                m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -5054,7 +5056,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !suggestingMessage ? (
+                {/* Fide: teammate suggestions are text-only */}
+                {composerAttachButton && fideSuggestions.allowAttachments ? (
                   <div className="me-2">{composerAttachButton}</div>
                 ) : null}
                 <div
@@ -5096,9 +5099,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
-                    suggestingMessage={suggestingMessage}
-                    canToggleSuggestMessage={canToggleSuggestMessage}
-                    onToggleSuggestMessage={onToggleSuggestMessage}
+                    {...fideSuggestions.footerPrimaryActionsProps}
                     onSubmitMessage={handleSubmitMessageStable}
                     onResume={onResume}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
@@ -5109,7 +5110,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
-                    {speechControls}
+                    {/* Fide: hide dictation controls while composing a suggestion */}
+                    {fideSuggestions.allowSpeechControls ? speechControls : null}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}
                       open={speechInput.setup.open}

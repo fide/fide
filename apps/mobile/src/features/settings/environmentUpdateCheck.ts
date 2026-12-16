@@ -4,14 +4,18 @@ import {
   messageFromError,
   translatableMessage,
 } from "@t3tools/client-runtime/errors";
-import type { EnvironmentId, ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type M, msg } from "gt-react-native";
 
-import { findEnvironmentUpdate } from "./environment-maintenance";
+// Fide: read the environment descriptor so Fide servers check fide/fide releases.
+import {
+  type FideEnvironmentReleaseSource,
+  readFideEnvironmentReleaseTarget,
+} from "../../fide/environmentUpdateCheck";
 
 export interface EnvironmentReleaseCheck {
   readonly fromVersion: string;
@@ -42,15 +46,14 @@ const asError = (cause: unknown) =>
  * reports through a separate description request.
  */
 export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.fn((readEnvironment: () => Promise<ExecutionEnvironmentDescriptor>) =>
+  Atom.fn((readEnvironment: FideEnvironmentReleaseSource) =>
     Effect.gen(function* () {
-      const { serverVersion: fromVersion, capabilities } = yield* Effect.tryPromise({
-        try: readEnvironment,
+      const { fromVersion, findUpdate } = yield* Effect.tryPromise({
+        try: () => readFideEnvironmentReleaseTarget(readEnvironment),
         catch: asError,
       });
       const targetVersion = yield* Effect.tryPromise({
-        try: (signal) =>
-          findEnvironmentUpdate(fromVersion, signal, capabilities.fideServer === true),
+        try: findUpdate,
         catch: asError,
       }).pipe(
         Effect.timeoutOrElse({

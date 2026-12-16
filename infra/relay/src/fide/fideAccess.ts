@@ -1,5 +1,9 @@
 import { DEFAULT_MANAGED_TUNNEL_LIMIT, RelayAuthInvalidError } from "@t3tools/contracts/relay";
-import type { RelayClientEnvironmentRecord, RelayClientPrincipal } from "@t3tools/contracts/relay";
+import type {
+  RelayClientEnvironmentRecord,
+  RelayClientPrincipal,
+  RelayEnvironmentLinkRequest,
+} from "@t3tools/contracts/relay";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -12,6 +16,16 @@ type FideAccessPrincipal = Pick<
   RelayClientPrincipal["Service"],
   "userId" | "scope" | "personalUserId"
 >;
+
+export const linkRequest = (
+  principal: RelayClientPrincipal["Service"],
+  request: RelayEnvironmentLinkRequest,
+) => ({
+  userId: principal.userId,
+  ...(principal.personalUserId ? { personalUserId: principal.personalUserId } : {}),
+  ...(principal.linkOwnerUserId ? { linkOwnerUserId: principal.linkOwnerUserId } : {}),
+  request,
+});
 
 export class FideAccessForbidden extends Schema.TaggedError<FideAccessForbidden>()(
   "FideAccessForbidden",
@@ -184,6 +198,17 @@ export const resolveLinkOwner = Effect.fn("relay.fide.resolve_link_owner")(funct
   return (yield* findLinkOwner(links, principal, environmentId)) ?? principal.userId;
 });
 
+export const connectIdentity = Effect.fnUntraced(function* (
+  links: EnvironmentLinks.EnvironmentLinks["Service"],
+  principal: FideAccessPrincipal,
+  environmentId: string,
+) {
+  return {
+    userId: yield* resolveLinkOwner(links, principal, environmentId),
+    ...(principal.personalUserId ? { callerUserId: principal.personalUserId } : {}),
+  };
+});
+
 /**
  * The owners a destructive request may act on. An active link pins one owner and the caller must be
  * allowed to manage it. A `Personal` CLI manage token also follows a link switched to `Shared` when
@@ -232,20 +257,6 @@ export const resolveManageableOwners = Effect.fn("relay.fide.resolve_manageable_
   return manageable;
 });
 
-/** Runs `act` for each owner a destructive request may touch; true if any returned true. */
-export const someManageableOwner = Effect.fn("relay.fide.some_manageable_owner")(function* <E, R>(
-  links: EnvironmentLinks.EnvironmentLinks["Service"],
-  principal: FideAccessPrincipal,
-  environmentId: string,
-  act: (ownerUserId: string) => Effect.Effect<boolean, E, R>,
-) {
-  let result = false;
-  for (const ownerUserId of yield* resolveManageableOwners(links, principal, environmentId)) {
-    result = (yield* act(ownerUserId)) || result;
-  }
-  return result;
-});
-
 const currentTraceId = Effect.currentParentSpan.pipe(
   Effect.map((span) => span.traceId),
   Effect.orElseSucceed(() => "unavailable"),
@@ -271,3 +282,20 @@ export const mapForbiddenToAuthInvalid = <A, E, R>(
         ),
     }),
   );
+
+/** Runs `act` for each owner a destructive request may touch; true if any returned true. */
+export const someManageableOwner = Effect.fn("relay.fide.some_manageable_owner")(function* <E, R>(
+  links: EnvironmentLinks.EnvironmentLinks["Service"],
+  principal: FideAccessPrincipal,
+  environmentId: string,
+  act: (input: {
+    readonly userId: string;
+    readonly environmentId: string;
+  }) => Effect.Effect<boolean, E, R>,
+) {
+  let result = false;
+  for (const ownerUserId of yield* resolveManageableOwners(links, principal, environmentId)) {
+    result = (yield* act({ userId: ownerUserId, environmentId })) || result;
+  }
+  return result;
+}, mapForbiddenToAuthInvalid);

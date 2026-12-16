@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
-import { ChevronsLeftRightEllipsisIcon, CloudIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -60,12 +60,11 @@ import {
   threadJumpCommandForIndex,
   threadJumpIndexFromCommand,
 } from "../../keybindings";
-import { FideRemoteConnectionInstructions } from "~/fide/FideRemoteConnectionInstructions";
 import {
-  FIDE_SANDBOX_MODE_CARD,
-  FideNewSandbox,
-  fideCloudSandboxesAvailable,
-} from "~/fide/FideNewSandbox";
+  FideAddEnvironmentBody,
+  type FideBackendMode,
+  useFideAddEnvironmentDialog,
+} from "~/fide/fideAddEnvironment";
 import {
   parseManualDesktopSshTarget,
   parsePairingUrlFields,
@@ -75,7 +74,6 @@ import {
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const SSH_PROTOCOL_NAME = "SSH";
-const DEFAULT_BACKEND_MODE = fideCloudSandboxesAvailable ? "cloud" : "remote";
 const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
 // known_hosts can list one host on several ports. Its own bracketed form keeps an IPv6
 // host's port separate from the address; no portless known_hosts entry has that form.
@@ -129,12 +127,12 @@ export function AddEnvironmentDialog({
     }
     return keys;
   })();
-  const [selectedBackendMode, setSavedBackendMode] = useState<"cloud" | "remote" | "ssh">(
-    prefill ? "remote" : DEFAULT_BACKEND_MODE,
-  );
-  // A route or prefilled machine joins an existing machine, not a new cloud sandbox.
-  const savedBackendMode =
-    selectedBackendMode === "cloud" && (routeTarget || prefill) ? "remote" : selectedBackendMode;
+  // Fide: add optional cloud sandbox mode and remote connection instructions.
+  const fide = useFideAddEnvironmentDialog({
+    hasRouteTarget: Boolean(routeTarget),
+    hasPrefill: Boolean(prefill),
+  });
+  const { savedBackendMode, setSavedBackendMode } = fide;
   const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? "");
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
   const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
@@ -176,7 +174,7 @@ export function AddEnvironmentDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       savedBackendSessionRef.current += 1;
-      setSavedBackendMode(prefill ? "remote" : DEFAULT_BACKEND_MODE);
+      fide.resetBackendMode();
       setSavedBackendHost(prefill?.host ?? "");
       setSavedBackendPairingCode("");
       setSavedBackendSshHost("");
@@ -398,7 +396,7 @@ export function AddEnvironmentDialog({
     setSavedBackendHost(value);
   };
   const renderConnectionModeCard = (input: {
-    readonly mode: "cloud" | "remote" | "ssh";
+    readonly mode: FideBackendMode;
     readonly title: string;
     readonly description: string;
     readonly icon?: ReactNode;
@@ -541,7 +539,7 @@ export function AddEnvironmentDialog({
         <PlusIcon className="size-3.5" />
         {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
       </Button>
-      {!routeTarget && !prefill ? <FideRemoteConnectionInstructions /> : null}
+      {fide.remoteFooter}
     </div>
   );
   const renderSshFields = () => (
@@ -718,14 +716,7 @@ export function AddEnvironmentDialog({
         <DialogPanel>
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
-              {fideCloudSandboxesAvailable && !routeTarget && !prefill
-                ? renderConnectionModeCard({
-                    mode: "cloud",
-                    title: FIDE_SANDBOX_MODE_CARD.title,
-                    description: FIDE_SANDBOX_MODE_CARD.description,
-                    icon: <CloudIcon aria-hidden className="size-4" />,
-                  })
-                : null}
+              {fide.sandboxModeCard ? renderConnectionModeCard(fide.sandboxModeCard) : null}
               {renderConnectionModeCard({
                 mode: "remote",
                 title: gt`Remote link`,
@@ -742,13 +733,12 @@ export function AddEnvironmentDialog({
                 : null}
             </div>
             <AnimatedHeight>
-              {savedBackendMode === "ssh" ? (
-                renderSshFields()
-              ) : savedBackendMode === "cloud" ? (
-                <FideNewSandbox onCreated={() => handleOpenChange(false)} />
-              ) : (
-                renderRemoteModeBody()
-              )}
+              <FideAddEnvironmentBody
+                mode={savedBackendMode}
+                onCreated={() => handleOpenChange(false)}
+              >
+                {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
+              </FideAddEnvironmentBody>
             </AnimatedHeight>
           </div>
         </DialogPanel>

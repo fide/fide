@@ -8,13 +8,11 @@ import {
   type RelayClientInstallProgressStage,
 } from "@t3tools/contracts";
 import { RelayOkResponse } from "@t3tools/contracts/relay";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
-import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
@@ -55,7 +53,7 @@ import { relayUrlConfig } from "../cloud/publicConfig.ts";
 import * as RelayTracing from "../cloud/relayTracing.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { isHeadlessCliSession } from "../fide/cli.ts";
+import { fideHeadlessSession } from "../fide/headlessCliSession.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import {
   isProcessAlive,
@@ -85,24 +83,8 @@ export const headlessFlag = Flag.Boolean("headless").pipe(
  * OAuth callback, so the device authorization grant is the only flow that
  * can work.
  */
-const headlessSessionConfig = Config.all({
-  sshConnection: Config.String("SSH_CONNECTION").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  sshTty: Config.String("SSH_TTY").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  display: Config.String("DISPLAY").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  waylandDisplay: Config.String("WAYLAND_DISPLAY").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  wslDistroName: Config.String("WSL_DISTRO_NAME").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  wslInterop: Config.String("WSL_INTEROP").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  container: Config.String("container").pipe(Config.option, Config.map(Option.getOrUndefined)),
-});
+// Fide: detect headless Linux terminals without SSH env vars too.
+const headlessSessionConfig = fideHeadlessSession;
 
 const showDeviceAuthorizationPrompt = (prompt: CliTokenManager.DeviceAuthorizationPrompt) =>
   Console.log(formatDeviceAuthorizationPrompt(prompt));
@@ -126,7 +108,7 @@ const authorizeCli = Effect.fn("cloud.cli.authorize")(function* (options: {
   // Without a terminal, no key press can open a browser, so sign in with a code.
   const useOutOfBandOAuth =
     options.headless ||
-    isHeadlessCliSession(yield* HostProcess.Platform, yield* headlessSessionConfig) ||
+    (yield* headlessSessionConfig) ||
     !(process.stdin.isTTY && process.stdout.isTTY);
   if (!useOutOfBandOAuth) {
     const authorization = yield* tokens.get;

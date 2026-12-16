@@ -1,5 +1,12 @@
-import type { usePluginSurfaceActions } from "~/fide/plugins/usePluginViewActions";
-import type { PluginSurfaceTabActions } from "~/fide/plugins/usePluginSurfaceTabActions";
+// Fide: plugin surfaces, Tools action, and keep-alive host for the right panel.
+import {
+  FidePluginAddMenuItem,
+  FideRightPanelContent,
+  FideSurfaceIcon,
+  isFidePluginTabContextMenuAction,
+  type FidePluginTabContextMenuAction,
+  type FideRightPanelPlugins,
+} from "~/fide/plugins/fideRightPanelPlugins";
 import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -56,7 +63,6 @@ import {
   Files,
   Globe2,
   MessagesSquare,
-  Plug,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -190,9 +196,8 @@ export interface RightPanelTabsProps {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
-  pluginSurfaces?: ReturnType<typeof usePluginSurfaceActions> | undefined;
-  pluginSurfaceTabActions?: PluginSurfaceTabActions | undefined;
-  onAddTools?: (() => void) | undefined;
+  // Fide: plugin views, Tools surface, and keep-alive host.
+  fidePlugins?: FideRightPanelPlugins | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -203,7 +208,6 @@ export interface RightPanelTabsProps {
   subagentsAvailable?: boolean;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
   sideChatAvailable?: boolean;
-  toolsAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
@@ -270,10 +274,6 @@ type TabContextMenuAction =
   | "copy-path"
   | "duplicate"
   | "toggle-mute"
-  | "reload-plugin-view"
-  | "toggle-plugin-auto-reload"
-  | "edit-plugin-with-agent"
-  | "show-plugin-files"
   | "close"
   | "close-selected"
   | "close-others"
@@ -333,6 +333,7 @@ export function surfaceShortcutActionForKey<
   if (event.defaultPrevented || event.isComposing) return null;
   if (event.metaKey || event.ctrlKey || event.altKey) return null;
   const key = surfaceShortcutKey(event);
+  // Fide: plugin view actions have no shortcut key.
   if (!key) return null;
   return (
     actions.find((action) => action.available && action.shortcut.toLowerCase() === key) ?? null
@@ -393,8 +394,8 @@ function RightPanelEmptyState(props: {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
-  pluginSurfaces?: ReturnType<typeof usePluginSurfaceActions> | undefined;
-  onAddTools?: (() => void) | undefined;
+  // Fide: plugin views and Tools surface.
+  fidePlugins?: FideRightPanelPlugins | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -405,7 +406,6 @@ function RightPanelEmptyState(props: {
   subagentsAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
-  toolsAvailable: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -498,19 +498,8 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
-    ...(props.onAddTools
-      ? [
-          {
-            label: msg("Tools"),
-            icon: Plug,
-            shortcut: "O",
-            available: props.toolsAvailable,
-            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
-            onClick: props.onAddTools,
-          },
-        ]
-      : []),
-    ...(props.pluginSurfaces ?? []),
+    // Fide: Tools and plugin view actions.
+    ...(props.fidePlugins?.emptyStateActions ?? []),
   ] as const;
 
   type SurfaceAction = (typeof actions)[number];
@@ -698,6 +687,7 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    // Fide: plugin view and Tools surface titles.
     case "plugin-view":
       return surface.title;
     case "tools":
@@ -798,9 +788,10 @@ function SurfaceIcon({
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
+    // Fide: plugin view and Tools surface icon.
     case "plugin-view":
     case "tools":
-      return <Plug className="size-3 shrink-0" />;
+      return <FideSurfaceIcon />;
     case "files":
       return <Files className="size-3 shrink-0" />;
     case "file":
@@ -1484,19 +1475,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
-    ...(props.onAddTools
-      ? [
-          {
-            label: msg("Tools"),
-            icon: Plug,
-            shortcut: "O",
-            available: props.toolsAvailable === true,
-            disabledReason: messages(SURFACE_DISABLED_REASONS.device),
-            onClick: props.onAddTools,
-          },
-        ]
-      : []),
-    ...(props.pluginSurfaces ?? []),
+    // Fide: Tools and plugin view actions.
+    ...(props.fidePlugins?.addMenuActions ?? []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -1565,7 +1545,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     const surfaceIndex = props.surfaces.findIndex((entry) => entry.id === surface.id);
     if (surfaceIndex < 0) return;
 
-    const items: ContextMenuItem<TabContextMenuAction>[] = [];
+    // Fide: include plugin tab context menu action IDs.
+    const items: ContextMenuItem<TabContextMenuAction | FidePluginTabContextMenuAction>[] = [];
     if ((surface.kind === "thread" || surface.kind === "linked-thread") && props.onOpenInMainView) {
       items.push({ id: "open-in-main-view", label: gt`Open in main view` });
     }
@@ -1597,19 +1578,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         ),
       });
     }
-    if (surface.kind === "plugin-view" && props.pluginSurfaceTabActions) {
-      items.push(
-        { id: "reload-plugin-view", label: gt`Reload` },
-        {
-          id: "toggle-plugin-auto-reload",
-          label: surface.autoReload
-            ? gt`Disable auto-reload on rebuild`
-            : gt`Auto-reload on rebuild`,
-        },
-        { id: "edit-plugin-with-agent", label: gt`Edit with agent` },
-        { id: "show-plugin-files", label: gt`Show plugin files` },
-      );
-    }
+    // Fide: plugin tab context menu items.
+    if (props.fidePlugins) items.push(...props.fidePlugins.getTabContextMenuItems(surface));
     items.push(
       selectedIds.includes(surface.id)
         ? { id: "close-selected", label: gt`Close selected tabs` }
@@ -1636,6 +1606,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       { x: event.clientX, y: event.clientY },
       contextMenuSourceOf(event),
     );
+    // Fide: handle plugin tab context menu actions.
+    if (isFidePluginTabContextMenuAction(action)) {
+      props.fidePlugins?.handleTabContextMenuAction(action, surface);
+      return;
+    }
     switch (action) {
       case "open-in-main-view":
         if (surface.kind === "thread" || surface.kind === "linked-thread") {
@@ -1668,26 +1643,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         }
         break;
       }
-      case "reload-plugin-view":
-        if (surface.kind === "plugin-view") {
-          props.pluginSurfaceTabActions?.onReload(surface);
-        }
-        break;
-      case "toggle-plugin-auto-reload":
-        if (surface.kind === "plugin-view") {
-          props.pluginSurfaceTabActions?.onToggleAutoReload(surface);
-        }
-        break;
-      case "edit-plugin-with-agent":
-        if (surface.kind === "plugin-view") {
-          void props.pluginSurfaceTabActions?.onEditWithAgent(surface);
-        }
-        break;
-      case "show-plugin-files":
-        if (surface.kind === "plugin-view") {
-          props.pluginSurfaceTabActions?.onShowFiles(surface);
-        }
-        break;
       case "close":
         props.onCloseSurface(surface);
         break;
@@ -1942,16 +1897,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                   >
                     {addSurfaceActions.map((action) => {
                       const Icon = action.icon;
+                      // Fide: plugin view menu item.
                       if ("viewTitle" in action) {
-                        return (
-                          <MenuItem key={action.label} onClick={action.onClick}>
-                            <Icon />
-                            <span className="min-w-0 truncate">{action.viewTitle}</span>
-                            <span className="ms-auto max-w-24 truncate text-xs text-muted-foreground">
-                              {action.plugin}
-                            </span>
-                          </MenuItem>
-                        );
+                        return <FidePluginAddMenuItem key={action.label} action={action} />;
                       }
                       if (action.label === "Browser" && action.available) {
                         return (
@@ -2087,8 +2035,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
-            pluginSurfaces={props.pluginSurfaces}
-            onAddTools={props.onAddTools}
+            fidePlugins={props.fidePlugins}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
@@ -2099,10 +2046,12 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             subagentsAvailable={props.subagentsAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
-            toolsAvailable={props.toolsAvailable === true}
           />
         ) : (
-          props.children
+          // Fide: keep-alive host for plugin views.
+          <FideRightPanelContent fidePlugins={props.fidePlugins}>
+            {props.children}
+          </FideRightPanelContent>
         )}
       </div>
     </PreviewPanelShell>
