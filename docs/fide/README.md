@@ -14,7 +14,8 @@ Fide gives the coding agents running on your computers, servers, or cloud sandbo
 
 ### Core concepts
 
-- **Workspaces**: Personal or team workspaces organize your environments, cloud sandboxes, hosting accounts, and members ([Workspaces](./workspaces.md)).
+- **Workspaces**: Personal or team workspaces organize your environments, cloud sandboxes, hosting accounts, workspace apps, groups, and members ([Workspaces](./workspaces.md)).
+- **Fide Connect**: The optional managed service on [fide.work](https://fide.work) that links remote environments without port-forwarding and hosts workspace **Apps**, **Accounts**, and portable MCP **Connections** ([Remote access](./remote-access.md), [Tools](./tools.md#workspace-apps-accounts-and-connections)). Local, SSH, and direct pairing work without an account.
 - **Environments & cloud sandboxes**: Run a Fide server on your own machine (laptop, workstation, VPS) or spin up a BYOK cloud sandbox on Boat, Fly.io Sprites, or E2B ([Cloud sandboxes](./environments.md)).
 - **Plugins**: Install [Agent Plugins](https://agent-plugins.org) (skills and MCP servers) once on an environment and choose which projects can use them across every provider ([Plugins](./plugins.md)).
 - **Bring your own agents**: Fide drives the agent harnesses you already use—Claude Code, Codex, Grok Build, Google Antigravity, OpenCode, Kiro, Pi, Muse Code, fx, or any [ACP](./providers-acp.md) agent.
@@ -33,7 +34,7 @@ Fide gives the coding agents running on your computers, servers, or cloud sandbo
 
 ### Fide platform
 
-- [Workspaces](./workspaces.md) — Creating, switching, and renaming workspaces, inviting teammates, and managing roles.
+- [Workspaces](./workspaces.md) — Creating, switching, and renaming workspaces, inviting teammates, managing roles and groups.
 - [Cloud sandboxes](./environments.md) — Provisioning BYOK cloud sandboxes on Boat, Fly.io Sprites, and E2B, one-click connect, and pause/resume.
 - [Plugins](./plugins.md) — Installing cross-provider skill, MCP, and hook plugins on an environment, copying bundles across environments, and managing Tools per project or from a thread's right panel.
 - [Authoring plugins](./authoring-plugins.md) — Building Agent Plugins 1.0.0 packages with `extensions["work.fide"]` settings, secrets, OAuth, hooks, and dual-manifest Claude Code support.
@@ -75,7 +76,7 @@ Fide gives the coding agents running on your computers, servers, or cloud sandbo
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
 - [Text generation models](./text-generation.md) — Fast/cheap API models for titles, commits, PR descriptions, and voice cleanup.
-- [MCP servers and skills](./tools.md) — Managing standalone and provider-native MCP servers, skills, built-in Fide tool toggles, cross-project boundaries, and `settings.json` overrides.
+- [MCP servers, apps, and skills](./tools.md) — Managing standalone and provider-native MCP servers, workspace Apps, Accounts, and portable Connections under Fide Connect, skills, built-in Fide tool toggles, cross-project boundaries, and `settings.json` overrides.
 - [Appearance and themes](./appearance.md) — Built-in themes, custom palettes/CSS, background images, LaTeX math, and environment themes.
 - [Custom frontends on desktop](./custom-frontends.md) — Trying a live dev server or local build folder inside the Fide desktop window.
 - [Keybindings](./keybindings.md) — Shortcuts, `keybindings.json` syntax, `when` conditions, and hardware keyboards.

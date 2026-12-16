@@ -6,7 +6,7 @@ Drive Fide from your browser ([fide.work](https://fide.work)), phone, or desktop
 
 <p class="text-sm text-muted-foreground">Requires a Fide account.</p>
 
-Fide Connect links your host to your other devices without router port-forwarding.
+Fide Connect is the optional managed service on [fide.work](https://fide.work) that links your environments to your other devices without router port-forwarding and hosts workspace **Apps**, **Accounts**, and portable MCP **Connections** ([Tools](./tools.md#workspace-apps-accounts-and-connections)). If you prefer to self-host without an account, local use, SSH, Tailscale, and direct `fide pair` connections all work directly.
 
 - **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **Fide Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `fide up` (or `fide connect` / `fide up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `fide status [--json]`.

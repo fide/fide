@@ -5,7 +5,7 @@ canonicalPath: /security
 heading: Security Policy
 lede: Security is a shared responsibility. This policy explains how to report a vulnerability, how we protect Fide-operated services, and how you can secure the environments and providers you connect to Fide.
 effectiveDate: "2026-12-04"
-lastUpdated: "2026-12-04"
+lastUpdated: "2026-12-15"
 ---
 
 # Security Policy
@@ -15,7 +15,7 @@ lastUpdated: "2026-12-04"
 
 This Security Policy describes the vulnerability-reporting process and security practices for the Fide desktop, mobile, and CLI applications, the web application and website at [https://fide.work](https://fide.work), and the optional Fide Connect service operated by Fide Holdings, Inc. (“Fide”, “we”, “our”, or “us”).
 
-Fide connects software running on your devices and in environments you control with coding-agent harnesses, plugins, and providers you choose. The core app and server are open source under the [MIT license](https://github.com/fide/fide/blob/main/LICENSE) at [github.com/fide/fide](https://github.com/fide/fide), so teams can inspect how agents connect to their environments and run the core software on their own infrastructure. We secure the software and infrastructure operated by Fide, but we do not control the security of your devices, environments, repositories, networks, credentials, or third-party providers. Please review the shared responsibilities below when assessing risk.
+Fide connects software running on your devices and in environments you control with coding-agent harnesses, plugins, and providers you choose. The core app and server are open source under the [MIT license](https://github.com/fide/fide/blob/main/LICENSE) at [github.com/fide/fide](https://github.com/fide/fide), alongside the open-source MCP gateway at [github.com/fide/gateway](https://github.com/fide/gateway), so teams can inspect how agents connect to their environments and run the open-source software on their own infrastructure. We secure the software and infrastructure operated by Fide, but we do not control the security of your devices, environments, repositories, networks, credentials, or third-party providers. Please review the shared responsibilities below when assessing risk.
 
 <!-- section: reporting | Reporting security issues -->
 ## Reporting Security Issues
@@ -54,9 +54,9 @@ This safe harbor does not authorize violations of law or activity outside the sc
 
 We use administrative, technical, and organizational safeguards designed for the nature of Fide and the information processed by Fide-operated services. These practices include:
 
-- **Data minimization.** Fide is designed so coding-session content and plugin secrets can remain between your clients, your environment, and the harnesses and providers you configure. We process information through Fide-operated infrastructure only when needed for a feature you enable.
+- **Data minimization.** Fide is designed so coding-session content, model provider keys, and environment plugin secrets remain between your clients, your environment, and the harnesses and providers you configure. When you enable optional Fide Connect features such as cloud sandboxes or workspace apps, accounts, and MCP connections, we store only the workspace configuration and encrypted credentials needed to operate those features.
 - **Encrypted transport.** Fide-operated network services use encrypted transport. Supported connection flows use scoped credentials and security controls designed to reduce unauthorized reuse.
-- **Credential protection.** Fide uses platform-provided protected storage for credentials and session tokens where supported. We design operational logging to avoid collecting secrets that are not needed to operate or troubleshoot our services.
+- **Credential protection.** Environment plugin secrets stay on your host using platform-provided protected storage where supported. Optional Fide Connect workspace app accounts and sandbox hosting credentials are encrypted at rest, scoped through per-user MCP connections, and never passed into model prompts or tool calls. You can revoke individual connected clients or entire connections at any time. We design operational logging to avoid collecting secrets that are not needed to operate or troubleshoot our services.
 - **Access controls.** Access to production systems and operational data is limited according to job responsibilities and protected using authentication and authorization controls.
 - **Maintenance and monitoring.** We monitor Fide-operated services for reliability and security events, review dependencies, and deploy updates and mitigations as appropriate.
 - **Established providers.** We use specialized providers for services such as authentication, hosting, and application distribution and evaluate the controls relevant to their role.

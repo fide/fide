@@ -35,13 +35,21 @@ Open **Settings → Members** to manage who belongs to the workspace:
 - **Admins:** Owners can promote a Member to **Admin** (and demote them back) under **Settings → Members**. Admins can invite people and remove Members, but only Owners can remove Admins or Owners, change roles, edit workspace settings, manage hosting, or create and delete sandboxes.
 - **Removing or leaving:** Members can leave at any time, and every workspace keeps at least one owner. Removing a member (or leaving) immediately revokes workspace access, pending invitations, and workspace CLI grants, and disconnects reachable **Shared** sandboxes (interrupting active runs they started). Offline sandboxes and **Shared** Fide Connect hosts expire within 1 hour. Rotate any shared credentials they could reach if needed. To invite a former member back, send a fresh invitation—earlier links cannot be reused.
 
+### Groups
+
+Open **Settings → Members → Groups** to organize workspace members into reusable groups for sharing workspace apps:
+
+- **Owners and Admins** can create, rename, edit membership on, and delete groups.
+- **Members** see only the groups they belong to (read-only) and can share apps they manage with those groups in **Settings → Tools → Apps** (see [Workspace apps, accounts, and connections](./tools.md#workspace-apps-accounts-and-connections)).
+- Removing someone from a group—or deleting a group—immediately removes their access to apps shared only with that group on their next MCP call.
+
 ## What a workspace shares
 
 > Access is granted per **environment**, not per project or chat. Anyone who can connect to an environment can see its projects, threads, and files. Who can send messages depends on [provider access on shared environments](./environments.md#provider-access-on-shared-environments).
 
 Each cloud sandbox and `fide connect` computer is **Personal** (only its owner can see and connect to it) or **Shared** (every member can). Both start as **Personal**, and the owner can switch at any time under **Sharing & access**; switching back to **Personal** disconnects teammates right away without restarting the environment or touching its threads and files. See [Personal and Shared access](./environments.md#personal-and-shared-access).
 
-- **Members** see and connect to their own environments and the workspace's **Shared** ones, pause or resume the sandboxes they can use, and view the workspace's default sandbox pause time in **Settings → Hosting**.
-- **Owners** additionally manage workspace details and members, connect sandbox hosting accounts, create, rename, or delete sandboxes, link computers as **Shared**, and unlink shared Fide Connect machines. They can pause, delete, or forget a member's **Personal** sandbox to manage hosting costs, without connecting to it or seeing its threads and files.
+- **Members** see and connect to their own environments and the workspace's **Shared** ones, pause or resume the sandboxes they can use, view the workspace's default sandbox pause time in **Settings → Hosting**, and use workspace apps shared with **Everyone** or a group they belong to.
+- **Owners** additionally manage workspace details, members, and groups, connect sandbox hosting accounts, create, rename, or delete sandboxes, link computers as **Shared**, and unlink shared Fide Connect machines. They can pause, delete, or forget a member's **Personal** sandbox to manage hosting costs, without connecting to it or seeing its threads and files.
 
 **Settings → Environments** lists the machines and sandboxes in the active workspace (and lets you add, connect, hide, remove, or unlink them). **Settings → Sharing & access** controls how one connected server accepts inbound connections—pairing links, authorized clients, network exposure, and tunnels. You can jump straight to it from a connected environment's `⋯` menu.
