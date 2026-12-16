@@ -40,11 +40,13 @@ import {
   areSecretFieldsComplete,
   buildSecretSubmissionFields,
   classifyGatewayAccounts,
+  collectBlockedConnectTargets,
   collectConnectTargets,
   deriveAccountStatus,
   formatAccountSubtitle,
   parseSecretFields,
   type GatewayAccountStatus,
+  type GatewayBlockedConnectTarget,
   type GatewayConnectTarget,
 } from "./gatewayAccounts.logic";
 import { GatewayAppIcon } from "./GatewayAppIcon";
@@ -72,6 +74,7 @@ export interface GatewayOAuthStartRequest {
 export interface GatewayAccountsTabProps {
   /** Optional hook so Step 2c-2 can open OAuth in a managed popup with a callback return page. */
   readonly onStartOAuth?: (request: GatewayOAuthStartRequest) => void | Promise<void>;
+  readonly onOpenAppsTab?: () => void;
 }
 
 interface DisconnectTarget {
@@ -114,15 +117,19 @@ function ConnectAccountDialog({
   onOpenChange,
   workspacePublicId,
   targets,
+  blockedTargets,
   onConnected,
   onStartOAuth,
+  onOpenAppsTab,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly workspacePublicId: string;
   readonly targets: readonly GatewayConnectTarget[];
+  readonly blockedTargets: readonly GatewayBlockedConnectTarget[];
   readonly onConnected: () => void;
   readonly onStartOAuth?: GatewayAccountsTabProps["onStartOAuth"];
+  readonly onOpenAppsTab?: GatewayAccountsTabProps["onOpenAppsTab"];
 }) {
   const [selectedTarget, setSelectedTarget] = useState<GatewayConnectTarget | null>(null);
   const [connection, setConnection] = useState<GatewayHostedAccountConnection | null>(null);
@@ -336,15 +343,13 @@ function ConnectAccountDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {connection
-              ? `Connect ${connection.provider.definition.name}`
-              : "Connect workspace account"}
+            {connection ? `Connect ${connection.provider.definition.name}` : "Connect account"}
           </DialogTitle>
           <DialogDescription>
             {connection && selectedTarget
               ? selectedTarget.scope === "app"
-                ? `Links to ${selectedTarget.appName} (${selectedTarget.requirement}) for shared workspace use.`
-                : `Connects a personal account for ${selectedTarget.appName}.`
+                ? `Shared account for ${selectedTarget.appName} (${selectedTarget.requirement}). Everyone who can use this app will use these credentials.`
+                : `Personal account for ${selectedTarget.appName}. Only you can use these credentials.`
               : "Choose an app account requirement to connect with an API key or OAuth."}
           </DialogDescription>
         </DialogHeader>
@@ -357,7 +362,7 @@ function ConnectAccountDialog({
           ) : null}
 
           {!connection ? (
-            targets.length === 0 ? (
+            targets.length === 0 && blockedTargets.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No installed workspace apps with account requirements are available to connect yet.
                 Install an app from the Apps tab first.
@@ -377,7 +382,7 @@ function ConnectAccountDialog({
                             {target.providerName}
                           </span>
                           <Badge variant="outline" size="sm">
-                            {target.scope === "app" ? "App-linked" : "Personal"}
+                            {target.scope === "app" ? "Shared" : "Personal"}
                           </Badge>
                         </div>
                         <p className="truncate text-xs text-muted-foreground">
@@ -395,6 +400,44 @@ function ConnectAccountDialog({
                     </div>
                   );
                 })}
+                {blockedTargets.map((target) => (
+                  <div
+                    key={target.key}
+                    className="flex items-start justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-medium text-muted-foreground">
+                          {target.providerName}
+                        </span>
+                        <Badge variant="outline" size="sm">
+                          Personal
+                        </Badge>
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {target.appName} · {target.requirement}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        You can manage this app, but need access to connect your own account. Share
+                        it with Everyone or a group you&apos;re in.
+                      </p>
+                    </div>
+                    {onOpenAppsTab ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0"
+                        onClick={() => {
+                          resetDialogState();
+                          onOpenChange(false);
+                          onOpenAppsTab();
+                        }}
+                      >
+                        Manage access
+                      </Button>
+                    ) : null}
+                  </div>
+                ))}
               </div>
             )
           ) : (
@@ -608,9 +651,11 @@ function ConnectAccountDialog({
 function GatewayAccountsContent({
   workspace,
   onStartOAuth,
+  onOpenAppsTab,
 }: {
   readonly workspace: FideWorkspace;
   readonly onStartOAuth?: GatewayAccountsTabProps["onStartOAuth"];
+  readonly onOpenAppsTab?: GatewayAccountsTabProps["onOpenAppsTab"];
 }) {
   const query = useGatewayQuery(workspace.publicId, gatewayAccountsAtom(workspace.publicId));
   const [connectOpen, setConnectOpen] = useState(false);
@@ -674,6 +719,8 @@ function GatewayAccountsContent({
   const catalogIcons = catalogIconsByPackage(catalog);
   const appsById = new Map(resources.apps.map((entry) => [entry.app.id, entry.app] as const));
   const connectTargets = collectConnectTargets(resources.apps);
+  const blockedTargets = collectBlockedConnectTargets(resources.apps);
+  const hasConnectDialogItems = connectTargets.length > 0 || blockedTargets.length > 0;
   const isEmpty = classified.personal.length === 0 && classified.appLinked.length === 0;
 
   return (
@@ -698,7 +745,7 @@ function GatewayAccountsContent({
         <Button
           size="sm"
           variant="outline"
-          disabled={connectTargets.length === 0}
+          disabled={!hasConnectDialogItems}
           onClick={() => setConnectOpen(true)}
         >
           <PlusIcon className="size-3.5" aria-hidden />
@@ -713,12 +760,14 @@ function GatewayAccountsContent({
             description={
               connectTargets.length > 0
                 ? "Choose an installed app requirement to add a personal or shared account."
-                : catalog.length > 0
-                  ? `Install an app from the Apps tab (${catalog.length} catalog apps available) to connect an account.`
-                  : "Install an app from the Apps tab to connect an account."
+                : blockedTargets.length > 0
+                  ? "Some installed apps need access before you can connect your own personal account."
+                  : catalog.length > 0
+                    ? `Install an app from the Apps tab (${catalog.length} catalog apps available) to connect an account.`
+                    : "Install an app from the Apps tab to connect an account."
             }
             control={
-              connectTargets.length > 0 ? (
+              hasConnectDialogItems ? (
                 <Button size="sm" onClick={() => setConnectOpen(true)}>
                   <PlusIcon className="size-3.5" aria-hidden />
                   Connect account
@@ -731,7 +780,7 @@ function GatewayAccountsContent({
         <>
           <SettingsSection
             title="Personal accounts"
-            description="Owned by you for personal use across workspace apps."
+            description="Only you can use these credentials."
           >
             {classified.personal.length === 0 ? (
               <SettingsRow
@@ -800,13 +849,13 @@ function GatewayAccountsContent({
           </SettingsSection>
 
           <SettingsSection
-            title="App-linked accounts"
-            description="Accounts bound to an app for shared workspace use."
+            title="Shared app accounts"
+            description="Bound to an app and shared with everyone who can use it."
           >
             {classified.appLinked.length === 0 ? (
               <SettingsRow
-                title="No app-linked accounts"
-                description="Shared accounts linked to workspace apps appear here."
+                title="No shared app accounts"
+                description="Shared accounts bound to workspace apps appear here."
               />
             ) : (
               classified.appLinked.map((item) => {
@@ -887,8 +936,10 @@ function GatewayAccountsContent({
         onOpenChange={setConnectOpen}
         workspacePublicId={workspace.publicId}
         targets={connectTargets}
+        blockedTargets={blockedTargets}
         onConnected={reload}
         onStartOAuth={onStartOAuth}
+        onOpenAppsTab={onOpenAppsTab}
       />
 
       <AlertDialog
@@ -932,7 +983,7 @@ function GatewayAccountsContent({
   );
 }
 
-export function GatewayAccountsTab({ onStartOAuth }: GatewayAccountsTabProps = {}) {
+export function GatewayAccountsTab({ onStartOAuth, onOpenAppsTab }: GatewayAccountsTabProps = {}) {
   return (
     <GatewayTabFrame title="Accounts" tabHash="accounts">
       {(workspace) => (
@@ -940,6 +991,7 @@ export function GatewayAccountsTab({ onStartOAuth }: GatewayAccountsTabProps = {
           key={workspace.publicId}
           workspace={workspace}
           onStartOAuth={onStartOAuth}
+          onOpenAppsTab={onOpenAppsTab}
         />
       )}
     </GatewayTabFrame>

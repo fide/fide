@@ -32,7 +32,7 @@ export function evaluateSharedEnvironmentEligibility(
     if (resource.access.audience.kind === "private") {
       return {
         eligible: false,
-        reason: `${resource.app.name} is shared with Only me.`,
+        reason: `${resource.app.name} is restricted to Only you.`,
       };
     }
     if (resource.access.audience.kind === "groups") {

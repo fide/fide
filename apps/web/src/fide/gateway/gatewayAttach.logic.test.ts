@@ -120,7 +120,7 @@ describe("gatewayAttach.logic", () => {
     expect(result.excluded.find((e) => e.connection.id === "mc_personal")?.reason).toMatch(
       /personal account/i,
     );
-    expect(result.excluded.find((e) => e.connection.id === "mc_priv")?.reason).toMatch(/Only me/i);
+    expect(result.excluded.find((e) => e.connection.id === "mc_priv")?.reason).toMatch(/Only you/i);
     expect(result.excluded.find((e) => e.connection.id === "mc_grp")?.reason).toMatch(/groups/i);
   });
 

@@ -58,6 +58,20 @@ export interface GatewayConnectTarget {
   readonly hasSecrets: boolean;
 }
 
+/**
+ * A personal (`user`-scoped) account requirement on an app the caller can manage (`canManage`)
+ * but cannot use (`!canUse`). Shown in the Connect account dialog so managers understand why
+ * they cannot connect their own account yet instead of seeing the app silently vanish.
+ */
+export interface GatewayBlockedConnectTarget {
+  readonly key: string;
+  readonly appId: string;
+  readonly appName: string;
+  readonly requirement: string;
+  readonly providerId: string;
+  readonly providerName: string;
+}
+
 export interface GatewaySecretFieldDescriptor {
   readonly name: string;
   readonly label: string;
@@ -238,6 +252,39 @@ export function collectConnectTargets(
       left.appName.localeCompare(right.appName) ||
       left.providerName.localeCompare(right.providerName) ||
       left.scope.localeCompare(right.scope),
+  );
+}
+
+/**
+ * Collects personal (`user`-scoped) account requirements on apps the caller can manage but cannot
+ * use yet.
+ */
+export function collectBlockedConnectTargets(
+  apps: readonly GatewayResourceApp[],
+): readonly GatewayBlockedConnectTarget[] {
+  const blocked: GatewayBlockedConnectTarget[] = [];
+  for (const entry of apps) {
+    if (!entry.access.canManage || entry.access.canUse) continue;
+    for (const req of extractAppAccountNeeds(entry.app)) {
+      if (req.scope !== "user") continue;
+      const authMethods = Object.values(req.definition.auth);
+      const hasOAuth = authMethods.some((method) => method.type === "oauth2");
+      const hasSecrets = authMethods.some((method) => method.type === "secrets");
+      if (!hasOAuth && !hasSecrets) continue;
+      blocked.push({
+        key: `${entry.app.id}:${req.scope}:${req.requirement}`,
+        appId: entry.app.id,
+        appName: entry.app.name,
+        requirement: req.requirement,
+        providerId: req.providerId,
+        providerName: req.providerName,
+      });
+    }
+  }
+  return blocked.toSorted(
+    (left, right) =>
+      left.appName.localeCompare(right.appName) ||
+      left.providerName.localeCompare(right.providerName),
   );
 }
 

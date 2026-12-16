@@ -838,7 +838,7 @@ function ConnectionEditorDialog({
                                 ? "Everyone"
                                 : appEntry.access.audience.kind === "groups"
                                   ? "Shared with groups"
-                                  : "Only me"}
+                                  : "Only you"}
                             </Badge>
                           </label>
 

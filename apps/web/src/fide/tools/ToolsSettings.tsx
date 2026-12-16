@@ -541,7 +541,20 @@ export function ToolsSettings({
             }}
           />
         ) : (
-          <GatewayAccountsTab />
+          <GatewayAccountsTab
+            onOpenAppsTab={() => {
+              if (isToolsSettingsRoute) {
+                void navigate({
+                  hash: "apps",
+                  replace: true,
+                  resetScroll: false,
+                  hashScrollIntoView: false,
+                });
+              } else {
+                setLocalWorkspaceTab("apps");
+              }
+            }}
+          />
         )}
       </WorkspacePageContainer>
     </div>

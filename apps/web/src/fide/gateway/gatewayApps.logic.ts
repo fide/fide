@@ -6,6 +6,8 @@ import {
   type GatewayAppAccess,
   type GatewayAppAudience,
   type GatewayCatalogEntry,
+  type GatewayGroup,
+  type GatewayGroupMember,
   type GatewayProviderDefinition,
   type GatewayResourceApp,
   type GatewayResourceDirectory,
@@ -17,7 +19,7 @@ export const GATEWAY_APP_AUDIENCE_OPTIONS: readonly {
   readonly kind: GatewayAppAudienceKind;
   readonly label: string;
 }[] = [
-  { kind: "private", label: "Only me" },
+  { kind: "private", label: "Only you" },
   { kind: "everyone", label: "Everyone" },
   { kind: "groups", label: "Selected groups" },
 ];
@@ -25,6 +27,19 @@ export const GATEWAY_APP_AUDIENCE_OPTIONS: readonly {
 export interface GatewayAppGroupRef {
   readonly id: string;
   readonly name: string;
+}
+
+export interface GatewayAppMemberRef {
+  readonly id: string;
+  readonly userId: string;
+  readonly name: string;
+  readonly email: string;
+}
+
+export interface AppAudienceDisplayContext {
+  readonly creatorUserId?: string | null;
+  readonly currentUserId?: string | null;
+  readonly members?: readonly GatewayAppMemberRef[];
 }
 
 /** The groups this user can see; `canManage` is true for owners and admins, who see every group. */
@@ -75,10 +90,38 @@ export function formatGatewayErrorSummary(error: GatewayError): string {
   return error.message;
 }
 
-export function audienceKindLabel(kind: GatewayAppAudienceKind): string {
+export function resolveAppCreatorName(
+  creatorUserId: string | null | undefined,
+  members: readonly GatewayAppMemberRef[] | undefined,
+): string | null {
+  if (!creatorUserId || !members) return null;
+  const member = members.find((item) => item.userId === creatorUserId);
+  if (!member) return null;
+  const name = member.name.trim();
+  if (name.length > 0) return name;
+  const email = member.email.trim();
+  return email.length > 0 ? email : null;
+}
+
+export function privateAudienceLabel(context?: AppAudienceDisplayContext): string {
+  if (!context || context.creatorUserId === undefined) return "Only you";
+  if (context.creatorUserId === null) return "Only creator";
+  if (context.currentUserId && context.creatorUserId === context.currentUserId) {
+    return "Only you";
+  }
+  const creatorName = resolveAppCreatorName(context.creatorUserId, context.members);
+  if (creatorName !== null) return `Only ${creatorName}`;
+  if (context.currentUserId) return "Only creator";
+  return "Only you";
+}
+
+export function audienceKindLabel(
+  kind: GatewayAppAudienceKind,
+  context?: AppAudienceDisplayContext,
+): string {
   switch (kind) {
     case "private":
-      return "Only me";
+      return privateAudienceLabel(context);
     case "everyone":
       return "Everyone";
     case "groups":
@@ -97,10 +140,11 @@ export function parseAudienceKind(value: string): GatewayAppAudienceKind | null 
 export function describeAppAudience(
   audience: GatewayAppAudience,
   groups: readonly GatewayAppGroupRef[],
+  context?: AppAudienceDisplayContext,
 ): string {
   switch (audience.kind) {
     case "private":
-      return "Only me";
+      return privateAudienceLabel(context);
     case "everyone":
       return "Everyone";
     case "groups": {
@@ -116,6 +160,67 @@ export function describeAppAudience(
       return `Groups: ${known.join(", ")}${hiddenLabel}`;
     }
   }
+}
+
+/**
+ * Warns when saving a `groups` audience would remove access for the current user or the app's
+ * creator (who gets no automatic exception under a group audience). Returns null when membership
+ * cannot be checked completely (for example when a hidden group is selected).
+ */
+export function describeGroupAccessLossWarning(input: {
+  readonly selectedGroupIds: readonly string[];
+  readonly groups: readonly Pick<GatewayGroup, "id" | "memberIds">[];
+  readonly members: readonly Pick<GatewayGroupMember, "id" | "userId" | "name" | "email">[];
+  readonly creatorUserId: string | null;
+  readonly currentUserId: string | null;
+  readonly baseAudience: GatewayAppAudience;
+  readonly baseCanUse: boolean;
+}): string | null {
+  if (input.selectedGroupIds.length === 0) return null;
+  const groupsById = new Map(input.groups.map((group) => [group.id, group] as const));
+  const coveredMemberIds = new Set<string>();
+  for (const id of input.selectedGroupIds) {
+    const group = groupsById.get(id);
+    if (group === undefined) return null;
+    for (const memberId of group.memberIds) {
+      coveredMemberIds.add(memberId);
+    }
+  }
+
+  const memberByUserId = new Map(input.members.map((member) => [member.userId, member] as const));
+  const currentMember = input.currentUserId ? memberByUserId.get(input.currentUserId) : undefined;
+  const losesSelfAccess =
+    input.baseCanUse && currentMember !== undefined && !coveredMemberIds.has(currentMember.id);
+
+  let losesCreatorAccess = false;
+  let creatorName: string | null = null;
+  if (input.creatorUserId && input.creatorUserId !== input.currentUserId) {
+    const creatorMember = memberByUserId.get(input.creatorUserId);
+    if (creatorMember !== undefined && !coveredMemberIds.has(creatorMember.id)) {
+      const creatorHadAccess =
+        input.baseAudience.kind === "private" ||
+        input.baseAudience.kind === "everyone" ||
+        input.baseAudience.groups.some((groupId) =>
+          groupsById.get(groupId)?.memberIds.includes(creatorMember.id),
+        );
+      if (creatorHadAccess) {
+        losesCreatorAccess = true;
+        creatorName =
+          creatorMember.name.trim() || creatorMember.email.trim() || "The app's creator";
+      }
+    }
+  }
+
+  if (losesSelfAccess && losesCreatorAccess && creatorName !== null) {
+    return `You and ${creatorName} are not in the selected groups and will lose access to this app.`;
+  }
+  if (losesSelfAccess) {
+    return "You are not in the selected groups and will lose access to this app.";
+  }
+  if (losesCreatorAccess && creatorName !== null) {
+    return `${creatorName} (the app's creator) is not in the selected groups and will lose access to this app.`;
+  }
+  return null;
 }
 
 export function audienceGroupIds(audience: GatewayAppAudience): readonly string[] {

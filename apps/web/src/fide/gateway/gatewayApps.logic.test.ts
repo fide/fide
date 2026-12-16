@@ -2,11 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { GatewayError } from "./gatewayClient";
 import {
+  audienceKindLabel,
   buildAppAudience,
   deriveAppStatus,
   describeAudienceSaveFailure,
   describeAppAudience,
   describeAppSource,
+  describeGroupAccessLossWarning,
   describeGroupDraftRecovery,
   filterCatalogEntries,
   listAppAccountRequirements,
@@ -14,6 +16,7 @@ import {
   parseAudienceKind,
   rebaseGroupSelection,
   rebuildGroupEditor,
+  resolveAppCreatorName,
   reviewGroupEditor,
   reviewGroupSelection,
   sameGroupSelection,
@@ -65,7 +68,7 @@ describe("gatewayApps.logic", () => {
       { id: "grp_eng", name: "Engineering" },
       { id: "grp_ops", name: "Ops" },
     ];
-    expect(describeAppAudience({ kind: "private" }, groups)).toBe("Only me");
+    expect(describeAppAudience({ kind: "private" }, groups)).toBe("Only you");
     expect(describeAppAudience({ kind: "everyone" }, groups)).toBe("Everyone");
     expect(describeAppAudience({ kind: "groups", groups: ["grp_eng", "grp_ops"] }, groups)).toBe(
       "Groups: Engineering, Ops",
@@ -77,6 +80,131 @@ describe("gatewayApps.logic", () => {
       "2 groups",
     );
     expect(describeAppAudience({ kind: "groups", groups: ["grp_x"] }, [])).toBe("1 group");
+  });
+
+  it("labels private apps by creator when viewed by someone else", () => {
+    const members = [
+      { id: "mem_1", userId: "user_1", name: "Owner", email: "owner@example.com" },
+      { id: "mem_2", userId: "user_2", name: "Chris", email: "chris@example.com" },
+      { id: "mem_3", userId: "user_3", name: "  ", email: "nameless@example.com" },
+    ];
+    expect(
+      describeAppAudience({ kind: "private" }, [], {
+        creatorUserId: "user_1",
+        currentUserId: "user_1",
+        members,
+      }),
+    ).toBe("Only you");
+    expect(
+      describeAppAudience({ kind: "private" }, [], {
+        creatorUserId: "user_2",
+        currentUserId: "user_1",
+        members,
+      }),
+    ).toBe("Only Chris");
+    expect(
+      audienceKindLabel("private", {
+        creatorUserId: "user_3",
+        currentUserId: "user_1",
+        members,
+      }),
+    ).toBe("Only nameless@example.com");
+    expect(
+      audienceKindLabel("private", {
+        creatorUserId: "user_departed",
+        currentUserId: "user_1",
+        members,
+      }),
+    ).toBe("Only creator");
+    expect(
+      audienceKindLabel("private", {
+        creatorUserId: null,
+        currentUserId: "user_1",
+        members,
+      }),
+    ).toBe("Only creator");
+    expect(resolveAppCreatorName("user_2", members)).toBe("Chris");
+    expect(resolveAppCreatorName("user_missing", members)).toBeNull();
+  });
+
+  it("warns when selected groups would remove access for the viewer or app creator", () => {
+    const members = [
+      { id: "mem_owner", userId: "user_owner", name: "Owner", email: "owner@example.com" },
+      { id: "mem_chris", userId: "user_chris", name: "Chris", email: "chris@example.com" },
+      { id: "mem_other", userId: "user_other", name: "Pat", email: "pat@example.com" },
+    ];
+    const groups = [
+      { id: "grp_owner", memberIds: ["mem_owner"] },
+      { id: "grp_other", memberIds: ["mem_other"] },
+      { id: "grp_both", memberIds: ["mem_owner", "mem_chris"] },
+    ];
+
+    // Owner switching Chris's private app to a group without Chris.
+    expect(
+      describeGroupAccessLossWarning({
+        selectedGroupIds: ["grp_owner"],
+        groups,
+        members,
+        creatorUserId: "user_chris",
+        currentUserId: "user_owner",
+        baseAudience: { kind: "private" },
+        baseCanUse: false,
+      }),
+    ).toBe(
+      "Chris (the app's creator) is not in the selected groups and will lose access to this app.",
+    );
+
+    // Owner switching an Everyone app created by Chris to a group containing neither of them.
+    expect(
+      describeGroupAccessLossWarning({
+        selectedGroupIds: ["grp_other"],
+        groups,
+        members,
+        creatorUserId: "user_chris",
+        currentUserId: "user_owner",
+        baseAudience: { kind: "everyone" },
+        baseCanUse: true,
+      }),
+    ).toBe("You and Chris are not in the selected groups and will lose access to this app.");
+
+    // Owner switching their own app to a group they are not in.
+    expect(
+      describeGroupAccessLossWarning({
+        selectedGroupIds: ["grp_other"],
+        groups,
+        members,
+        creatorUserId: "user_owner",
+        currentUserId: "user_owner",
+        baseAudience: { kind: "private" },
+        baseCanUse: true,
+      }),
+    ).toBe("You are not in the selected groups and will lose access to this app.");
+
+    // Both included -> no warning.
+    expect(
+      describeGroupAccessLossWarning({
+        selectedGroupIds: ["grp_both"],
+        groups,
+        members,
+        creatorUserId: "user_chris",
+        currentUserId: "user_owner",
+        baseAudience: { kind: "private" },
+        baseCanUse: false,
+      }),
+    ).toBeNull();
+
+    // Unknown/hidden group selected -> do not guess.
+    expect(
+      describeGroupAccessLossWarning({
+        selectedGroupIds: ["grp_hidden"],
+        groups,
+        members,
+        creatorUserId: "user_chris",
+        currentUserId: "user_owner",
+        baseAudience: { kind: "private" },
+        baseCanUse: false,
+      }),
+    ).toBeNull();
   });
 
   it("builds audience payloads and requires at least one group", () => {

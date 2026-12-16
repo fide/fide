@@ -1,4 +1,5 @@
 import type { FideWorkspace } from "@fide-work/auth";
+import { useFideSession } from "@fide-work/auth/react";
 import { Link } from "@tanstack/react-router";
 import { GlobeIcon, KeyRoundIcon, PlayIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -46,12 +47,14 @@ import {
   describeAppAudience,
   describeAudienceSaveFailure,
   describeAppSource,
+  describeGroupAccessLossWarning,
   filterCatalogEntries,
   formatGatewayErrorSummary,
   listAppAccountRequirements,
   GATEWAY_APP_AUDIENCE_OPTIONS,
   parseAudienceKind,
   rebuildGroupEditor,
+  resolveAppCreatorName,
   reviewGroupEditor,
   sameGroupSelection,
   sortGatewayApps,
@@ -871,6 +874,7 @@ function AppGroupsEditor({
   seesAllGroups,
   selected,
   review,
+  accessLossWarning,
   error,
   saving,
   unchanged,
@@ -884,6 +888,7 @@ function AppGroupsEditor({
   readonly seesAllGroups: boolean;
   readonly selected: readonly string[];
   readonly review: GroupSelectionReview;
+  readonly accessLossWarning: string | null;
   readonly error: string | null;
   readonly saving: boolean;
   readonly unchanged: boolean;
@@ -954,6 +959,9 @@ function AppGroupsEditor({
           so only a workspace owner or admin can change its groups.
         </p>
       ) : null}
+      {groupsState === "ready" && accessLossWarning ? (
+        <p className="text-xs text-warning-foreground">{accessLossWarning}</p>
+      ) : null}
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}
@@ -984,6 +992,8 @@ function AppGroupsEditor({
 }
 
 function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }) {
+  const session = useFideSession();
+  const currentUserId = session.data?.user.id ?? null;
   const query = useGatewayQuery(workspace.publicId, gatewayDirectoryAtom(workspace.publicId));
   // Access saved here, shown until the cache holds a newer revision than the one it replaced.
   const [accessOverrides, setAccessOverrides] = useState<
@@ -1002,6 +1012,7 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
   const [uninstallError, setUninstallError] = useState<string | null>(null);
   const reload = query.refresh;
   const groupRefs = groupsQuery.data?.groups ?? [];
+  const groupMembers = groupsQuery.data?.members ?? [];
   const groupsState =
     groupsQuery.data !== null ? "ready" : groupsQuery.error !== null ? "error" : "loading";
   // The groups view's `canManage` is true for owners and admins, who see every group.
@@ -1039,7 +1050,11 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
     toastManager.add({
       type: "success",
       title: `Updated ${entry.app.name} access`,
-      description: describeAppAudience(updatedAccess.audience, groupRefs),
+      description: describeAppAudience(updatedAccess.audience, groupRefs, {
+        creatorUserId: updatedAccess.creator,
+        currentUserId,
+        members: groupMembers,
+      }),
     });
     return null;
   };
@@ -1268,19 +1283,46 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
         >
           {apps.map((entry) => {
             const status = deriveAppStatus(entry.app);
-            const audienceText = describeAppAudience(entry.access.audience, groupRefs);
+            const audienceContext = {
+              creatorUserId: entry.access.creator,
+              currentUserId,
+              members: groupMembers,
+            };
+            const audienceText = describeAppAudience(
+              entry.access.audience,
+              groupRefs,
+              audienceContext,
+            );
             const editableAudience = entry.access.canManage;
             const editor =
               editableAudience && groupEditor?.appId === entry.app.id ? groupEditor : null;
             const source = describeAppSource(entry.app);
+            const creatorName =
+              entry.access.creator && entry.access.creator !== currentUserId
+                ? resolveAppCreatorName(entry.access.creator, groupMembers)
+                : null;
             const bound = summarizeBoundAccounts(entry);
-            const metaParts = [source, bound.summary].filter((part): part is string =>
-              Boolean(part),
-            );
+            const metaParts = [
+              source,
+              creatorName ? `Added by ${creatorName}` : null,
+              bound.summary,
+            ].filter((part): part is string => Boolean(part));
             const isUpdatingAccess = accessPendingAppId === entry.app.id;
             const editorReview =
               editor !== null && groupsQuery.data !== null
                 ? reviewGroupEditor(editor, groupsQuery.data)
+                : null;
+            const accessLossWarning =
+              editor !== null && groupsQuery.data !== null
+                ? describeGroupAccessLossWarning({
+                    selectedGroupIds: editor.selected,
+                    groups: groupsQuery.data.groups,
+                    members: groupsQuery.data.members,
+                    creatorUserId: entry.access.creator,
+                    currentUserId,
+                    baseAudience: editor.baseAudience,
+                    baseCanUse: entry.access.canUse,
+                  })
                 : null;
             const isActivating = activatingAppId === entry.app.id;
 
@@ -1299,7 +1341,7 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
                     </Badge>
                     {entry.access.canManage && !entry.access.canUse ? (
                       <Badge variant="outline" size="sm">
-                        Manage only
+                        Can manage, can't use
                       </Badge>
                     ) : null}
                   </span>
@@ -1318,14 +1360,16 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
                         <SelectTrigger
                           size="sm"
                           aria-label={`Access for ${entry.app.name}`}
-                          className="w-36"
+                          className="w-40"
                         >
-                          <SelectValue>{audienceKindLabel(entry.access.audience.kind)}</SelectValue>
+                          <SelectValue>
+                            {audienceKindLabel(entry.access.audience.kind, audienceContext)}
+                          </SelectValue>
                         </SelectTrigger>
                         <SelectPopup>
                           {GATEWAY_APP_AUDIENCE_OPTIONS.map((option) => (
                             <SelectItem key={option.kind} value={option.kind}>
-                              {option.label}
+                              {audienceKindLabel(option.kind, audienceContext)}
                             </SelectItem>
                           ))}
                         </SelectPopup>
@@ -1402,6 +1446,7 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
                     seesAllGroups={seesAllGroups}
                     selected={editor.selected}
                     review={editorReview ?? { unavailable: [], hidden: [] }}
+                    accessLossWarning={accessLossWarning}
                     error={editor.error}
                     saving={isUpdatingAccess}
                     unchanged={
