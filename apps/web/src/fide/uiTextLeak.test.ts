@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads upstream source files to transform them.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads upstream source files to transform them.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -408,7 +408,7 @@ export function ComposerAttachmentMediaRow({
               {file.file && (
                 <>
                   <ComposerVideoThumbnail file={file.file} />
-                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-black/10" />
+                  <span className="pointer-events-none absolute inset-0 bg-linear-to-t from-black/70 via-black/10 to-black/10" />
                 </>
               )}
               <PlayIcon className="relative z-10 size-4 fill-current drop-shadow-md" />

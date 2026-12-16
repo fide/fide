@@ -141,7 +141,7 @@ describe("Fide cloud connection access", () => {
     // Wait for provisioning/relaunch to finish before attempting pairing.create.
     connections.setScope({
       ...scope,
-      environments: [{ ...scope.environments[0]!, serverStartedAt: Date.now() }],
+      environments: [{ ...scope.environments[0]!, serverStartedAt: 1_700_000_000_000 }],
     });
     expect(connections.reconnectable(selected)).toEqual([]);
     connections.setScope({

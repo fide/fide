@@ -9,25 +9,60 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readEnvironment } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom, peerLinkEnvironment } from "~/state/peerLinks";
 
+interface OpenMcpThreadViaLinkDeps {
+  readonly readEnvironment: (
+    environmentId: ScopedThreadRef["environmentId"],
+  ) =>
+    | { readonly connection: { readonly phase: string }; readonly label?: string | null }
+    | null
+    | undefined;
+  readonly offersLinkedEnvironments: (viaEnvironmentId: ScopedThreadRef["environmentId"]) => boolean;
+  readonly fetchLinkedEnvironmentNames: (
+    viaEnvironmentId: ScopedThreadRef["environmentId"],
+  ) => Promise<
+    | {
+        readonly _tag: "Success";
+        readonly value: {
+          readonly links: ReadonlyArray<{
+            readonly environmentId: ScopedThreadRef["environmentId"];
+            readonly label: string;
+          }>;
+        };
+      }
+    | { readonly _tag: string }
+  >;
+  readonly openLinkedThreadRead: typeof openLinkedThreadRead;
+}
+
+const defaultDeps: OpenMcpThreadViaLinkDeps = {
+  readEnvironment,
+  offersLinkedEnvironments: (viaEnvironmentId) =>
+    appAtomRegistry.get(offersLinkedEnvironmentsAtom(viaEnvironmentId)),
+  fetchLinkedEnvironmentNames: (viaEnvironmentId) =>
+    executeAtomQuery(
+      appAtomRegistry,
+      peerLinkEnvironment.names({ environmentId: viaEnvironmentId, input: {} }),
+      { refresh: true },
+    ),
+  openLinkedThreadRead,
+};
+
 // Only consult the source's links on a cross-environment click without a direct connection.
 export async function openMcpThreadViaLink(
   panelRef: ScopedThreadRef,
   target: ScopedThreadRef,
   navigate: ReturnType<typeof useNavigate>,
+  deps: OpenMcpThreadViaLinkDeps = defaultDeps,
 ) {
   const viaEnvironmentId = panelRef.environmentId;
   const { environmentId } = target;
   if (viaEnvironmentId === environmentId) return false;
-  const own = readEnvironment(environmentId);
+  const own = deps.readEnvironment(environmentId);
   const connected = own?.connection.phase === "connected";
   let label: string | undefined;
-  if (!connected && appAtomRegistry.get(offersLinkedEnvironmentsAtom(viaEnvironmentId))) {
-    const names = await executeAtomQuery(
-      appAtomRegistry,
-      peerLinkEnvironment.names({ environmentId: viaEnvironmentId, input: {} }),
-      { refresh: true },
-    );
-    if (names._tag !== "Success")
+  if (!connected && deps.offersLinkedEnvironments(viaEnvironmentId)) {
+    const names = await deps.fetchLinkedEnvironmentNames(viaEnvironmentId);
+    if (names._tag !== "Success" || !("value" in names))
       throw new McpAppHostRefusal({ message: "Could not check linked environments." });
     label = names.value.links.find((link) => link.environmentId === environmentId)?.label;
   }
@@ -41,7 +76,7 @@ export async function openMcpThreadViaLink(
   if (route === "unavailable" || label === undefined) {
     throw new McpAppHostRefusal({ message: "This thread's environment is unavailable." });
   }
-  openLinkedThreadRead({
+  deps.openLinkedThreadRead({
     panelRef,
     target: { ...target, viaEnvironmentId, label: own?.label ?? label, title: null },
     intent: "primary",

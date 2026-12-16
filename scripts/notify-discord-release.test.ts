@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Fide skips the workflow test when the workflow is missing.
+// oxlint-disable effecttsgo/node-builtin-import -- Fide skips the workflow test when the workflow is missing.
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";

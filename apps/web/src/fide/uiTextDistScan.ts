@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A build-artifact check run with Node, not app code.
+// oxlint-disable effecttsgo/node-builtin-import -- A build-artifact check run with Node, not app code.
 // Lists T3 wording users could see in built client and server bundles. Run after a build:
 //   node apps/web/src/fide/uiTextDistScan.ts apps/web/dist apps/desktop/dist-electron apps/server/dist
 // Exits 1 when a bundle string leaks. Translation chunks are left out: the catalog filter
