@@ -20,6 +20,7 @@ import { mergeProjectDisabledSkills } from "@t3tools/shared/projectSettings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { RegistryContext } from "@effect/atom-react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useContext, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -29,6 +30,10 @@ import {
 } from "./FideBuiltinMcp";
 import { shouldShowBuiltInTools } from "./builtinToolsSection.logic";
 
+import { GatewayAccountsTab } from "../gateway/GatewayAccountsTab";
+import { AddWorkspaceConnectionAction } from "../gateway/GatewayAttachConnectionDialog";
+import { GatewayAppsTab } from "../gateway/GatewayAppsTab";
+import { GatewayConnectionsTab } from "../gateway/GatewayConnectionsTab";
 import { EnvironmentPluginsSection } from "../plugins/EnvironmentPluginsSection";
 import { FideCopyablePath } from "../FideCopyablePath";
 import { FideMcpServerEditor } from "../plugins/FideMcpServerEditor";
@@ -88,12 +93,9 @@ import {
 } from "./SkillEnvironments";
 import { SkillListSection, type SkillListRow } from "./SkillList";
 import { useSettingsScope } from "~/components/settings/SettingsScopeContext";
+import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { SettingsScopeSentence } from "~/components/settings/SettingsScopeSentence";
-import {
-  SettingsPageContainer,
-  SettingsRow,
-  SettingsSection,
-} from "~/components/settings/settingsLayout";
+import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { FIDE_MCP_SERVERS_SEARCH_ID } from "../settingsNav";
 import {
@@ -328,7 +330,18 @@ interface ToolsDetailModal {
 const AMBIGUOUS_TARGET_TEXT =
   "Several checkouts in scope could hold this. Pick one in the scope filter above.";
 
-/** Settings → Tools: plugins, MCP servers, and skills agents get, as tabs. */
+type WorkspaceToolsTab = "apps" | "connections" | "accounts";
+type ActiveToolsTab = ToolsTab | WorkspaceToolsTab;
+
+function parseWorkspaceToolsTab(hash: string): WorkspaceToolsTab | null {
+  const normalized = hash.replace(/^#/, "");
+  if (normalized === "apps" || normalized === "connections" || normalized === "accounts") {
+    return normalized;
+  }
+  return null;
+}
+
+/** Settings → Tools: plugins, MCP servers, skills, apps, connections, and accounts, as tabs. */
 export function ToolsSettings({
   tab = "plugins",
   selectedPlugin,
@@ -355,6 +368,22 @@ export function ToolsSettings({
   readonly onSelectSkill: SelectToolsDetail<ToolsSkillSelection>;
   readonly onTabChange: (tab: ToolsTab) => void;
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [localWorkspaceTab, setLocalWorkspaceTab] = useState<WorkspaceToolsTab | null>(null);
+  const isToolsSettingsRoute = location.pathname.endsWith("/settings/tools");
+  const hashWorkspaceTab = isToolsSettingsRoute ? parseWorkspaceToolsTab(location.hash) : null;
+  const hasEnvironmentDetail =
+    selectedPlugin !== undefined ||
+    installingPlugin === true ||
+    selectedMcp !== undefined ||
+    selectedSkill !== undefined;
+  const activeTab: ActiveToolsTab = hasEnvironmentDetail
+    ? tab
+    : (hashWorkspaceTab ?? localWorkspaceTab ?? tab);
+  const isEnvironmentTab =
+    activeTab === "plugins" || activeTab === "mcp" || activeTab === "skills";
+
   const targets = useToolsTargets();
   const failures = useMcpFailures(targets);
   const uniqueEnvironmentIds = [...new Set(targets.map((target) => target.environmentId))];
@@ -388,15 +417,36 @@ export function ToolsSettings({
         }, 0)
       : null;
 
-  // Each tab puts these at the start of its own toolbar row.
   const tabs = (
     <ToggleGroup
       aria-label="Tools"
       variant="segmented"
-      value={[tab]}
+      value={[activeTab]}
       onValueChange={(next) => {
         const value = next[0];
+        if (value === "apps" || value === "connections" || value === "accounts") {
+          if (isToolsSettingsRoute) {
+            void navigate({
+              hash: value,
+              replace: true,
+              resetScroll: false,
+              hashScrollIntoView: false,
+            });
+          } else {
+            setLocalWorkspaceTab(value);
+          }
+          return;
+        }
         if (value === "plugins" || value === "mcp" || value === "skills") {
+          setLocalWorkspaceTab(null);
+          if (isToolsSettingsRoute && hashWorkspaceTab !== null) {
+            void navigate({
+              hash: "",
+              replace: true,
+              resetScroll: false,
+              hashScrollIntoView: false,
+            });
+          }
           onTabChange(value);
         }
       }}
@@ -418,46 +468,69 @@ export function ToolsSettings({
         Skills
         {skillsCount !== null ? <TabCount count={skillsCount} /> : null}
       </Toggle>
+      <Toggle value="apps">Apps</Toggle>
+      <Toggle value="connections">Connections</Toggle>
+      <Toggle value="accounts">Accounts</Toggle>
     </ToggleGroup>
   );
   return (
-    <SettingsPageContainer scopeSentencePrefix="Tools for">
-      {tab === "plugins" ? (
-        <EnvironmentPluginsSection
-          tabs={tabs}
-          selectedPlugin={selectedPlugin}
-          {...(onSelectPlugin === undefined ? {} : { onSelectPlugin })}
-          {...(installingPlugin === undefined ? {} : { installingPlugin })}
-          {...(onInstallPlugin === undefined ? {} : { onInstallPlugin })}
-        />
-      ) : tab === "mcp" ? (
-        <McpServersPanel
-          tabs={tabs}
-          selected={selectedMcp}
-          onSelect={onSelectMcp}
-          onOpenPlugin={onSelectPlugin}
-        />
-      ) : (
-        <SkillsPanel
-          tabs={tabs}
-          selected={selectedSkill}
-          onSelect={onSelectSkill}
-          onOpenPlugin={onSelectPlugin}
-        />
-      )}
-    </SettingsPageContainer>
+    <div
+      className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
+      data-settings-page-scroll
+    >
+      <WorkspacePageContainer width="readable" className="gap-8">
+        <div className="px-3 sm:px-4">{tabs}</div>
+        {isEnvironmentTab ? <SettingsScopeSentence prefix="Tools for" /> : null}
+        {activeTab === "plugins" ? (
+          <EnvironmentPluginsSection
+            selectedPlugin={selectedPlugin}
+            {...(onSelectPlugin === undefined ? {} : { onSelectPlugin })}
+            {...(installingPlugin === undefined ? {} : { installingPlugin })}
+            {...(onInstallPlugin === undefined ? {} : { onInstallPlugin })}
+          />
+        ) : activeTab === "mcp" ? (
+          <McpServersPanel
+            selected={selectedMcp}
+            onSelect={onSelectMcp}
+            onOpenPlugin={onSelectPlugin}
+            onOpenConnectionsTab={() => {
+              if (isToolsSettingsRoute) {
+                void navigate({
+                  hash: "connections",
+                  replace: true,
+                  resetScroll: false,
+                  hashScrollIntoView: false,
+                });
+              } else {
+                setLocalWorkspaceTab("connections");
+              }
+            }}
+          />
+        ) : activeTab === "skills" ? (
+          <SkillsPanel
+            selected={selectedSkill}
+            onSelect={onSelectSkill}
+            onOpenPlugin={onSelectPlugin}
+          />
+        ) : activeTab === "apps" ? (
+          <GatewayAppsTab />
+        ) : activeTab === "connections" ? (
+          <GatewayConnectionsTab />
+        ) : (
+          <GatewayAccountsTab />
+        )}
+      </WorkspacePageContainer>
+    </div>
   );
 }
 
 // ── Skills ───────────────────────────────────────────────────────────
 
 function SkillsPanel({
-  tabs,
   selected,
   onSelect,
   onOpenPlugin,
 }: {
-  readonly tabs: ReactNode;
   readonly selected: ToolsSkillSelection | undefined;
   readonly onSelect: SelectToolsDetail<ToolsSkillSelection>;
   readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
@@ -658,7 +731,6 @@ function SkillsPanel({
         className="px-3 sm:px-4"
       >
         <div className="flex flex-wrap items-center gap-2">
-          {tabs}
           <InputGroup className="min-w-48 flex-1">
             <InputGroupAddon>
               <SearchIcon />
@@ -930,15 +1002,15 @@ interface PendingRemoval {
 }
 
 function McpServersPanel({
-  tabs,
   selected,
   onSelect,
   onOpenPlugin,
+  onOpenConnectionsTab,
 }: {
-  readonly tabs: ReactNode;
   readonly selected: ToolsMcpSelection | undefined;
   readonly onSelect: SelectToolsDetail<ToolsMcpSelection>;
   readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
+  readonly onOpenConnectionsTab: () => void;
 }) {
   const searchableSetting = useSearchableSetting();
   const { scope } = useSettingsScope();
@@ -1046,6 +1118,31 @@ function McpServersPanel({
     if (!saved) return;
     if (!row && target.projectId === null && config.transport.type === "http")
       setSignInNext({ environmentId: target.environmentId, name });
+    backToList();
+  };
+
+  const attachWorkspaceConnection = async (
+    target: ToolsTarget,
+    name: string,
+    config: McpServerConfig,
+  ) => {
+    const saved = await persist(target, ({ settings }) => {
+      if (
+        Object.hasOwn(settings.mcpServers, name) &&
+        settings.mcpServers[name]?.transport !== undefined
+      ) {
+        toastManager.add({
+          type: "error",
+          title: "The server configuration changed. Reopen it before saving.",
+        });
+        return null;
+      }
+      return { mcpServers: { [name]: config } };
+    });
+    if (!saved) return;
+    if (config.transport.type === "http") {
+      setSignInNext({ environmentId: target.environmentId, name });
+    }
     backToList();
   };
 
@@ -1273,16 +1370,20 @@ function McpServersPanel({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4">
-        {tabs}
-        {singleTarget && singleTargetCanEdit ? (
+      {singleTarget && singleTargetCanEdit ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 px-3 sm:px-4">
+          <AddWorkspaceConnectionButton
+            target={singleTarget}
+            onAttach={({ name, config }) => attachWorkspaceConnection(singleTarget, name, config)}
+            onOpenConnectionsTab={onOpenConnectionsTab}
+          />
           <AddServerButton
             environmentId={singleTarget.environmentId}
             isProjectScope={isProjectScope}
             onClick={() => open(singleTarget, { server: "new" })}
           />
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {targets.length === 0 ? (
         <SettingsSection
           {...searchableSetting(FIDE_MCP_SERVERS_SEARCH_ID)}
@@ -1305,6 +1406,10 @@ function McpServersPanel({
             signInNext={signInNext?.environmentId === target.environmentId ? signInNext.name : null}
             onSignInNextHandled={() => setSignInNext(null)}
             onAdd={() => open(target, { server: "new" })}
+            onAttachWorkspaceConnection={({ name, config }) =>
+              attachWorkspaceConnection(target, name, config)
+            }
+            onOpenConnectionsTab={onOpenConnectionsTab}
             onReset={(row) => dropEntry(target, row)}
             onEnabledChange={(row, enabled) => setEnabled(target, row, enabled)}
             onInspect={(row) =>
@@ -1373,6 +1478,49 @@ function McpServersPanel({
         {detail?.node}
       </FideToolsDialog>
     </>
+  );
+}
+
+function environmentMcpServerNamesAndUrls(settings: ToolsSettingsSnapshot | undefined): {
+  readonly takenNames: ReadonlySet<string>;
+  readonly existingUrls: ReadonlySet<string>;
+} {
+  const mcpServers = settings?.mcpServers ?? {};
+  const takenNames = new Set<string>();
+  const existingUrls = new Set<string>();
+  for (const [name, config] of Object.entries(mcpServers)) {
+    takenNames.add(name);
+    if (config.transport.type === "http") {
+      existingUrls.add(config.transport.url);
+    }
+  }
+  return { takenNames, existingUrls };
+}
+
+function AddWorkspaceConnectionButton({
+  target,
+  onAttach,
+  onOpenConnectionsTab,
+}: {
+  readonly target: ToolsTarget;
+  readonly onAttach: (server: { name: string; config: McpServerConfig }) => Promise<void>;
+  readonly onOpenConnectionsTab: () => void;
+}) {
+  const policy = useManagedPolicy(target.environmentId);
+  const lockedReason = policy?.lockedSettings.includes("mcpServers")
+    ? `Managed by ${policy.organization}.`
+    : undefined;
+  const { takenNames, existingUrls } = environmentMcpServerNamesAndUrls(target.settings);
+  return (
+    <AddWorkspaceConnectionAction
+      environmentId={target.environmentId}
+      environmentLabel={target.label}
+      disabledReason={lockedReason}
+      existingUrls={existingUrls}
+      takenNames={takenNames}
+      onAttach={onAttach}
+      onOpenConnectionsTab={onOpenConnectionsTab}
+    />
   );
 }
 
@@ -1454,6 +1602,8 @@ function McpTargetSection({
   signInNext,
   onSignInNextHandled,
   onAdd,
+  onAttachWorkspaceConnection,
+  onOpenConnectionsTab,
   onReset,
   onEnabledChange,
   onInspect,
@@ -1471,6 +1621,11 @@ function McpTargetSection({
   readonly signInNext: string | null;
   readonly onSignInNextHandled: () => void;
   readonly onAdd: () => void;
+  readonly onAttachWorkspaceConnection: (server: {
+    name: string;
+    config: McpServerConfig;
+  }) => Promise<void>;
+  readonly onOpenConnectionsTab: () => void;
   readonly onReset: (row: McpServerRow) => void;
   readonly onEnabledChange: (row: McpServerRow, enabled: boolean) => void;
   readonly onInspect: (row: McpServerRow) => void;
@@ -1479,7 +1634,7 @@ function McpTargetSection({
   readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
 }) {
   const hasBuiltin = shouldShowBuiltInTools(target.environment);
-  const gateway = useFideGatewayServers(target.environmentId, !isProjectScope);
+  const gateway = useFideGatewayServers(target.environmentId, true);
   const policy = useManagedPolicy(target.environmentId);
   const managedNotice = policy && `Managed by ${policy.organization}.`;
   const lockedReason = (name: string) =>
@@ -1499,11 +1654,18 @@ function McpTargetSection({
   const inheritedRows = isProjectScope ? rows.filter((row) => row.origin !== "project") : [];
 
   const addButton = canEditServers ? (
-    <AddServerButton
-      environmentId={target.environmentId}
-      isProjectScope={isProjectScope}
-      onClick={onAdd}
-    />
+    <div className="flex flex-wrap items-center gap-2">
+      <AddWorkspaceConnectionButton
+        target={target}
+        onAttach={onAttachWorkspaceConnection}
+        onOpenConnectionsTab={onOpenConnectionsTab}
+      />
+      <AddServerButton
+        environmentId={target.environmentId}
+        isProjectScope={isProjectScope}
+        onClick={onAdd}
+      />
+    </div>
   ) : undefined;
 
   const ownSection = (
@@ -1590,6 +1752,10 @@ function McpTargetSection({
             key={row.name}
             environmentId={target.environmentId}
             row={row}
+            gatewayServer={gateway.byName.get(row.name)}
+            signInNext={signInNext === row.name}
+            onSignInNextHandled={onSignInNextHandled}
+            onRecheck={gateway.refresh}
             canSwitch={canSwitchServers}
             onEnabledChange={(enabled) => onEnabledChange(row, enabled)}
             onInspect={() => onInspect(row)}

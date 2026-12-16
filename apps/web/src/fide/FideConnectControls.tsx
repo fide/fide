@@ -75,7 +75,11 @@ import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { workspaceConnections } from "./cloudConnectionState";
 import { type AccessMode, cloudApi, cloudErrorMessage } from "./convexApi";
-import { ACCESS_MODE_LABELS, FideAccessModeToggle } from "./FideAccessModeChoice";
+import {
+  ACCESS_MODE_LABELS,
+  FideAccessModeToggle,
+  SHARED_MCP_WARNING,
+} from "./FideAccessModeChoice";
 import {
   useFideCloudSandbox,
   useFideCloudSandboxConnecting,
@@ -585,7 +589,7 @@ function FideAccessModeSwitcher({
       if (confirmed !== true) return;
     } else if (mode === "shared") {
       const confirmed = await requestConfirmDialog(
-        `Make ${name} Shared?\nAll current and future workspace members will be able to connect, and unrestricted agents can reach files and credentials available to this ${subject}'s OS user. Use team credentials here and keep private accounts on Personal environments.`,
+        `Make ${name} Shared?\nAll current and future workspace members will be able to connect, and unrestricted agents can reach files and credentials available to this ${subject}'s OS user. ${SHARED_MCP_WARNING} Use team credentials here and keep private accounts on Personal environments.`,
       );
       if (confirmed !== true) return;
     }
@@ -606,6 +610,7 @@ function FideAccessModeSwitcher({
             {value === "personal" && sharedBlockedReason !== null
               ? ` ${sharedBlockedReason}`
               : null}
+            {value === "shared" ? <span className="mt-1 block">{SHARED_MCP_WARNING}</span> : null}
           </>
         )
       }

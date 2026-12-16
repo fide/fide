@@ -1,0 +1,243 @@
+import type { FideWorkspace } from "@fide-work/auth";
+import { useFideSession } from "@fide-work/auth/react";
+import { useConvexAuth } from "convex/react";
+import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import { Button } from "~/components/ui/button";
+import { isElectron } from "~/env";
+import { ensureLocalApi } from "~/localApi";
+import { fideCloudOrigin } from "../cloudConfig";
+import { fideCloudAuth } from "../FideCloudProvider";
+import { FideWelcomeDialog } from "../FideWelcomeDialog";
+import { useFideActiveWorkspace } from "../useFideActiveWorkspace";
+import { prefixWorkspacePath } from "../workspaceUrl";
+import type { GatewayError } from "./gatewayClient";
+
+export type GatewayTabHash = "apps" | "connections" | "accounts";
+
+function isDesktopAppRuntime(): boolean {
+  return isElectron || (typeof window !== "undefined" && window.location.protocol === "fide:");
+}
+
+function buildWebToolsUrl(workspaceSlug: string | null, tabHash: GatewayTabHash): string | null {
+  try {
+    const origin = fideCloudOrigin();
+    const path = workspaceSlug
+      ? prefixWorkspacePath("/settings/tools", workspaceSlug)
+      : "/settings/tools";
+    return `${origin}${path}#${tabHash}`;
+  } catch {
+    return null;
+  }
+}
+
+export function GatewayErrorState({
+  title,
+  error,
+  onRetry,
+  unauthenticatedNoun = "workspace tools",
+}: {
+  readonly title: string;
+  readonly error: GatewayError;
+  readonly onRetry: () => void;
+  readonly unauthenticatedNoun?: string;
+}) {
+  const [signingIn, setSigningIn] = useState(false);
+
+  if (error.kind === "unauthenticated") {
+    return (
+      <>
+        <SettingsSection title={title}>
+          <SettingsRow
+            title="Session expired"
+            description={`Your Fide session expired. Sign in again to manage ${unauthenticatedNoun}.`}
+            control={
+              <div className="flex items-center gap-2">
+                {fideCloudAuth ? (
+                  <Button size="sm" onClick={() => setSigningIn(true)}>
+                    Sign in again
+                  </Button>
+                ) : null}
+                <Button size="sm" variant="outline" onClick={onRetry}>
+                  <RefreshCwIcon className="size-3.5" aria-hidden />
+                  Retry
+                </Button>
+              </div>
+            }
+          />
+        </SettingsSection>
+        {fideCloudAuth ? <FideWelcomeDialog open={signingIn} onOpenChange={setSigningIn} /> : null}
+      </>
+    );
+  }
+
+  if (error.kind === "unavailable") {
+    return (
+      <SettingsSection title={title}>
+        <SettingsRow
+          title="Workspace tools unavailable"
+          description={error.message}
+          control={
+            <Button size="sm" variant="outline" onClick={onRetry}>
+              <RefreshCwIcon className="size-3.5" aria-hidden />
+              Retry
+            </Button>
+          }
+        />
+      </SettingsSection>
+    );
+  }
+
+  const heading =
+    error.kind === "drift"
+      ? "Gateway response mismatch"
+      : error.kind === "forbidden"
+        ? "Permission denied"
+        : "Could not load workspace tools";
+
+  return (
+    <SettingsSection title={title}>
+      <SettingsRow
+        title={heading}
+        description={error.message}
+        control={
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            <RefreshCwIcon className="size-3.5" aria-hidden />
+            Retry
+          </Button>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+function DesktopBrowserFallback({
+  title,
+  tabHash,
+  workspaceSlug,
+}: {
+  readonly title: string;
+  readonly tabHash: GatewayTabHash;
+  readonly workspaceSlug: string | null;
+}) {
+  const url = buildWebToolsUrl(workspaceSlug, tabHash);
+  return (
+    <SettingsSection title={title}>
+      <SettingsRow
+        title={`Manage ${title.toLowerCase()} in your browser`}
+        description="Workspace apps, accounts, and connections are managed in the Fide web app."
+        control={
+          url ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void ensureLocalApi().shell.openExternal(url).catch(() => undefined)}
+            >
+              Manage in browser
+              <ExternalLinkIcon className="size-3.5" aria-hidden />
+            </Button>
+          ) : null
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+function SignedOutPrompt({
+  title,
+  canSignIn,
+}: {
+  readonly title: string;
+  readonly canSignIn: boolean;
+}) {
+  const [signingIn, setSigningIn] = useState(false);
+  return (
+    <>
+      <SettingsSection title={title}>
+        <SettingsRow
+          title="Sign in to Fide to connect apps across environments"
+          description="Connect workspace accounts, install hosted apps, and create scoped MCP connections."
+          control={
+            canSignIn ? (
+              <Button size="sm" onClick={() => setSigningIn(true)}>
+                Sign in with Fide
+              </Button>
+            ) : null
+          }
+        />
+      </SettingsSection>
+      {canSignIn ? <FideWelcomeDialog open={signingIn} onOpenChange={setSigningIn} /> : null}
+    </>
+  );
+}
+
+function GatewayTabFrameInner({
+  title,
+  tabHash,
+  children,
+}: {
+  readonly title: string;
+  readonly tabHash: GatewayTabHash;
+  readonly children: (workspace: FideWorkspace) => ReactNode;
+}) {
+  const session = useFideSession();
+  const convex = useConvexAuth();
+  const { workspaces, workspace } = useFideActiveWorkspace();
+
+  if (isDesktopAppRuntime()) {
+    return (
+      <DesktopBrowserFallback
+        title={title}
+        tabHash={tabHash}
+        workspaceSlug={workspace?.slug ?? null}
+      />
+    );
+  }
+
+  if (
+    session.isPending ||
+    (session.data && convex.isLoading) ||
+    (session.data && convex.isAuthenticated && workspaces === undefined)
+  ) {
+    return (
+      <SettingsSection title={title}>
+        <SettingsRow title="Checking your Fide workspace…" />
+      </SettingsSection>
+    );
+  }
+
+  if (!session.data || !convex.isAuthenticated || !workspace) {
+    return <SignedOutPrompt title={title} canSignIn />;
+  }
+
+  return children(workspace);
+}
+
+/**
+ * Shared guard for workspace gateway tabs (`Apps`, `Connections`, `Accounts`).
+ * Prevents gateway fetches when signed out, without an active workspace, or on desktop (`fide://app`).
+ */
+export function GatewayTabFrame({
+  title,
+  tabHash,
+  children,
+}: {
+  readonly title: string;
+  readonly tabHash: GatewayTabHash;
+  readonly children: (workspace: FideWorkspace) => ReactNode;
+}) {
+  if (!fideCloudAuth) {
+    if (isDesktopAppRuntime()) {
+      return <DesktopBrowserFallback title={title} tabHash={tabHash} workspaceSlug={null} />;
+    }
+    return <SignedOutPrompt title={title} canSignIn={false} />;
+  }
+
+  return (
+    <GatewayTabFrameInner title={title} tabHash={tabHash}>
+      {children}
+    </GatewayTabFrameInner>
+  );
+}

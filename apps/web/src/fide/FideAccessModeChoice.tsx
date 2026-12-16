@@ -107,6 +107,9 @@ export function FideAccessModeToggle({
   );
 }
 
+export const SHARED_MCP_WARNING =
+  "Teammates with access to a Shared environment can use its authenticated MCP servers and tools.";
+
 const SHARED_PROVIDER_NOTES = {
   machine:
     "Every current and future workspace member can connect to a Shared machine, and unrestricted agents can reach files and saved credentials available to its OS user. Use team credentials here and keep private accounts on Personal environments. Teammates can only run direct turns with a Console API key, Amazon Bedrock, or Google Vertex configured on this machine; as the owner you can still use your own OAuth login.",
@@ -139,11 +142,12 @@ export function FideSharedCredentialWarning({
 /** What teammates can run on a Shared environment, shown while Shared is chosen. */
 export function FideSharedProviderNote({ subject }: { readonly subject: "machine" | "sandbox" }) {
   return (
-    <p
+    <div
       role="note"
-      className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+      className="space-y-1.5 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
     >
-      {SHARED_PROVIDER_NOTES[subject]}
-    </p>
+      <p>{SHARED_PROVIDER_NOTES[subject]}</p>
+      <p>{SHARED_MCP_WARNING}</p>
+    </div>
   );
 }

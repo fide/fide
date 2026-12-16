@@ -58,6 +58,15 @@ Set `"enabled": false` on a server to switch it off without removing it. The nam
 
 These servers come on top of any **MCP servers from plugins** (managed in [Plugins](./plugins.md)) and each agent's own config. Claude, Codex, Grok Build, OpenCode, and ACP agents (such as Kiro and Antigravity) get them. An ACP agent that doesn't support URL servers gets only command servers, plus servers Fide signed in to through the MCP gateway. OpenCode 1.x gets them only when Fide starts the OpenCode server, not one set by URL. Muse Code and Pi aren't supported yet.
 
+## Workspace apps, accounts, and connections
+
+When signed in to a Fide workspace on the web, **Settings → Tools** adds three workspace-wide tabs—**Apps**, **Connections**, and **Accounts**—so you can set up integrations once and attach scoped access to any environment without leaving Fide. In the desktop app, these tabs open the same workspace pages in your browser.
+
+- **Accounts:** Connect API-key or OAuth accounts for installed apps. Accounts can be personal (owned by you) or linked to an app for shared workspace use. OAuth sign-in opens in a popup window and refreshes your accounts automatically when it closes.
+- **Apps:** Install apps from the catalog or import a remote MCP server by URL, bind or switch an app's shared account, activate or uninstall apps, and choose who can use each app (**Only me** or **Everyone**). Apps shared with specific groups display **Shared with groups** so their audience isn't overwritten.
+- **Connections:** Create your own scoped MCP connections from the apps you can use. For each connection, choose which apps to include, which account each app runs as (an app-linked shared account or your personal account), which tools are exposed (**All tools**, **Read-only**, or specific selected tools), and the connection's tool mode (such as exposing individual app tools directly for plugin views). Copy a connection's MCP URL for external clients, edit it later, or revoke it in one click to cut off access across every client using it.
+- **Attach to an environment:** In **Settings → Tools → MCP servers**, click **Workspace connection** to pick one of your connections, add it to the selected environment (including cloud sandboxes), and sign in once via OAuth. On a **Shared** environment, Fide only offers connections whose apps are shared with **Everyone** and use shared or credential-free accounts—teammates with access to a Shared environment can use its authenticated MCP servers and tools.
+
 ## Skills
 
 On the **Skills** tab in **Settings → Tools**, Fide shows your **Project skills**, **Personal skills**, and **Skills from plugins** first, followed by built-in and agent-plugin skills grouped by agent.
