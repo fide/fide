@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
-import { PluginEditGrants } from "../fide/plugins/PluginEditGrants.ts";
+import { makeAddPluginEditRoots } from "../fide/plugins/PluginEditGrants.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -142,7 +142,7 @@ export const layerFromProjectStore: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-    const pluginEditGrants = yield* Effect.serviceOption(PluginEditGrants);
+    const addPluginEditRoots = yield* makeAddPluginEditRoots;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
@@ -180,7 +180,7 @@ export const layerFromProjectStore: Layer.Layer<
             ),
           ));
         // The turn can still run in its own cwd, as a single-folder thread does.
-        const baseWorkspace = yield* workspaceFolders
+        const workspace = yield* workspaceFolders
           .forThread({
             projectId: input.thread.projectId,
             worktreePath: input.thread.worktreePath,
@@ -191,40 +191,14 @@ export const layerFromProjectStore: Layer.Layer<
                 Effect.as(undefined),
               ),
             ),
+            Effect.flatMap((workspace) => addPluginEditRoots(input.thread.id, workspace)),
           );
-        const grantedPlugins = Option.isSome(pluginEditGrants)
-          ? yield* pluginEditGrants.value.rootsForThread(input.thread.id)
-          : [];
-        const workspace =
-          grantedPlugins.length === 0
-            ? baseWorkspace
-            : {
-                folders: [
-                  ...(baseWorkspace?.folders ?? []),
-                  ...grantedPlugins
-                    .filter((entry) => !baseWorkspace?.folders.some((f) => f.path === entry.root))
-                    .map((entry) => ({
-                      name: entry.plugin,
-                      path: entry.root,
-                      isGitRepository: false,
-                    })),
-                ],
-                extraRoots: [
-                  ...new Set([
-                    ...(baseWorkspace?.extraRoots ?? []),
-                    ...grantedPlugins.map((entry) => entry.root),
-                  ]),
-                ],
-              };
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
-          ...(workspace === undefined ||
-          (workspace.folders.length === 0 && workspace.extraRoots.length === 0)
-            ? {}
-            : { workspace }),
+          ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
         });
       }),
     });

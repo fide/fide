@@ -1,8 +1,23 @@
+import * as Console from "effect/Console";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { Flag, Prompt } from "effect/cli";
 
 import { CliUninstallError } from "../cli/uninstall.ts";
+
+export const purgeFlag = Flag.Boolean("purge").pipe(
+  Flag.withDescription(
+    "Also delete this T3 home: projects, threads, settings, sign-ins, caches, and the worktrees kept in it.",
+  ),
+  Flag.withDefault(false),
+);
+
+/** Whether `t3 uninstall` was run with `--purge`. */
+export class UninstallPurgeRequested extends Context.Service<UninstallPurgeRequested, boolean>()(
+  "t3/fide/uninstallPurge/UninstallPurgeRequested",
+) {}
 
 /**
  * The real path of `target`, or of its nearest existing ancestor with the missing tail
@@ -26,7 +41,7 @@ const canonicalPath = Effect.fn("fide.uninstall.canonical_path")(function* (
 });
 
 /** A purge deletes the whole home, so refuse a home that is, or holds, the user's home or the root. */
-export const assertPurgeableHome = Effect.fn("fide.uninstall.assert_purgeable")(function* (input: {
+const assertPurgeableHome = Effect.fn("fide.uninstall.assert_purgeable")(function* (input: {
   readonly baseDir: string;
   readonly platform: NodeJS.Platform;
   readonly environment: Readonly<Record<string, string | undefined>>;
@@ -55,12 +70,54 @@ export const assertPurgeableHome = Effect.fn("fide.uninstall.assert_purgeable")(
   }
 });
 
-/** Deletes the whole home that `assertPurgeableHome` accepted. */
-export const removePurgedHome = Effect.fn("fide.uninstall.remove_home")(function* (
-  baseDir: string,
-) {
+/**
+ * Fide's purge step of `t3 uninstall`: whether the whole home goes too, either from `--purge` or
+ * from a second prompt after the uninstall is confirmed. Every path that purges passes
+ * `assertPurgeableHome` first.
+ */
+export const prepareUninstallPurge = Effect.fn("fide.uninstall.prepare_purge")(function* (input: {
+  readonly baseDir: string;
+  readonly userdataDir: string;
+  readonly platform: NodeJS.Platform;
+  readonly environment: Readonly<Record<string, string | undefined>>;
+}) {
   const fs = yield* FileSystem.FileSystem;
-  yield* fs
-    .remove(baseDir, { recursive: true, force: true })
-    .pipe(Effect.mapError(() => new CliUninstallError({ reason: `Could not remove ${baseDir}.` })));
+  const requested = yield* UninstallPurgeRequested;
+  const homeExists = yield* fs.exists(input.baseDir).pipe(Effect.orElseSucceed(() => false));
+  if (requested) yield* assertPurgeableHome(input);
+  const planned = requested && homeExists;
+  let purge = planned;
+  return {
+    planned,
+    describe: planned
+      ? Console.log(
+          `  ${input.baseDir}, with your projects, threads, settings, sign-ins, and the worktrees kept in it`,
+        )
+      : Console.log(
+          `Your projects, threads, and settings under ${input.userdataDir} are kept. Rerun with --purge to delete them too.`,
+        ),
+    /** Asks after the uninstall itself is confirmed interactively. */
+    confirm: Effect.gen(function* () {
+      if (purge || !homeExists || input.platform === "win32") return;
+      purge = yield* Prompt.run(
+        Prompt.Confirm({
+          message: `Also delete everything in ${input.baseDir}, including your projects, threads, and settings?`,
+          initial: false,
+        }),
+      ).pipe(Effect.catchTags({ QuitError: () => Effect.succeed(false) }));
+      if (purge) yield* assertPurgeableHome(input);
+    }),
+    remove: Effect.gen(function* () {
+      if (!purge) return;
+      yield* fs
+        .remove(input.baseDir, { recursive: true, force: true })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new CliUninstallError({ reason: `Could not remove ${input.baseDir}.`, cause }),
+          ),
+        );
+      yield* Console.log(`Removed ${input.baseDir}.`);
+    }),
+  };
 });

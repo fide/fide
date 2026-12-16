@@ -18,7 +18,6 @@ import {
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
-import { FIDE_DEV_SCHEME, FIDE_SCHEME } from "@t3tools/shared/fide/appScheme";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
@@ -42,6 +41,11 @@ import {
   selectCliRuntimeExternalDependencies,
 } from "./lib/cli-external-packages.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
+import {
+  applyFideDesktopBuild,
+  FIDE_MAC_PASSKEY_SIGNING,
+  fideDesktopProductName,
+} from "./fide/desktopBuild.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
@@ -64,10 +68,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
-const DESKTOP_APP_ID = "work.fide.desktop";
-const DESKTOP_PACKAGE_NAME = "fide-desktop";
-const DESKTOP_PUBLISHER = "Fide Holdings, Inc.";
-const FIDE_MAC_PASSKEY_SIGNING = false as boolean;
+const DESKTOP_APP_ID = "com.t3tools.t3code";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -983,7 +984,6 @@ interface ResolvedBuildOptions {
 
 interface StagePackageJson {
   readonly name: string;
-  readonly productName: string;
   readonly version: string;
   readonly buildVersion: string;
   readonly t3codeCommitHash: string;
@@ -1023,7 +1023,6 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz.sha256",
-  "!apps/desktop/{resources,prod-resources}/linux/*.metainfo.xml",
   "!apps/desktop/gnome-extension",
   "!apps/desktop/gnome-extension/**/*",
 ] as const;
@@ -1115,7 +1114,6 @@ export const WSL_RUNTIME_EXTRA_RESOURCES = [
   WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE,
 ] as const;
 export const DESKTOP_EXTRA_RESOURCES = [
-  { from: "LICENSE", to: "LICENSE" },
   {
     from: "apps/desktop/prod-resources/cursor-sdk",
     to: "node_modules/@cursor",
@@ -1405,7 +1403,10 @@ export function renderMacPasskeyEntitlements(
     <true/>`
     : "";
 
-  return renderMacEntitlements(`
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
     <key>com.apple.application-identifier</key>
     <string>${escapeXml(`${configuration.teamId}.${configuration.appId}`)}</string>
     <key>com.apple.developer.team-identifier</key>
@@ -1413,15 +1414,7 @@ export function renderMacPasskeyEntitlements(
     <key>com.apple.developer.associated-domains</key>
     <array>
 ${associatedDomains}
-    </array>${keychainAccessGroups}${browserPasskeys}`);
-}
-
-// Fide uses Developer ID signing without T3's Clerk passkey entitlements.
-export function renderMacEntitlements(extraEntitlements = ""): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-  <dict>${extraEntitlements}
+    </array>${keychainAccessGroups}${browserPasskeys}
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
@@ -2895,9 +2888,11 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 }
 
 export function resolveDesktopProductName(version: string): string {
-  return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "Fide (Nightly)"
-    : (desktopPackageJson.productName ?? "Fide");
+  return fideDesktopProductName(
+    resolveDesktopUpdateChannel(version) === "nightly"
+      ? "T3 Code (Nightly)"
+      : (desktopPackageJson.productName ?? "T3 Code"),
+  );
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2910,7 +2905,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   macPasskeySigning:
     | {
         readonly entitlementsPath: string;
-        readonly provisioningProfilePath?: string | undefined;
+        readonly provisioningProfilePath: string;
       }
     | undefined,
   wslRuntimeBundled = false,
@@ -2920,7 +2915,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
-    artifactName: "Fide-${version}-${arch}.${ext}",
+    artifactName: "T3-Code-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -2989,22 +2984,23 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "Fide connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
-        NSCalendarsUsageDescription: "Commands you run in Fide may need access to your calendars.",
+          "T3 Code connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+        NSCalendarsUsageDescription:
+          "Commands you run in T3 Code may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
-          "Commands you run in Fide may need to read and write your calendar events.",
+          "Commands you run in T3 Code may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
-          "Commands you run in Fide may need to add events to your calendars.",
+          "Commands you run in T3 Code may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "Fide captures the active window when you use the window capture shortcut.",
+          "T3 Code captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:
-          "Fide lets commands run by terminals and coding agents use the camera.",
+          "T3 Code lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "Fide lets commands run by terminals and coding agents use the microphone.",
+          "T3 Code lets commands run by terminals and coding agents use the microphone.",
         NSAppleEventsUsageDescription:
-          "Fide lets commands run by terminals and coding agents control other apps.",
+          "T3 Code lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
-          "Fide transcribes your dictation on this Mac when you choose Apple Speech.",
+          "T3 Code transcribes your dictation on this Mac when you choose Apple Speech.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
@@ -3018,8 +3014,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       },
       protocols: [
         {
-          name: "Fide",
-          schemes: [FIDE_SCHEME, FIDE_DEV_SCHEME],
+          name: "T3 Code",
+          schemes: ["t3code", "t3code-dev"],
         },
         {
           name: "Web site URL",
@@ -3027,15 +3023,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      ...(signed
-        ? { forceCodeSigning: true, sign: path.join(repoRoot, "scripts/sign-macos.ts") }
-        : {}),
+      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
-            ...(macPasskeySigning.provisioningProfilePath
-              ? { provisioningProfile: macPasskeySigning.provisioningProfilePath }
-              : {}),
+            provisioningProfile: macPasskeySigning.provisioningProfilePath,
           }
         : {}),
     };
@@ -3043,7 +3035,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 
   if (platform === "mac" && target === "dmg") {
     buildConfig.dmg = {
-      sign: signed,
       // Finder caches DMG backgrounds by volume name; give each installer its own.
       title: `${resolveDesktopProductName(version)} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
@@ -3069,15 +3060,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
       target: target === "AppImage" ? [target, "deb"] : [target],
-      executableName: DESKTOP_PACKAGE_NAME,
+      executableName: "t3code",
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: `${DESKTOP_PUBLISHER} <legal@fide.work>`,
+      maintainer: "T3 Tools <hello@t3.codes>",
       protocols: [
         {
-          name: "Fide",
-          schemes: [FIDE_SCHEME, FIDE_DEV_SCHEME],
+          name: "T3 Code",
+          schemes: ["t3code", "t3code-dev"],
         },
       ],
       desktop: {
@@ -3091,14 +3082,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     if (buildConfig.publish) {
       buildConfig.appImage = {
         artifactName:
-          updateChannel === "nightly" ? "Fide-Nightly-${arch}.${ext}" : "Fide-${arch}.${ext}",
+          updateChannel === "nightly" ? "T3-Code-Nightly-${arch}.${ext}" : "T3-Code-${arch}.${ext}",
       };
     }
     buildConfig.deb = {
       // FPM runs outside the staged app directory, so source paths must be absolute.
       fpm: [
-        `${path.join(repoRoot, "apps/desktop/resources/linux/work.fide.desktop.metainfo.xml")}=/usr/share/metainfo/work.fide.desktop.metainfo.xml`,
-        `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/${DESKTOP_PACKAGE_NAME}/copyright`,
+        `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
+        `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/t3code/copyright`,
       ],
       // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
       depends: [
@@ -4168,13 +4159,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       renderMacPasskeyEntitlements(macPasskeySigning, macWebAuthn),
     );
   }
-  const fideMacEntitlementsPath =
-    !macEntitlementsPath && options.platform === "mac" && options.signed
-      ? path.join(stageAppDir, "entitlements.mac.plist")
-      : undefined;
-  if (fideMacEntitlementsPath) {
-    yield* fs.writeFileString(fideMacEntitlementsPath, renderMacEntitlements());
-  }
 
   const stageDependencies =
     options.platform === "win"
@@ -4195,10 +4179,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
   const stagePackageJson: StagePackageJson = {
-    name: DESKTOP_PACKAGE_NAME,
-    // Electron freezes `<appName> Safe Storage` from package.json before async app.setName() runs;
-    // build.productName still controls the .app bundle name ("Fide (Beta)", etc.).
-    productName: "Fide",
+    name: "t3code",
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
@@ -4207,10 +4188,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "Fide is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
-    homepage: "https://fide.work",
-    author: DESKTOP_PUBLISHER,
+    homepage: "https://t3.codes",
+    author: "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
@@ -4224,9 +4205,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
             entitlementsPath: macEntitlementsPath,
             provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
           }
-        : fideMacEntitlementsPath
-          ? { entitlementsPath: fideMacEntitlementsPath }
-          : undefined,
+        : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
     ),
@@ -4236,8 +4215,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     },
   };
 
-  yield* fs.copyFile(path.join(repoRoot, "LICENSE"), path.join(stageAppDir, "LICENSE"));
-  const stagePackageJsonString = yield* encodeJsonString(stagePackageJson);
+  const fideStagePackageJson = yield* applyFideDesktopBuild({
+    stagePackageJson,
+    signed: options.signed,
+    repoRoot,
+    stageAppDir,
+  });
+  const stagePackageJsonString = yield* encodeJsonString(fideStagePackageJson);
   yield* fs.writeFileString(path.join(stageAppDir, "package.json"), `${stagePackageJsonString}\n`);
   const stageWorkspaceConfig = createStageWorkspaceConfig({
     platform: options.platform,

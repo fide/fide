@@ -21,7 +21,6 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import { PluginEditGrants } from "../fide/plugins/PluginEditGrants.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -278,37 +277,6 @@ it.layer(
       const allowed = yield* resolve("auto-accept-edits");
       assert.equal(allowed.runtimeMode, "auto-accept-edits");
       assert.equal(allowed.maxRuntimeMode, "auto-accept-edits");
-    }),
-  );
-});
-
-it.layer(
-  Layer.mergeAll(
-    layerWithPolicy().pipe(Layer.provide(PluginEditGrants.layer)),
-    PluginEditGrants.layer,
-  ),
-)("RuntimePolicyV2 with thread-scoped PluginEditGrants", (it) => {
-  it.effect("grants extraRoots only to the thread that requested plugin editing", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const grants = yield* PluginEditGrants;
-      const now = yield* DateTime.now;
-      const threadA = {
-        ...makeThread({ now, worktreePath: null }),
-        id: ThreadId.make("thread-edit-a"),
-      };
-      const threadB = {
-        ...makeThread({ now, worktreePath: null }),
-        id: ThreadId.make("thread-edit-b"),
-      };
-
-      yield* grants.grant(threadA.id, "dice", "/plugins/dice");
-
-      const resolvedA = yield* policy.resolve({ thread: threadA, modelSelection });
-      const resolvedB = yield* policy.resolve({ thread: threadB, modelSelection });
-
-      assert.deepEqual(resolvedA.workspace?.extraRoots, ["/elsewhere/docs", "/plugins/dice"]);
-      assert.deepEqual(resolvedB.workspace?.extraRoots, ["/elsewhere/docs"]);
     }),
   );
 });

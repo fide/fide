@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { ensureElectronRuntime } from "./ensure-electron-runtime.mjs";
+import { fideInfoPlistStrings, fideLauncherIdentity } from "../src/fide/launcherIdentity.ts";
 
 const isDevelopment = Boolean(process.env.VITE_DEV_SERVER_URL);
 const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
@@ -13,13 +14,11 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "Fide (Dev)" : "Fide (Beta)";
-const APP_BUNDLE_ID = isDevelopment
-  ? `work.fide.desktop.dev.${devBundleIdSuffix || "local"}`
-  : "work.fide.desktop";
-// Fide: the names in packages/shared/src/fide/appScheme.ts; this standalone script cannot import it.
-const APP_PROTOCOL_SCHEMES = isDevelopment ? ["fide-dev"] : ["fide"];
-const LAUNCHER_VERSION = 21;
+const { APP_DISPLAY_NAME, APP_BUNDLE_ID, APP_PROTOCOL_SCHEMES } = fideLauncherIdentity({
+  isDevelopment,
+  devBundleIdSuffix,
+});
+const LAUNCHER_VERSION = 20;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",
@@ -269,14 +268,16 @@ function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "Fide captures the active window when you use the snapshot shortcut.",
-    NSDocumentsFolderUsageDescription: "Fide reads project files you open in the desktop app.",
+      "T3 Code captures the active window when you use the snapshot shortcut.",
+    NSDocumentsFolderUsageDescription: "T3 Code reads project files you open in the desktop app.",
   };
 }
 
 function patchMainBundleInfoPlist(appBundlePath, iconPath, executableName) {
   const infoPlistPath = NodePath.join(appBundlePath, "Contents", "Info.plist");
-  for (const [key, value] of Object.entries(resolveMacBundleInfoPlistStrings(executableName))) {
+  for (const [key, value] of Object.entries(
+    fideInfoPlistStrings(resolveMacBundleInfoPlistStrings(executableName)),
+  )) {
     setPlistString(infoPlistPath, key, value);
   }
   // macOS 26 offers Messages/Mail codes in every text field unless opted out.

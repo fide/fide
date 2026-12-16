@@ -552,6 +552,10 @@
       "types": "./src/fide/i18nFilter.ts",
       "import": "./src/fide/i18nFilter.ts"
     },
+    "./fide/uiText": {
+      "types": "./src/fide/uiText.ts",
+      "import": "./src/fide/uiText.ts"
+    },
     "./fide/uiTextBuild": {
       "types": "./src/fide/uiTextBuild.ts",
       "import": "./src/fide/uiTextBuild.ts"
