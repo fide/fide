@@ -1,5 +1,6 @@
 import type { FideWorkspace } from "@fide-work/auth";
 import { useFideSession } from "@fide-work/auth/react";
+import { useAtomMount } from "@effect/atom-react";
 import { useConvexAuth } from "convex/react";
 import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -14,6 +15,7 @@ import { FideWelcomeDialog } from "../FideWelcomeDialog";
 import { useFideActiveWorkspace } from "../useFideActiveWorkspace";
 import { prefixWorkspacePath } from "../workspaceUrl";
 import type { GatewayError } from "./gatewayClient";
+import { gatewayAccountsAtom, gatewayConnectionsAtom } from "./gatewayQueries";
 
 export type GatewayTabHash = "apps" | "connections" | "accounts";
 
@@ -133,7 +135,11 @@ function DesktopBrowserFallback({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void ensureLocalApi().shell.openExternal(url).catch(() => undefined)}
+              onClick={() =>
+                void ensureLocalApi()
+                  .shell.openExternal(url)
+                  .catch(() => undefined)
+              }
             >
               Manage in browser
               <ExternalLinkIcon className="size-3.5" aria-hidden />
@@ -173,6 +179,26 @@ function SignedOutPrompt({
   );
 }
 
+type GatewayWorkspaceState =
+  | { readonly kind: "checking" }
+  | { readonly kind: "signedOut" }
+  | { readonly kind: "ready"; readonly workspace: FideWorkspace };
+
+function useGatewayWorkspace(): GatewayWorkspaceState {
+  const session = useFideSession();
+  const convex = useConvexAuth();
+  const { workspaces, workspace } = useFideActiveWorkspace();
+  if (
+    session.isPending ||
+    (session.data && convex.isLoading) ||
+    (session.data && convex.isAuthenticated && workspaces === undefined)
+  ) {
+    return { kind: "checking" };
+  }
+  if (!session.data || !convex.isAuthenticated || !workspace) return { kind: "signedOut" };
+  return { kind: "ready", workspace };
+}
+
 function GatewayTabFrameInner({
   title,
   tabHash,
@@ -182,9 +208,8 @@ function GatewayTabFrameInner({
   readonly tabHash: GatewayTabHash;
   readonly children: (workspace: FideWorkspace) => ReactNode;
 }) {
-  const session = useFideSession();
-  const convex = useConvexAuth();
-  const { workspaces, workspace } = useFideActiveWorkspace();
+  const state = useGatewayWorkspace();
+  const { workspace } = useFideActiveWorkspace();
 
   if (isDesktopAppRuntime()) {
     return (
@@ -196,11 +221,7 @@ function GatewayTabFrameInner({
     );
   }
 
-  if (
-    session.isPending ||
-    (session.data && convex.isLoading) ||
-    (session.data && convex.isAuthenticated && workspaces === undefined)
-  ) {
+  if (state.kind === "checking") {
     return (
       <SettingsSection title={title}>
         <SettingsRow title="Checking your Fide workspace…" />
@@ -208,11 +229,9 @@ function GatewayTabFrameInner({
     );
   }
 
-  if (!session.data || !convex.isAuthenticated || !workspace) {
-    return <SignedOutPrompt title={title} canSignIn />;
-  }
+  if (state.kind === "signedOut") return <SignedOutPrompt title={title} canSignIn />;
 
-  return children(workspace);
+  return children(state.workspace);
 }
 
 /**
@@ -240,4 +259,27 @@ export function GatewayTabFrame({
       {children}
     </GatewayTabFrameInner>
   );
+}
+
+function MountGatewayQueries({ workspacePublicId }: { readonly workspacePublicId: string }) {
+  // The accounts query reads the directory the Apps tab shows, so these two cover all three tabs.
+  useAtomMount(gatewayAccountsAtom(workspacePublicId));
+  useAtomMount(gatewayConnectionsAtom(workspacePublicId));
+  return null;
+}
+
+function GatewayPrefetchInner() {
+  const state = useGatewayWorkspace();
+  return state.kind === "ready" ? (
+    <MountGatewayQueries workspacePublicId={state.workspace.publicId} />
+  ) : null;
+}
+
+/**
+ * Loads the gateway tabs' data while Tools settings is open, so switching to Apps, Connections, or
+ * Accounts shows it at once. Loads nothing where those tabs fetch nothing.
+ */
+export function GatewayPrefetch() {
+  if (!fideCloudAuth || isDesktopAppRuntime()) return null;
+  return <GatewayPrefetchInner />;
 }

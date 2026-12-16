@@ -31,9 +31,15 @@ import {
 import { shouldShowBuiltInTools } from "./builtinToolsSection.logic";
 
 import { GatewayAccountsTab } from "../gateway/GatewayAccountsTab";
-import { AddWorkspaceConnectionAction } from "../gateway/GatewayAttachConnectionDialog";
+import {
+  AddWorkspaceConnectionAction,
+  type AttachEnvironmentOption,
+  AttachToEnvironmentDialog,
+} from "../gateway/GatewayAttachConnectionDialog";
+import type { WorkspaceConnectTarget } from "../gateway/gatewayAttach.logic";
 import { GatewayAppsTab } from "../gateway/GatewayAppsTab";
 import { GatewayConnectionsTab } from "../gateway/GatewayConnectionsTab";
+import { GatewayPrefetch } from "../gateway/GatewayTabFrame";
 import { EnvironmentPluginsSection } from "../plugins/EnvironmentPluginsSection";
 import { FideCopyablePath } from "../FideCopyablePath";
 import { FideMcpServerEditor } from "../plugins/FideMcpServerEditor";
@@ -53,6 +59,7 @@ import {
 import { useFidePluginCount } from "../plugins/useFidePluginCount";
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
+import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
@@ -371,6 +378,7 @@ export function ToolsSettings({
   const location = useLocation();
   const navigate = useNavigate();
   const [localWorkspaceTab, setLocalWorkspaceTab] = useState<WorkspaceToolsTab | null>(null);
+  const [pendingAttach, setPendingAttach] = useState<WorkspaceConnectTarget | null>(null);
   const isToolsSettingsRoute = location.pathname.endsWith("/settings/tools");
   const hashWorkspaceTab = isToolsSettingsRoute ? parseWorkspaceToolsTab(location.hash) : null;
   const hasEnvironmentDetail =
@@ -381,8 +389,7 @@ export function ToolsSettings({
   const activeTab: ActiveToolsTab = hasEnvironmentDetail
     ? tab
     : (hashWorkspaceTab ?? localWorkspaceTab ?? tab);
-  const isEnvironmentTab =
-    activeTab === "plugins" || activeTab === "mcp" || activeTab === "skills";
+  const isEnvironmentTab = activeTab === "plugins" || activeTab === "mcp" || activeTab === "skills";
 
   const targets = useToolsTargets();
   const failures = useMcpFailures(targets);
@@ -479,6 +486,7 @@ export function ToolsSettings({
       data-settings-page-scroll
     >
       <WorkspacePageContainer width="readable" className="gap-8">
+        <GatewayPrefetch />
         <div className="px-3 sm:px-4">{tabs}</div>
         {isEnvironmentTab ? <SettingsScopeSentence prefix="Tools for" /> : null}
         {activeTab === "plugins" ? (
@@ -493,6 +501,8 @@ export function ToolsSettings({
             selected={selectedMcp}
             onSelect={onSelectMcp}
             onOpenPlugin={onSelectPlugin}
+            pendingAttach={pendingAttach}
+            onPendingAttachHandled={() => setPendingAttach(null)}
             onOpenConnectionsTab={() => {
               if (isToolsSettingsRoute) {
                 void navigate({
@@ -515,7 +525,21 @@ export function ToolsSettings({
         ) : activeTab === "apps" ? (
           <GatewayAppsTab />
         ) : activeTab === "connections" ? (
-          <GatewayConnectionsTab />
+          <GatewayConnectionsTab
+            onAttachToEnvironment={(target) => {
+              setPendingAttach(target);
+              setLocalWorkspaceTab(null);
+              if (isToolsSettingsRoute && hashWorkspaceTab !== null) {
+                void navigate({
+                  hash: "",
+                  replace: true,
+                  resetScroll: false,
+                  hashScrollIntoView: false,
+                });
+              }
+              onTabChange("mcp");
+            }}
+          />
         ) : (
           <GatewayAccountsTab />
         )}
@@ -1006,12 +1030,17 @@ function McpServersPanel({
   onSelect,
   onOpenPlugin,
   onOpenConnectionsTab,
+  pendingAttach,
+  onPendingAttachHandled,
 }: {
   readonly selected: ToolsMcpSelection | undefined;
   readonly onSelect: SelectToolsDetail<ToolsMcpSelection>;
   readonly onOpenPlugin?: ((name: string, environmentId: EnvironmentId) => void) | undefined;
   readonly onOpenConnectionsTab: () => void;
+  readonly pendingAttach: WorkspaceConnectTarget | null;
+  readonly onPendingAttachHandled: () => void;
 }) {
+  const serverConfigs = useServerConfigs();
   const searchableSetting = useSearchableSetting();
   const { scope } = useSettingsScope();
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -1182,6 +1211,29 @@ function McpServersPanel({
     setRemoving(null);
     if (selected?.server === row.name) backToList();
   };
+
+  const attachEnvironments: AttachEnvironmentOption[] = targets.flatMap((target) => {
+    const access = accessFor(target);
+    if (!access.canWriteSettings || !access.canManageServers) return [];
+    const policy = serverConfigs.get(target.environmentId)?.managedPolicy;
+    return [
+      {
+        environmentId: target.environmentId,
+        label: target.label,
+        disabledReason: policy?.lockedSettings.includes("mcpServers")
+          ? `Managed by ${policy.organization}.`
+          : undefined,
+        ...environmentMcpServerNamesAndUrls(target.settings),
+        onAttach: ({ name, config }) => attachWorkspaceConnection(target, name, config),
+      },
+    ];
+  });
+  // Project targets can repeat an environment; attaching always writes environment settings.
+  const uniqueAttachEnvironments = attachEnvironments.filter(
+    (option, index) =>
+      attachEnvironments.findIndex((other) => other.environmentId === option.environmentId) ===
+      index,
+  );
 
   const singleTarget = !grouped ? targets[0] : undefined;
   const singleTargetCanEdit =
@@ -1474,6 +1526,11 @@ function McpServersPanel({
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
+      <AttachToEnvironmentDialog
+        target={pendingAttach}
+        environments={uniqueAttachEnvironments}
+        onClose={onPendingAttachHandled}
+      />
       <FideToolsDialog open={detail !== null} onClose={backToList} size={detail?.size ?? "lg"}>
         {detail?.node}
       </FideToolsDialog>

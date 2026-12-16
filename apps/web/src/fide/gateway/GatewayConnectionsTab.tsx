@@ -1,8 +1,9 @@
 import type { FideWorkspace } from "@fide-work/auth";
 import {
   CheckIcon,
+  ChevronDownIcon,
   CopyIcon,
-  PencilIcon,
+  Link2Icon,
   PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
@@ -34,6 +35,7 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
   Select,
@@ -44,7 +46,18 @@ import {
 } from "~/components/ui/select";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { cn } from "~/lib/utils";
+import { GatewayAppIcon } from "./GatewayAppIcon";
+import { catalogIconsByPackage, resolveAppIcon } from "./gatewayAppIcon.logic";
+import {
+  connectTargetName,
+  connectTargetUrl,
+  FULL_ACCESS_NAME,
+  fullAccessTarget,
+  type WorkspaceConnectTarget,
+} from "./gatewayAttach.logic";
 import { gatewayClient, type GatewayError } from "./gatewayClient";
+import { GatewayConnectedClients } from "./GatewayConnectedClients";
 import {
   buildAppRunTargetOptions,
   buildConnectionAppsPayload,
@@ -60,25 +73,24 @@ import {
   type ConnectionAppDraft,
   type ConnectionFormDraft,
 } from "./gatewayConnections.logic";
+import {
+  gatewayConnectedClientsAtom,
+  gatewayConnectionsAtom,
+  refreshGatewayConnectedClients,
+  useGatewayQuery,
+} from "./gatewayQueries";
 import type {
+  GatewayApp,
+  GatewayAppIcon as GatewayAppIconData,
   GatewayMcpConnection,
   GatewayResourceAccount,
   GatewayResourceApp,
-  GatewayResourceDirectory,
   GatewayRunTarget,
   GatewayToolMode,
   GatewayToolScope,
   GatewayToolSummary,
 } from "./gatewaySchemas";
 import { GatewayErrorState, GatewayTabFrame } from "./GatewayTabFrame";
-
-interface ConnectionsLoadState {
-  readonly loading: boolean;
-  readonly refreshing: boolean;
-  readonly connections: readonly GatewayMcpConnection[];
-  readonly resources: GatewayResourceDirectory | null;
-  readonly error: GatewayError | null;
-}
 
 type AppToolsState =
   | { readonly status: "loading" }
@@ -102,45 +114,6 @@ async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-async function loadGatewayConnections(
-  workspacePublicId: string,
-  signal: AbortSignal,
-): Promise<ConnectionsLoadState | null> {
-  const [connectionsResult, resourcesResult] = await Promise.all([
-    gatewayClient.listMcpConnections(workspacePublicId, { signal }),
-    gatewayClient.listResources(workspacePublicId, { signal }),
-  ]);
-  if (signal.aborted) return null;
-
-  if (!connectionsResult.ok) {
-    return {
-      loading: false,
-      refreshing: false,
-      connections: [],
-      resources: null,
-      error: connectionsResult.error,
-    };
-  }
-
-  if (!resourcesResult.ok) {
-    return {
-      loading: false,
-      refreshing: false,
-      connections: [],
-      resources: null,
-      error: resourcesResult.error,
-    };
-  }
-
-  return {
-    loading: false,
-    refreshing: false,
-    connections: connectionsResult.data,
-    resources: resourcesResult.data,
-    error: null,
-  };
 }
 
 function AppToolsPicker({
@@ -232,12 +205,7 @@ function AppToolsPicker({
             All
           </Button>
           {readOnlyNames.length > 0 ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              onClick={() => onChange(readOnlyNames)}
-            >
+            <Button type="button" size="xs" variant="ghost" onClick={() => onChange(readOnlyNames)}>
               Read-only
             </Button>
           ) : null}
@@ -334,8 +302,7 @@ function ConnectionAppConfig({
 
   const handleScopeKindChange = (kind: GatewayToolScope["kind"]) => {
     if (kind === "selected") {
-      const existingNames =
-        draft.tools.kind === "selected" ? draft.tools.names : [];
+      const existingNames = draft.tools.kind === "selected" ? draft.tools.names : [];
       onChange({ ...draft, tools: { kind: "selected", names: existingNames } });
     } else {
       onChange({ ...draft, tools: { kind } });
@@ -366,10 +333,7 @@ function ConnectionAppConfig({
               id={`gateway-run-${appEntry.app.id}-${singlePersonalChoice.id}`}
               checked={selectedTargetKeys.has(`account:${singlePersonalChoice.id}`)}
               onCheckedChange={(checked) =>
-                toggleRunTarget(
-                  { kind: "account", id: singlePersonalChoice.id },
-                  checked === true,
-                )
+                toggleRunTarget({ kind: "account", id: singlePersonalChoice.id }, checked === true)
               }
             />
             <label
@@ -393,9 +357,7 @@ function ConnectionAppConfig({
                 <Checkbox
                   id={`gateway-run-${appEntry.app.id}-app`}
                   checked={selectedTargetKeys.has("app")}
-                  onCheckedChange={(checked) =>
-                    toggleRunTarget({ kind: "app" }, checked === true)
-                  }
+                  onCheckedChange={(checked) => toggleRunTarget({ kind: "app" }, checked === true)}
                 />
                 <span>{options.appTargetLabel}</span>
               </label>
@@ -460,9 +422,7 @@ function ConnectionAppConfig({
             selectedNames={draft.tools.names}
             toolsState={toolsState}
             onRetry={onRetryTools}
-            onChange={(names) =>
-              onChange({ ...draft, tools: { kind: "selected", names } })
-            }
+            onChange={(names) => onChange({ ...draft, tools: { kind: "selected", names } })}
           />
         ) : null}
       </div>
@@ -484,6 +444,8 @@ function ConnectionEditorDialog({
   usableApps,
   accounts,
   onSaved,
+  onRevoked,
+  catalogIcons,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -492,7 +454,12 @@ function ConnectionEditorDialog({
   readonly usableApps: readonly GatewayResourceApp[];
   readonly accounts: readonly GatewayResourceAccount[];
   readonly onSaved: () => void;
+  readonly onRevoked: () => void;
+  readonly catalogIcons: ReadonlyMap<string, readonly GatewayAppIconData[]>;
 }) {
+  const [revokeOpen, setRevokeOpen] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
   const [draft, setDraft] = useState<ConnectionFormDraft>(() =>
     editingConnection
       ? connectionToDraft(editingConnection)
@@ -668,446 +635,69 @@ function ConnectionEditorDialog({
     onSaved();
   };
 
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!submitting) onOpenChange(nextOpen);
-      }}
-    >
-      <DialogPopup className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{editingConnection ? "Edit connection" : "New connection"}</DialogTitle>
-          <DialogDescription>
-            {editingConnection
-              ? "Update which apps, accounts, and tools this MCP connection can reach."
-              : "Choose which apps, accounts, and tools this MCP connection can reach."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <DialogPanel>
-          <form
-            id="gateway-connection-form"
-            className="space-y-4"
-            onSubmit={(event) => void handleSubmit(event)}
-          >
-            {submitError ? (
-              <p role="alert" className="text-xs text-destructive">
-                {submitError}
-              </p>
-            ) : null}
-
-            {editingConnection ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="gateway-connection-url">MCP URL</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="gateway-connection-url"
-                    size="sm"
-                    readOnly
-                    value={editingConnection.url}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleCopyEditingUrl()}
-                  >
-                    {copiedUrl ? (
-                      <>
-                        <CheckIcon className="size-3.5" aria-hidden />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <CopyIcon className="size-3.5" aria-hidden />
-                        Copy
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-
-            <div className="space-y-1.5">
-              <Label htmlFor="gateway-connection-name">Name *</Label>
-              <Input
-                id="gateway-connection-name"
-                size="sm"
-                required
-                maxLength={80}
-                placeholder="e.g. Read-only GitHub"
-                value={draft.name}
-                onChange={(event) => {
-                  setSubmitError(null);
-                  setDraft((prev) => ({ ...prev, name: event.target.value }));
-                }}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="gateway-connection-tool-mode">Tool mode</Label>
-              <Select
-                value={draft.toolMode}
-                onValueChange={(value) => {
-                  if (
-                    value === "optimized" ||
-                    value === "per-app" ||
-                    value === "all-tools" ||
-                    value === "legacy"
-                  ) {
-                    setDraft((prev) => ({ ...prev, toolMode: value as GatewayToolMode }));
-                  }
-                }}
-              >
-                <SelectTrigger id="gateway-connection-tool-mode" size="sm">
-                  <SelectValue>{formatToolModeLabel(draft.toolMode)}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  {TOOL_MODE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-              {selectedToolMode ? (
-                <p className="text-xs text-muted-foreground">{selectedToolMode.description}</p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-foreground">Apps</span>
-                <span className="text-xs text-muted-foreground">
-                  {draft.apps.length} selected
-                </span>
-              </div>
-
-              {unavailableSelectedApps.length > 0 ? (
-                <div className="space-y-2">
-                  {unavailableSelectedApps.map((item) => (
-                    <div
-                      key={item.appId}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          Unavailable app ({item.appId})
-                        </p>
-                        <p className="text-xs text-destructive">
-                          {validation.appIssues.get(item.appId)}
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() => handleRemoveUnavailableApp(item.appId)}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              {usableApps.length === 0 ? (
-                <div className="rounded-lg border border-border px-3 py-3">
-                  <p className="text-xs text-muted-foreground">
-                    No accessible apps are installed yet. Install an app from the Apps tab first.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {usableApps.map((appEntry) => {
-                    const appDraft = draftAppsById.get(appEntry.app.id);
-                    const checked = appDraft !== undefined;
-                    const checkboxId = `gateway-app-select-${appEntry.app.id}`;
-                    return (
-                      <div
-                        key={appEntry.app.id}
-                        className="rounded-lg border border-border px-3 py-2.5"
-                      >
-                        <label
-                          htmlFor={checkboxId}
-                          className="flex cursor-pointer items-center justify-between gap-3"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <Checkbox
-                              id={checkboxId}
-                              checked={checked}
-                              onCheckedChange={(nextChecked) =>
-                                handleToggleApp(appEntry, nextChecked === true)
-                              }
-                            />
-                            <span className="truncate text-sm font-medium text-foreground">
-                              {appEntry.app.name}
-                            </span>
-                          </div>
-                          <Badge variant="outline" size="sm">
-                            {appEntry.access.audience.kind === "everyone"
-                              ? "Everyone"
-                              : appEntry.access.audience.kind === "groups"
-                                ? "Shared with groups"
-                                : "Only me"}
-                          </Badge>
-                        </label>
-
-                        {appDraft ? (
-                          <ConnectionAppConfig
-                            appEntry={appEntry}
-                            draft={appDraft}
-                            accounts={accounts}
-                            issue={validation.appIssues.get(appEntry.app.id)}
-                            toolsState={toolsByApp.get(appEntry.app.id)}
-                            onRetryTools={() => fetchToolsForApp(appEntry.app.id, true)}
-                            onChange={handleUpdateAppDraft}
-                          />
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </form>
-        </DialogPanel>
-
-        <DialogFooter>
-          <DialogClose render={<Button size="sm" variant="outline" disabled={submitting} />}>
-            Cancel
-          </DialogClose>
-          <Button
-            size="sm"
-            type="submit"
-            form="gateway-connection-form"
-            disabled={!validation.valid || submitting}
-          >
-            {submitting
-              ? editingConnection
-                ? "Saving…"
-                : "Creating…"
-              : editingConnection
-                ? "Save changes"
-                : "Create connection"}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
-function GatewayConnectionsContent({ workspace }: { readonly workspace: FideWorkspace }) {
-  const [state, setState] = useState<ConnectionsLoadState>({
-    loading: true,
-    refreshing: false,
-    connections: [],
-    resources: null,
-    error: null,
-  });
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editingConnection, setEditingConnection] = useState<GatewayMcpConnection | null>(null);
-  const [editorSessionKey, setEditorSessionKey] = useState(0);
-  const [revokeTarget, setRevokeTarget] = useState<GatewayMcpConnection | null>(null);
-  const [revoking, setRevoking] = useState(false);
-  const [revokeError, setRevokeError] = useState<string | null>(null);
-  const [copiedConnectionId, setCopiedConnectionId] = useState<string | null>(null);
-  const activeFetchRef = useRef<AbortController | null>(null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const reload = () => {
-    activeFetchRef.current?.abort();
-    const controller = new AbortController();
-    activeFetchRef.current = controller;
-    setState((prev) => ({
-      ...prev,
-      loading: prev.resources === null,
-      refreshing: prev.resources !== null,
-      error: null,
-    }));
-    void loadGatewayConnections(workspace.publicId, controller.signal).then((next) => {
-      if (next !== null) setState(next);
-    });
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads workspace MCP connections and accessible resources from the gateway HTTP API
-  useEffect(() => {
-    const controller = new AbortController();
-    activeFetchRef.current = controller;
-    void loadGatewayConnections(workspace.publicId, controller.signal).then((next) => {
-      if (next !== null) setState(next);
-    });
-    return () => {
-      controller.abort();
-      if (activeFetchRef.current === controller) {
-        activeFetchRef.current = null;
-      }
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, [workspace.publicId]);
-
-  const openCreateDialog = () => {
-    setEditingConnection(null);
-    setEditorSessionKey((prev) => prev + 1);
-    setEditorOpen(true);
-  };
-
-  const openEditDialog = (connection: GatewayMcpConnection) => {
-    setEditingConnection(connection);
-    setEditorSessionKey((prev) => prev + 1);
-    setEditorOpen(true);
-  };
-
-  const handleCopyUrl = async (connection: GatewayMcpConnection) => {
-    const ok = await copyToClipboard(connection.url);
-    if (!ok) {
-      toastManager.add({
-        type: "error",
-        title: "Could not copy MCP URL",
-      });
-      return;
-    }
-    setCopiedConnectionId(connection.id);
-    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => {
-      setCopiedConnectionId(null);
-      copyTimerRef.current = null;
-    }, 2000);
-  };
-
   const handleConfirmRevoke = async () => {
-    if (!revokeTarget || revoking) return;
+    if (!editingConnection || revoking) return;
     setRevoking(true);
     setRevokeError(null);
-    const result = await gatewayClient.revokeMcpConnection(workspace.publicId, revokeTarget.id);
+    const result = await gatewayClient.revokeMcpConnection(workspacePublicId, editingConnection.id);
     setRevoking(false);
     if (!result.ok) {
-      const message = errorSummary(result.error);
-      setRevokeError(message);
-      toastManager.add({
-        type: "error",
-        title: "Could not revoke connection",
-        description: message,
-      });
+      setRevokeError(errorSummary(result.error));
       return;
     }
-    toastManager.add({
-      type: "success",
-      title: `Revoked "${revokeTarget.name}"`,
-    });
-    setRevokeTarget(null);
-    setRevokeError(null);
-    reload();
+    toastManager.add({ type: "success", title: `Revoked "${editingConnection.name}"` });
+    setRevokeOpen(false);
+    onOpenChange(false);
+    onRevoked();
   };
 
-  if (state.loading && state.resources === null) {
-    return (
-      <SettingsSection title="Connections">
-        <SettingsRow title="Loading workspace connections…" />
-      </SettingsSection>
-    );
-  }
-
-  if (state.error !== null) {
-    return (
-      <GatewayErrorState
-        title="Connections"
-        error={state.error}
-        onRetry={reload}
-        unauthenticatedNoun="workspace connections"
-      />
-    );
-  }
-
-  const resources = state.resources;
-  if (!resources) return null;
-
-  const usableApps = resources.apps.filter((entry) => entry.access.canUse);
-  const appsById = new Map(resources.apps.map((entry) => [entry.app.id, entry] as const));
-
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-end gap-2 px-3 sm:px-4">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="outline"
-                aria-label={state.refreshing ? "Refreshing connections" : "Refresh connections"}
-                disabled={state.refreshing}
-                onClick={reload}
-              />
-            }
-          >
-            <RefreshIcon refreshing={state.refreshing} />
-          </TooltipTrigger>
-          <TooltipPopup side="top">Refresh connections</TooltipPopup>
-        </Tooltip>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={usableApps.length === 0}
-          onClick={openCreateDialog}
-        >
-          <PlusIcon className="size-3.5" aria-hidden />
-          New connection
-        </Button>
-      </div>
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!submitting && !revoking) onOpenChange(nextOpen);
+        }}
+      >
+        <DialogPopup className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{editingConnection ? "Edit connection" : "New connection"}</DialogTitle>
+            <DialogDescription>
+              {editingConnection
+                ? "Update which apps, accounts, and tools this MCP connection can reach."
+                : "Choose which apps, accounts, and tools this MCP connection can reach."}
+            </DialogDescription>
+          </DialogHeader>
 
-      {state.connections.length === 0 ? (
-        <SettingsSection title="Connections">
-          <SettingsRow
-            title="No connections yet. Create a connection to choose which apps, accounts, and tools an environment or external MCP client can reach."
-            description={
-              usableApps.length === 0
-                ? "Install an app from the Apps tab first so you can include it in a connection."
-                : "Each connection gives an environment or external MCP client its own scoped MCP URL."
-            }
-            control={
-              usableApps.length > 0 ? (
-                <Button size="sm" onClick={openCreateDialog}>
-                  <PlusIcon className="size-3.5" aria-hidden />
-                  New connection
-                </Button>
-              ) : null
-            }
-          />
-        </SettingsSection>
-      ) : (
-        <SettingsSection
-          title="Connections"
-          description="Your scoped MCP connections in this workspace. Each connection has its own URL and tool policy."
-        >
-          {state.connections.map((connection) => {
-            const copied = copiedConnectionId === connection.id;
-            const appsSummary = summarizeConnectionApps(connection, appsById);
-            return (
-              <SettingsRow
-                key={connection.id}
-                title={
-                  <span className="inline-flex flex-wrap items-center gap-1.5">
-                    <span>{connection.name}</span>
-                    <Badge variant="outline" size="sm">
-                      {formatToolModeLabel(connection.toolMode)}
-                    </Badge>
-                    <Badge variant="success" size="sm">
-                      Active
-                    </Badge>
-                  </span>
-                }
-                description={appsSummary}
-                control={
-                  <div className="flex flex-wrap items-center gap-1.5">
+          <DialogPanel>
+            <form
+              id="gateway-connection-form"
+              className="space-y-4"
+              onSubmit={(event) => void handleSubmit(event)}
+            >
+              {submitError ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {submitError}
+                </p>
+              ) : null}
+
+              {editingConnection ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="gateway-connection-url">MCP URL</Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="gateway-connection-url"
+                      size="sm"
+                      readOnly
+                      value={editingConnection.url}
+                    />
                     <Button
+                      type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => void handleCopyUrl(connection)}
+                      onClick={() => void handleCopyEditingUrl()}
                     >
-                      {copied ? (
+                      {copiedUrl ? (
                         <>
                           <CheckIcon className="size-3.5" aria-hidden />
                           Copied
@@ -1115,65 +705,214 @@ function GatewayConnectionsContent({ workspace }: { readonly workspace: FideWork
                       ) : (
                         <>
                           <CopyIcon className="size-3.5" aria-hidden />
-                          Copy MCP URL
+                          Copy
                         </>
                       )}
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => openEditDialog(connection)}
-                    >
-                      <PencilIcon className="size-3.5" aria-hidden />
-                      Edit
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost-muted"
-                      onClick={() => {
-                        setRevokeError(null);
-                        setRevokeTarget(connection);
-                      }}
-                    >
-                      <Trash2Icon className="size-3.5" aria-hidden />
-                      Revoke
-                    </Button>
                   </div>
-                }
-              />
-            );
-          })}
-        </SettingsSection>
-      )}
+                </div>
+              ) : null}
 
-      {editorOpen ? (
-        <ConnectionEditorDialog
-          key={`${workspace.publicId}:${editingConnection?.id ?? "new"}:${editorSessionKey}`}
-          open={editorOpen}
-          onOpenChange={setEditorOpen}
-          workspacePublicId={workspace.publicId}
-          editingConnection={editingConnection}
-          usableApps={usableApps}
-          accounts={resources.accounts}
-          onSaved={reload}
-        />
-      ) : null}
+              <div className="space-y-1.5">
+                <Label htmlFor="gateway-connection-name">Name *</Label>
+                <Input
+                  id="gateway-connection-name"
+                  size="sm"
+                  required
+                  maxLength={80}
+                  placeholder="e.g. Read-only GitHub"
+                  value={draft.name}
+                  onChange={(event) => {
+                    setSubmitError(null);
+                    setDraft((prev) => ({ ...prev, name: event.target.value }));
+                  }}
+                />
+              </div>
 
+              <div className="space-y-1.5">
+                <Label htmlFor="gateway-connection-tool-mode">Tool mode</Label>
+                <Select
+                  value={draft.toolMode}
+                  onValueChange={(value) => {
+                    if (
+                      value === "optimized" ||
+                      value === "per-app" ||
+                      value === "all-tools" ||
+                      value === "legacy"
+                    ) {
+                      setDraft((prev) => ({ ...prev, toolMode: value as GatewayToolMode }));
+                    }
+                  }}
+                >
+                  <SelectTrigger id="gateway-connection-tool-mode" size="sm">
+                    <SelectValue>{formatToolModeLabel(draft.toolMode)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {TOOL_MODE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+                {selectedToolMode ? (
+                  <p className="text-xs text-muted-foreground">{selectedToolMode.description}</p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-foreground">Apps</span>
+                  <span className="text-xs text-muted-foreground">
+                    {draft.apps.length} selected
+                  </span>
+                </div>
+
+                {unavailableSelectedApps.length > 0 ? (
+                  <div className="space-y-2">
+                    {unavailableSelectedApps.map((item) => (
+                      <div
+                        key={item.appId}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            Unavailable app ({item.appId})
+                          </p>
+                          <p className="text-xs text-destructive">
+                            {validation.appIssues.get(item.appId)}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => handleRemoveUnavailableApp(item.appId)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {usableApps.length === 0 ? (
+                  <div className="rounded-lg border border-border px-3 py-3">
+                    <p className="text-xs text-muted-foreground">
+                      No accessible apps are installed yet. Install an app from the Apps tab first.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {usableApps.map((appEntry) => {
+                      const appDraft = draftAppsById.get(appEntry.app.id);
+                      const checked = appDraft !== undefined;
+                      const checkboxId = `gateway-app-select-${appEntry.app.id}`;
+                      return (
+                        <div
+                          key={appEntry.app.id}
+                          className="rounded-lg border border-border px-3 py-2.5"
+                        >
+                          <label
+                            htmlFor={checkboxId}
+                            className="flex cursor-pointer items-center justify-between gap-3"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <Checkbox
+                                id={checkboxId}
+                                checked={checked}
+                                onCheckedChange={(nextChecked) =>
+                                  handleToggleApp(appEntry, nextChecked === true)
+                                }
+                              />
+                              <GatewayAppIcon
+                                source={resolveAppIcon(appEntry.app, catalogIcons)}
+                                size="sm"
+                              />
+                              <span className="truncate text-sm font-medium text-foreground">
+                                {appEntry.app.name}
+                              </span>
+                            </div>
+                            <Badge variant="outline" size="sm">
+                              {appEntry.access.audience.kind === "everyone"
+                                ? "Everyone"
+                                : appEntry.access.audience.kind === "groups"
+                                  ? "Shared with groups"
+                                  : "Only me"}
+                            </Badge>
+                          </label>
+
+                          {appDraft ? (
+                            <ConnectionAppConfig
+                              appEntry={appEntry}
+                              draft={appDraft}
+                              accounts={accounts}
+                              issue={validation.appIssues.get(appEntry.app.id)}
+                              toolsState={toolsByApp.get(appEntry.app.id)}
+                              onRetryTools={() => fetchToolsForApp(appEntry.app.id, true)}
+                              onChange={handleUpdateAppDraft}
+                            />
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </form>
+          </DialogPanel>
+
+          <DialogFooter>
+            {editingConnection ? (
+              <Button
+                size="sm"
+                variant="ghost-muted"
+                className="sm:mr-auto"
+                disabled={submitting || revoking}
+                onClick={() => {
+                  setRevokeError(null);
+                  setRevokeOpen(true);
+                }}
+              >
+                <Trash2Icon className="size-3.5" aria-hidden />
+                Revoke connection
+              </Button>
+            ) : null}
+            <DialogClose render={<Button size="sm" variant="outline" disabled={submitting} />}>
+              Cancel
+            </DialogClose>
+            <Button
+              size="sm"
+              type="submit"
+              form="gateway-connection-form"
+              disabled={!validation.valid || submitting}
+            >
+              {submitting
+                ? editingConnection
+                  ? "Saving…"
+                  : "Creating…"
+                : editingConnection
+                  ? "Save changes"
+                  : "Create connection"}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
       <AlertDialog
-        open={revokeTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !revoking) {
-            setRevokeTarget(null);
+        open={revokeOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !revoking) {
+            setRevokeOpen(false);
             setRevokeError(null);
           }
         }}
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revoke {revokeTarget?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Revoke {editingConnection?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Revoking this connection immediately cuts off every Fide environment and external MCP
-              client using it.
+              Every Fide environment and external MCP client using this connection loses access on
+              its next call. To cut off one client only, revoke it under Connected clients.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {revokeError ? (
@@ -1195,14 +934,397 @@ function GatewayConnectionsContent({ workspace }: { readonly workspace: FideWork
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
+    </>
+  );
+}
+
+type ConnectAction = "copy" | "attach";
+
+function ConnectMenu({
+  label,
+  disabledReason,
+  onSelect,
+}: {
+  readonly label: string;
+  readonly disabledReason?: string | undefined;
+  readonly onSelect: (action: ConnectAction) => void;
+}) {
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={`Connect ${label}`}
+            disabled={disabledReason !== undefined}
+            title={disabledReason}
+          />
+        }
+      >
+        Connect
+        <ChevronDownIcon className="size-3" aria-hidden />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem onClick={() => onSelect("copy")}>
+          <CopyIcon aria-hidden />
+          Copy MCP URL
+        </MenuItem>
+        <MenuItem onClick={() => onSelect("attach")}>
+          <Link2Icon aria-hidden />
+          Attach to environment
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function AppIconStack({
+  apps,
+  catalogIcons,
+}: {
+  readonly apps: readonly GatewayApp[];
+  readonly catalogIcons: ReadonlyMap<string, readonly GatewayAppIconData[]>;
+}) {
+  const shown = apps.slice(0, 4);
+  return (
+    <span className="flex items-center -space-x-1.5">
+      {shown.map((app) => (
+        <GatewayAppIcon
+          key={app.id}
+          source={resolveAppIcon(app, catalogIcons)}
+          className="ring-2 ring-card"
+        />
+      ))}
+      {apps.length > shown.length ? (
+        <span className="inline-flex size-8 items-center justify-center rounded-lg border border-border bg-muted text-xs text-muted-foreground ring-2 ring-card">
+          +{apps.length - shown.length}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+const CARD_CLASS =
+  "relative flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4 text-left";
+
+function FullAccessCard({
+  apps,
+  catalogIcons,
+  disabledReason,
+  onConnect,
+}: {
+  readonly apps: readonly GatewayApp[];
+  readonly catalogIcons: ReadonlyMap<string, readonly GatewayAppIconData[]>;
+  readonly disabledReason: string | undefined;
+  readonly onConnect: (action: ConnectAction) => void;
+}) {
+  return (
+    <div className={CARD_CLASS}>
+      <div className="flex items-start justify-between gap-2">
+        <AppIconStack apps={apps} catalogIcons={catalogIcons} />
+        <ConnectMenu
+          label={FULL_ACCESS_NAME}
+          disabledReason={disabledReason}
+          onSelect={onConnect}
+        />
+      </div>
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-sm font-medium text-foreground">{FULL_ACCESS_NAME}</span>
+          <Badge variant="info" size="sm">
+            Default
+          </Badge>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {apps.length === 0
+            ? "No apps you can use yet."
+            : `Every app you can use: ${apps.map((app) => app.name).join(", ")}.`}
+        </p>
+        {disabledReason !== undefined ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            {disabledReason}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-export function GatewayConnectionsTab() {
+function ConnectionCard({
+  connection,
+  appsById,
+  catalogIcons,
+  onEdit,
+  onConnect,
+}: {
+  readonly connection: GatewayMcpConnection;
+  readonly appsById: ReadonlyMap<string, GatewayResourceApp>;
+  readonly catalogIcons: ReadonlyMap<string, readonly GatewayAppIconData[]>;
+  readonly onEdit: () => void;
+  readonly onConnect: (action: ConnectAction) => void;
+}) {
+  const apps = connection.policy.apps.flatMap((entry) => {
+    const app = appsById.get(entry.app)?.app;
+    return app === undefined ? [] : [app];
+  });
+  return (
+    <div className={cn(CARD_CLASS, "transition-colors hover:bg-accent/50")}>
+      <button
+        type="button"
+        aria-label={`Edit ${connection.name}`}
+        className="absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={onEdit}
+      />
+      <div className="pointer-events-none flex items-start justify-between gap-2">
+        <AppIconStack apps={apps} catalogIcons={catalogIcons} />
+        <span className="pointer-events-auto relative z-10">
+          <ConnectMenu label={connection.name} onSelect={onConnect} />
+        </span>
+      </div>
+      <div className="pointer-events-none min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate text-sm font-medium text-foreground">{connection.name}</span>
+          <Badge variant="outline" size="sm">
+            {formatToolModeLabel(connection.toolMode)}
+          </Badge>
+        </div>
+        <p className="line-clamp-2 text-xs text-muted-foreground">
+          {summarizeConnectionApps(connection, appsById)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function FullAccessDialog({
+  action,
+  workspaceName,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  readonly action: ConnectAction | null;
+  readonly workspaceName: string;
+  readonly busy: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog
+      open={action !== null}
+      onOpenChange={(open) => {
+        if (!open && !busy) onCancel();
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Connect with Full access?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Full access reaches every app you can use in {workspaceName}, and grows as apps are
+            shared with you. When the client signs in, choose {workspaceName}. Shared environments
+            can&apos;t use Full access; give them a scoped connection instead.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" disabled={busy} />}>
+            Cancel
+          </AlertDialogClose>
+          <Button disabled={busy} onClick={onConfirm}>
+            {action === "attach" ? "Choose environment" : "Copy MCP URL"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
+function GatewayConnectionsContent({
+  workspace,
+  onAttachToEnvironment,
+}: {
+  readonly workspace: FideWorkspace;
+  readonly onAttachToEnvironment: (target: WorkspaceConnectTarget) => void;
+}) {
+  const query = useGatewayQuery(workspace.publicId, gatewayConnectionsAtom(workspace.publicId));
+  const clients = useGatewayQuery(
+    workspace.publicId,
+    gatewayConnectedClientsAtom(workspace.publicId),
+  );
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingConnection, setEditingConnection] = useState<GatewayMcpConnection | null>(null);
+  const [editorSessionKey, setEditorSessionKey] = useState(0);
+  const [fullAccessAction, setFullAccessAction] = useState<ConnectAction | null>(null);
+
+  const reload = () => {
+    query.refresh();
+    refreshGatewayConnectedClients(workspace.publicId);
+  };
+
+  const openCreateDialog = () => {
+    setEditingConnection(null);
+    setEditorSessionKey((prev) => prev + 1);
+    setEditorOpen(true);
+  };
+
+  const openEditDialog = (connection: GatewayMcpConnection) => {
+    setEditingConnection(connection);
+    setEditorSessionKey((prev) => prev + 1);
+    setEditorOpen(true);
+  };
+
+  const runConnect = async (target: WorkspaceConnectTarget, action: ConnectAction) => {
+    if (action === "attach") {
+      onAttachToEnvironment(target);
+      return;
+    }
+    const ok = await copyToClipboard(connectTargetUrl(target));
+    toastManager.add(
+      ok
+        ? { type: "success", title: `Copied the MCP URL for ${connectTargetName(target)}` }
+        : { type: "error", title: "Could not copy MCP URL" },
+    );
+  };
+
+  if (query.loading) {
+    return (
+      <SettingsSection title="Connections">
+        <SettingsRow title="Loading workspace connections…" />
+      </SettingsSection>
+    );
+  }
+
+  if (query.error !== null) {
+    return (
+      <GatewayErrorState
+        title="Connections"
+        error={query.error}
+        onRetry={reload}
+        unauthenticatedNoun="workspace connections"
+      />
+    );
+  }
+
+  if (query.data === null) return null;
+  const { connections, resources, catalog } = query.data;
+
+  const usableApps = resources.apps.filter((entry) => entry.access.canUse);
+  const appsById = new Map(resources.apps.map((entry) => [entry.app.id, entry] as const));
+  const catalogIcons = catalogIconsByPackage(catalog);
+  const fullAccess = clients.data === null ? null : fullAccessTarget(clients.data.gatewayOrigin);
+  const fullAccessDisabledReason =
+    fullAccess !== null
+      ? undefined
+      : clients.error !== null
+        ? `Full access is unavailable: ${clients.error.message}`
+        : "Loading…";
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-end gap-2 px-3 sm:px-4">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="outline"
+                aria-label={query.refreshing ? "Refreshing connections" : "Refresh connections"}
+                disabled={query.refreshing}
+                onClick={reload}
+              />
+            }
+          >
+            <RefreshIcon refreshing={query.refreshing} />
+          </TooltipTrigger>
+          <TooltipPopup side="top">Refresh connections</TooltipPopup>
+        </Tooltip>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={usableApps.length === 0}
+          onClick={openCreateDialog}
+        >
+          <PlusIcon className="size-3.5" aria-hidden />
+          New connection
+        </Button>
+      </div>
+
+      <section aria-label="Connections" className="space-y-2 px-3 sm:px-4">
+        <p className="text-xs text-muted-foreground">
+          {usableApps.length === 0
+            ? "Install an app from the Apps tab first so you can include it in a connection."
+            : "Each connection has its own MCP URL and limits which apps, accounts, and tools a client can reach."}
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <FullAccessCard
+            apps={usableApps.map((entry) => entry.app)}
+            catalogIcons={catalogIcons}
+            disabledReason={fullAccessDisabledReason}
+            onConnect={setFullAccessAction}
+          />
+          {connections.map((connection) => (
+            <ConnectionCard
+              key={connection.id}
+              connection={connection}
+              appsById={appsById}
+              catalogIcons={catalogIcons}
+              onEdit={() => openEditDialog(connection)}
+              onConnect={(action) => void runConnect({ kind: "scoped", connection }, action)}
+            />
+          ))}
+        </div>
+      </section>
+
+      <GatewayConnectedClients
+        workspacePublicId={workspace.publicId}
+        query={clients}
+        onRevoked={() => refreshGatewayConnectedClients(workspace.publicId)}
+      />
+
+      {editorOpen ? (
+        <ConnectionEditorDialog
+          key={`${workspace.publicId}:${editingConnection?.id ?? "new"}:${editorSessionKey}`}
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          workspacePublicId={workspace.publicId}
+          editingConnection={editingConnection}
+          usableApps={usableApps}
+          accounts={resources.accounts}
+          onSaved={query.refresh}
+          onRevoked={reload}
+          catalogIcons={catalogIcons}
+        />
+      ) : null}
+
+      <FullAccessDialog
+        action={fullAccessAction}
+        workspaceName={workspace.name}
+        busy={false}
+        onCancel={() => setFullAccessAction(null)}
+        onConfirm={() => {
+          const action = fullAccessAction;
+          setFullAccessAction(null);
+          if (action !== null && fullAccess !== null) void runConnect(fullAccess, action);
+        }}
+      />
+    </div>
+  );
+}
+
+export function GatewayConnectionsTab({
+  onAttachToEnvironment,
+}: {
+  readonly onAttachToEnvironment: (target: WorkspaceConnectTarget) => void;
+}) {
   return (
     <GatewayTabFrame title="Connections" tabHash="connections">
-      {(workspace) => <GatewayConnectionsContent key={workspace.publicId} workspace={workspace} />}
+      {(workspace) => (
+        <GatewayConnectionsContent
+          key={workspace.publicId}
+          workspace={workspace}
+          onAttachToEnvironment={onAttachToEnvironment}
+        />
+      )}
     </GatewayTabFrame>
   );
 }

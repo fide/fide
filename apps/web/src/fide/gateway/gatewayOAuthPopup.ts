@@ -1,4 +1,4 @@
-export const FIDE_OAUTH_POPUP_COOKIE = "fide_oauth_popup";
+const FIDE_OAUTH_POPUP_COOKIE = "fide_oauth_popup";
 const POPUP_WINDOW_NAME = "fide-gateway-oauth";
 const POPUP_POLL_INTERVAL_MS = 400;
 const FOCUS_REFRESH_DEBOUNCE_MS = 500;
@@ -72,7 +72,10 @@ export interface WatchOAuthPopupOptions {
   readonly getActiveWorkspaceId: () => string | null;
   readonly onFocusRefresh: () => void;
   readonly onPopupClosed: () => void;
-  readonly win?: Pick<Window, "addEventListener" | "removeEventListener" | "setInterval" | "clearInterval">;
+  readonly win?: Pick<
+    Window,
+    "addEventListener" | "removeEventListener" | "setInterval" | "clearInterval"
+  >;
   readonly doc?: Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
   readonly now?: () => number;
 }

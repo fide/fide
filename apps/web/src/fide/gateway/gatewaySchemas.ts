@@ -260,7 +260,10 @@ export const GatewayAccountDetail = Schema.Struct({
 export type GatewayAccountDetail = typeof GatewayAccountDetail.Type;
 
 export const GatewayLinkedAccountSignIn = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("saved"), reconnectAt: Schema.NullOr(Schema.NonEmptyString) }),
+  Schema.Struct({
+    state: Schema.Literal("saved"),
+    reconnectAt: Schema.NullOr(Schema.NonEmptyString),
+  }),
   Schema.Struct({ state: Schema.Literals(["reconnect", "unavailable"]) }),
 ]);
 export type GatewayLinkedAccountSignIn = typeof GatewayLinkedAccountSignIn.Type;
@@ -476,6 +479,32 @@ export interface GatewayMcpConnectionUpdateInput {
   readonly apps: readonly GatewayConnectionApp[];
   readonly toolMode?: GatewayToolMode;
 }
+
+// The gateway calls these "connected agents": one OAuth grant per MCP client sign-in.
+export const GatewayConnectedClientAccess = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("all") }),
+  Schema.Struct({ kind: Schema.Literal("tools"), apps: Schema.Number }),
+  Schema.Struct({
+    kind: Schema.Literal("connection"),
+    connection: Schema.NonEmptyString,
+    name: Schema.NonEmptyString,
+  }),
+  Schema.Struct({ kind: Schema.Literal("api") }),
+  Schema.Struct({ kind: Schema.Literal("desktop") }),
+]);
+export type GatewayConnectedClientAccess = typeof GatewayConnectedClientAccess.Type;
+
+export const GatewayConnectedClient = Schema.Struct({
+  id: Schema.NonEmptyString,
+  name: Schema.NullOr(Schema.String),
+  icon: Schema.NullOr(Schema.String),
+  connectedAt: Schema.NonEmptyString,
+  lastActiveAt: Schema.NullOr(Schema.NonEmptyString),
+  access: GatewayConnectedClientAccess,
+  mode: Schema.optionalKey(Schema.Literals(["model", "native", "browser", "automatic"])),
+  toolMode: Schema.optionalKey(GatewayToolMode),
+});
+export type GatewayConnectedClient = typeof GatewayConnectedClient.Type;
 
 export const GatewayRemovedApp = Schema.Struct({ app: Schema.NonEmptyString });
 export const GatewayDisconnectedAccount = Schema.Struct({ account: Schema.NonEmptyString });

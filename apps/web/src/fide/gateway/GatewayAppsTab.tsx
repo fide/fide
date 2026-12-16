@@ -44,31 +44,29 @@ import {
   filterCatalogEntries,
   formatGatewayErrorSummary,
   listAppAccountRequirements,
-  mergeResourceDirectories,
   parseSimpleAudienceValue,
   sortGatewayApps,
   summarizeBoundAccounts,
   validateMcpImportInput,
   type GatewayAppStatus,
 } from "./gatewayApps.logic";
-import { gatewayClient, type GatewayError } from "./gatewayClient";
+import { GatewayAppIcon } from "./GatewayAppIcon";
+import {
+  catalogIconsByPackage,
+  resolveAppIcon,
+  resolveCatalogEntryIcon,
+} from "./gatewayAppIcon.logic";
+import { gatewayClient } from "./gatewayClient";
+import { gatewayDirectoryAtom, useGatewayQuery } from "./gatewayQueries";
 import type {
+  GatewayAppAccess,
   GatewayAppAccountLink,
   GatewayAppAccountRequirement,
   GatewayCatalogEntry,
   GatewayLinkedAccountSignIn,
   GatewayResourceApp,
-  GatewayResourceDirectory,
 } from "./gatewaySchemas";
 import { GatewayErrorState, GatewayTabFrame } from "./GatewayTabFrame";
-
-interface AppsLoadState {
-  readonly loading: boolean;
-  readonly refreshing: boolean;
-  readonly resources: GatewayResourceDirectory | null;
-  readonly catalog: readonly GatewayCatalogEntry[];
-  readonly error: GatewayError | null;
-}
 
 interface BoundAccountsLoadState {
   readonly loading: boolean;
@@ -105,66 +103,6 @@ function signInStateDisplay(signIn: GatewayLinkedAccountSignIn): {
     case "unavailable":
       return { label: "Unavailable", variant: "outline" };
   }
-}
-
-async function loadGatewayApps(
-  workspacePublicId: string,
-  signal: AbortSignal,
-): Promise<AppsLoadState | null> {
-  const [availableResult, managedResult, catalogResult] = await Promise.all([
-    gatewayClient.listResources(workspacePublicId, { view: "available", signal }),
-    gatewayClient.listResources(workspacePublicId, { view: "managed", signal }),
-    gatewayClient.listCatalog(workspacePublicId, undefined, { signal }),
-  ]);
-  if (signal.aborted) return null;
-
-  if (!availableResult.ok) {
-    return {
-      loading: false,
-      refreshing: false,
-      resources: null,
-      catalog: [],
-      error: availableResult.error,
-    };
-  }
-
-  if (
-    !managedResult.ok &&
-    (managedResult.error.kind === "unauthenticated" || managedResult.error.kind === "drift")
-  ) {
-    return {
-      loading: false,
-      refreshing: false,
-      resources: null,
-      catalog: [],
-      error: managedResult.error,
-    };
-  }
-
-  if (
-    !catalogResult.ok &&
-    (catalogResult.error.kind === "unauthenticated" || catalogResult.error.kind === "drift")
-  ) {
-    return {
-      loading: false,
-      refreshing: false,
-      resources: null,
-      catalog: [],
-      error: catalogResult.error,
-    };
-  }
-
-  const resources = managedResult.ok
-    ? mergeResourceDirectories(availableResult.data, managedResult.data)
-    : availableResult.data;
-
-  return {
-    loading: false,
-    refreshing: false,
-    resources,
-    catalog: catalogResult.ok ? catalogResult.data : [],
-    error: null,
-  };
 }
 
 async function loadAppBoundAccounts(
@@ -686,7 +624,8 @@ function InstallCatalogDialog({
                       key={entry.id}
                       className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2.5"
                     >
-                      <div className="min-w-0 space-y-1">
+                      <GatewayAppIcon source={resolveCatalogEntryIcon(entry)} />
+                      <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-sm font-medium text-foreground">
                             {entry.name}
@@ -912,13 +851,11 @@ function ImportMcpDialog({
 }
 
 function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }) {
-  const [state, setState] = useState<AppsLoadState>({
-    loading: true,
-    refreshing: false,
-    resources: null,
-    catalog: [],
-    error: null,
-  });
+  const query = useGatewayQuery(workspace.publicId, gatewayDirectoryAtom(workspace.publicId));
+  // Access saved here, shown until the cache holds a newer revision than the one it replaced.
+  const [accessOverrides, setAccessOverrides] = useState<
+    ReadonlyMap<string, { readonly fromRevision: string; readonly access: GatewayAppAccess }>
+  >(new Map());
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [importMcpOpen, setImportMcpOpen] = useState(false);
   const [boundAccountsAppId, setBoundAccountsAppId] = useState<string | null>(null);
@@ -928,29 +865,7 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
   const [uninstallTarget, setUninstallTarget] = useState<UninstallTarget | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
   const [uninstallError, setUninstallError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
-
-  const reload = () => {
-    setState((prev) => ({
-      ...prev,
-      loading: prev.resources === null,
-      refreshing: prev.resources !== null,
-      error: null,
-    }));
-    setReloadToken((token) => token + 1);
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads workspace apps and catalog from the gateway HTTP API
-  useEffect(() => {
-    if (reloadToken < 0) return;
-    const controller = new AbortController();
-    void loadGatewayApps(workspace.publicId, controller.signal).then((next) => {
-      if (next !== null) setState(next);
-    });
-    return () => {
-      controller.abort();
-    };
-  }, [workspace.publicId, reloadToken]);
+  const reload = query.refresh;
 
   const handleAudienceChange = async (entry: GatewayResourceApp, nextValue: string) => {
     // Guard against silently overwriting group sharing even if called programmatically.
@@ -982,18 +897,13 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
     }
 
     const updatedAccess = result.data;
-    setState((prev) => {
-      if (!prev.resources) return prev;
-      return {
-        ...prev,
-        resources: {
-          ...prev.resources,
-          apps: prev.resources.apps.map((item) =>
-            item.app.id === entry.app.id ? { ...item, access: updatedAccess } : item,
-          ),
-        },
-      };
-    });
+    setAccessOverrides((prev) =>
+      new Map(prev).set(entry.app.id, {
+        fromRevision: entry.access.revision,
+        access: updatedAccess,
+      }),
+    );
+    reload();
     toastManager.add({
       type: "success",
       title: `Updated ${entry.app.name} access to ${describeAppAudience(updatedAccess.audience).label}`,
@@ -1051,7 +961,7 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
     reload();
   };
 
-  if (state.loading && state.resources === null) {
+  if (query.loading) {
     return (
       <SettingsSection title="Apps">
         <SettingsRow title="Loading workspace apps…" />
@@ -1059,19 +969,29 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
     );
   }
 
-  if (state.error !== null) {
+  if (query.error !== null) {
     return (
       <GatewayErrorState
         title="Apps"
-        error={state.error}
+        error={query.error}
         onRetry={reload}
         unauthenticatedNoun="workspace apps"
       />
     );
   }
 
-  const resources = state.resources;
-  if (!resources) return null;
+  if (query.data === null) return null;
+  const { catalog } = query.data;
+  const catalogIcons = catalogIconsByPackage(catalog);
+  const resources = {
+    ...query.data.resources,
+    apps: query.data.resources.apps.map((item) => {
+      const override = accessOverrides.get(item.app.id);
+      return override?.fromRevision === item.access.revision
+        ? { ...item, access: override.access }
+        : item;
+    }),
+  };
 
   const apps = sortGatewayApps(resources.apps);
   const boundAccountsEntry =
@@ -1088,13 +1008,13 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
               <Button
                 size="icon-sm"
                 variant="outline"
-                aria-label={state.refreshing ? "Refreshing apps" : "Refresh apps"}
-                disabled={state.refreshing}
+                aria-label={query.refreshing ? "Refreshing apps" : "Refresh apps"}
+                disabled={query.refreshing}
                 onClick={reload}
               />
             }
           >
-            <RefreshIcon refreshing={state.refreshing} />
+            <RefreshIcon refreshing={query.refreshing} />
           </TooltipTrigger>
           <TooltipPopup side="top">Refresh apps</TooltipPopup>
         </Tooltip>
@@ -1119,8 +1039,8 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
           <SettingsRow
             title="No workspace apps installed yet. Install an app from the catalog or add a remote MCP server URL."
             description={
-              state.catalog.length > 0
-                ? `${state.catalog.length} catalog apps are available for ${workspace.name}.`
+              catalog.length > 0
+                ? `${catalog.length} catalog apps are available for ${workspace.name}.`
                 : `Hosted apps installed in ${workspace.name} appear here.`
             }
             control={
@@ -1159,6 +1079,7 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
                 key={entry.app.id}
                 title={
                   <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <GatewayAppIcon source={resolveAppIcon(entry.app, catalogIcons)} size="sm" />
                     <span>{entry.app.name}</span>
                     <Badge variant={appStatusBadgeVariant(status)} size="sm">
                       {status.label}
@@ -1265,7 +1186,7 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
         open={catalogOpen}
         onOpenChange={setCatalogOpen}
         workspacePublicId={workspace.publicId}
-        catalog={state.catalog}
+        catalog={catalog}
         onInstalled={reload}
       />
 

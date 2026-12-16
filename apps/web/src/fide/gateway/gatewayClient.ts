@@ -14,6 +14,7 @@ import {
   type GatewayAppAudience,
   GatewayBrowserAccountConnection,
   GatewayCatalogEntry,
+  GatewayConnectedClient,
   GatewayDisconnectedAccount,
   GatewayHostedAccountConnection,
   GatewayInventory,
@@ -30,7 +31,30 @@ import {
 } from "./gatewaySchemas";
 
 /** Same-origin Worker proxy prefix for Fide's workspace tools gateway. */
-export const FIDE_GATEWAY_PATH = "/fide/gateway";
+const FIDE_GATEWAY_PATH = "/fide/gateway";
+
+/** Set by the Worker proxy from its configured gateway origin. */
+const GATEWAY_ORIGIN_HEADER = "X-Fide-Gateway-Origin";
+
+/** An `https:` origin, or `http:` on loopback; anything else (paths, credentials) is rejected. */
+export function parseGatewayOriginHeader(raw: string | null): string | null {
+  if (raw === null) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  const scheme = parsed.protocol === "https:" || (parsed.protocol === "http:" && loopback);
+  return scheme && parsed.origin === raw ? parsed.origin : null;
+}
+
+export interface GatewayConnectedClients {
+  readonly clients: readonly GatewayConnectedClient[];
+  /** The gateway's origin, for its bare `/mcp` URL. */
+  readonly gatewayOrigin: string;
+}
 
 export type GatewayError =
   | {
@@ -152,6 +176,7 @@ function withQuery(path: string, params: Record<string, string | number | undefi
 const GatewayCatalogList = Schema.Array(GatewayCatalogEntry);
 const GatewayAppAccountLinks = Schema.Array(GatewayAppAccountLink);
 const GatewayMcpConnections = Schema.Array(GatewayMcpConnection);
+const GatewayConnectedClientList = Schema.Array(GatewayConnectedClient);
 
 export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
   const fetchImpl = clientOptions.fetch ?? globalThis.fetch.bind(globalThis);
@@ -165,7 +190,10 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
       readonly body?: unknown;
       readonly signal?: AbortSignal;
     },
-  ): Promise<{ readonly ok: true; readonly response: Response; readonly path: string } | { readonly ok: false; readonly error: GatewayError }> {
+  ): Promise<
+    | { readonly ok: true; readonly response: Response; readonly path: string }
+    | { readonly ok: false; readonly error: GatewayError }
+  > {
     const trimmedOrg = workspacePublicId.trim();
     if (!trimmedOrg) {
       return {
@@ -292,6 +320,22 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
       readonly signal?: AbortSignal;
     },
   ): Promise<GatewayResult<S["Type"]>> {
+    const decoded = await requestDecoded(workspacePublicId, subpath, schema, init);
+    return decoded.ok ? { ok: true, data: decoded.data.value } : decoded;
+  }
+
+  async function requestDecoded<S extends Schema.Top & { readonly DecodingServices: never }>(
+    workspacePublicId: string,
+    subpath: string,
+    schema: S,
+    init: {
+      readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+      readonly body?: unknown;
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<
+    GatewayResult<{ readonly value: S["Type"]; readonly response: Response; readonly path: string }>
+  > {
     const raw = await requestRaw(workspacePublicId, subpath, init);
     if (!raw.ok) return raw;
 
@@ -335,7 +379,7 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
       };
     }
 
-    return { ok: true, data: decoded.success };
+    return { ok: true, data: { value: decoded.success, response: raw.response, path: raw.path } };
   }
 
   async function requestVoid(
@@ -494,16 +538,11 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
       input: { readonly label?: string; readonly description?: string | null },
       options?: GatewayRequestOptions,
     ) =>
-      requestJson(
-        workspacePublicId,
-        `/accounts/${encodeURIComponent(accountId)}`,
-        GatewayAccount,
-        {
-          method: "PATCH",
-          body: input,
-          ...(options?.signal === undefined ? {} : { signal: options.signal }),
-        },
-      ),
+      requestJson(workspacePublicId, `/accounts/${encodeURIComponent(accountId)}`, GatewayAccount, {
+        method: "PATCH",
+        body: input,
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      }),
 
     disconnectAccount: (
       workspacePublicId: string,
@@ -742,6 +781,43 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
           ...(options?.signal === undefined ? {} : { signal: options.signal }),
         },
       ),
+
+    listConnectedClients: async (
+      workspacePublicId: string,
+      options?: GatewayRequestOptions,
+    ): Promise<GatewayResult<GatewayConnectedClients>> => {
+      const decoded = await requestDecoded(
+        workspacePublicId,
+        "/mcp-agents",
+        GatewayConnectedClientList,
+        { method: "GET", ...(options?.signal === undefined ? {} : { signal: options.signal }) },
+      );
+      if (!decoded.ok) return decoded;
+      const gatewayOrigin = parseGatewayOriginHeader(
+        decoded.data.response.headers.get(GATEWAY_ORIGIN_HEADER),
+      );
+      if (gatewayOrigin === null) {
+        return {
+          ok: false,
+          error: {
+            kind: "drift",
+            path: decoded.data.path,
+            message: `Gateway proxy response for ${decoded.data.path} has no valid ${GATEWAY_ORIGIN_HEADER} header.`,
+          },
+        };
+      }
+      return { ok: true, data: { clients: decoded.data.value, gatewayOrigin } };
+    },
+
+    revokeConnectedClient: (
+      workspacePublicId: string,
+      clientGrantId: string,
+      options?: GatewayRequestOptions,
+    ) =>
+      requestVoid(workspacePublicId, `/mcp-agents/${encodeURIComponent(clientGrantId)}/revoke`, {
+        method: "POST",
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      }),
 
     revokeMcpConnection: (
       workspacePublicId: string,

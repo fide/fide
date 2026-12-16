@@ -147,9 +147,10 @@ export function classifyGatewayAccounts(
       health: entry.health,
       usedByApps: userAppUsage.get(entry.account.id) ?? [],
     }))
-    .toSorted((left, right) =>
-      left.provider.definition.name.localeCompare(right.provider.definition.name) ||
-      left.account.label.localeCompare(right.account.label),
+    .toSorted(
+      (left, right) =>
+        left.provider.definition.name.localeCompare(right.provider.definition.name) ||
+        left.account.label.localeCompare(right.account.label),
     );
 
   const appLinked: GatewayAppLinkedAccountItem[] = [...appLinkedMap.values()].toSorted(
@@ -160,7 +161,9 @@ export function classifyGatewayAccounts(
   return { personal, appLinked };
 }
 
-export function deriveAccountStatus(health: GatewayAccountHealth | undefined): GatewayAccountStatus {
+export function deriveAccountStatus(
+  health: GatewayAccountHealth | undefined,
+): GatewayAccountStatus {
   if (!health) {
     return { label: "Connected", tone: "neutral" };
   }
@@ -307,7 +310,9 @@ function humanizeFieldName(name: string): string {
 }
 
 /** Extracts form field descriptors from a `secrets` auth method's JSON schema. */
-export function parseSecretFields(method: GatewayProviderAuthMethod): GatewaySecretFieldsSchema | null {
+export function parseSecretFields(
+  method: GatewayProviderAuthMethod,
+): GatewaySecretFieldsSchema | null {
   if (method.type !== "secrets") return null;
   const raw = method.fields;
   if (!isRecord(raw) || !isRecord(raw.properties)) return null;

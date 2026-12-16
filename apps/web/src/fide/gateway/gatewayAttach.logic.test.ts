@@ -2,7 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildWorkspaceConnectionMcpConfig,
   deriveWorkspaceConnectionServerName,
+  evaluateAttachEligibility,
   evaluateSharedEnvironmentEligibility,
+  fullAccessTarget,
   partitionConnectionsForEnvironment,
 } from "./gatewayAttach.logic";
 import type { GatewayMcpConnection, GatewayResourceApp } from "./gatewaySchemas";
@@ -181,13 +183,45 @@ describe("gatewayAttach.logic", () => {
   });
 
   it("builds an enabled HTTP MCP server config pointing to the connection URL", () => {
-    expect(buildWorkspaceConnectionMcpConfig("https://gateway.fide.work/mcp?connection=mc_1")).toEqual({
+    expect(
+      buildWorkspaceConnectionMcpConfig("https://gateway.fide.work/mcp?connection=mc_1"),
+    ).toEqual({
       enabled: true,
       transport: {
         type: "http",
         url: "https://gateway.fide.work/mcp?connection=mc_1",
         headers: [],
       },
+    });
+  });
+
+  describe("evaluateAttachEligibility", () => {
+    const byId = new Map(resourceApps.map((entry) => [entry.app.id, entry] as const));
+    const full = fullAccessTarget("https://gateway-dev.fide.work");
+
+    it("derives Full access from the proxy's gateway origin", () => {
+      expect(full).toEqual({ kind: "full", url: "https://gateway-dev.fide.work/mcp" });
+    });
+
+    it("allows anything on a Personal environment", () => {
+      expect(evaluateAttachEligibility(full, byId, false)).toEqual({ eligible: true });
+      expect(
+        evaluateAttachEligibility({ kind: "scoped", connection: personalAccountConn }, byId, false),
+      ).toEqual({ eligible: true });
+    });
+
+    it("never attaches Full access to a Shared environment", () => {
+      expect(evaluateAttachEligibility(full, byId, true).eligible).toBe(false);
+    });
+
+    it("rechecks a scoped connection against the latest app access", () => {
+      const scoped = { kind: "scoped", connection: eligibleShared } as const;
+      expect(evaluateAttachEligibility(scoped, byId, true)).toEqual({ eligible: true });
+      const narrowed = new Map(byId).set(
+        "app_gh",
+        makeResourceApp("app_gh", "GitHub", { kind: "private" }),
+      );
+      expect(evaluateAttachEligibility(scoped, narrowed, true).eligible).toBe(false);
     });
   });
 });

@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { GatewayError, GatewayResult } from "./gatewayClient";
+import { combineAccounts, combineConnections, combineDirectory } from "./gatewayQueries";
+import type {
+  GatewayAccountDetail,
+  GatewayResourceAccount,
+  GatewayResourceDirectory,
+} from "./gatewaySchemas";
+
+function makeAccount(id: string): GatewayResourceAccount {
+  return {
+    account: {
+      id,
+      provider: "github",
+      method: "oauth",
+      label: id,
+      description: null,
+      owner: "user_1",
+      createdAt: "2026-12-15T00:00:00.000Z",
+    },
+    provider: { id: "github", definition: { name: "GitHub", auth: {} } },
+  };
+}
+
+function directory(accounts: readonly GatewayResourceAccount[] = []): GatewayResourceDirectory {
+  return { pendingApp: false, apps: [], accounts };
+}
+
+function ok<T>(data: T): GatewayResult<T> {
+  return { ok: true, data };
+}
+
+function fail(error: GatewayError): { readonly ok: false; readonly error: GatewayError } {
+  return { ok: false, error };
+}
+
+const forbidden: GatewayError = { kind: "forbidden", status: 403, message: "members only" };
+const expired: GatewayError = { kind: "unauthenticated", status: 401, message: "expired" };
+
+describe("combineDirectory", () => {
+  it("merges the managed view so admins see apps they manage but cannot use", () => {
+    const result = combineDirectory(
+      ok(directory([makeAccount("acc_1")])),
+      ok(directory([makeAccount("acc_1"), makeAccount("acc_2")])),
+      ok([]),
+    );
+    expect(result.ok && result.data.resources.accounts.map((a) => a.account.id)).toEqual([
+      "acc_1",
+      "acc_2",
+    ]);
+  });
+
+  it("falls back to the available view when a member cannot read the managed one", () => {
+    const result = combineDirectory(
+      ok(directory([makeAccount("acc_1")])),
+      fail(forbidden),
+      fail(forbidden),
+    );
+    expect(result).toEqual({
+      ok: true,
+      data: { resources: directory([makeAccount("acc_1")]), catalog: [] },
+    });
+  });
+
+  it("fails when an optional read says the session expired", () => {
+    expect(combineDirectory(ok(directory()), fail(expired), ok([]))).toEqual(fail(expired));
+    expect(combineDirectory(ok(directory()), ok(directory()), fail(expired))).toEqual(
+      fail(expired),
+    );
+  });
+
+  it("fails with the available view's error first", () => {
+    expect(combineDirectory(fail(forbidden), fail(expired), ok([]))).toEqual(fail(forbidden));
+  });
+});
+
+describe("combineAccounts", () => {
+  it("leaves out accounts whose details fail", () => {
+    const detail = { canManage: true } as GatewayAccountDetail;
+    const result = combineAccounts(
+      { resources: directory([makeAccount("acc_1"), makeAccount("acc_2")]), catalog: [] },
+      [fail(forbidden), ok(detail)],
+    );
+    expect(result.ok && [...result.data.detailsById.keys()]).toEqual(["acc_2"]);
+  });
+});
+
+describe("combineConnections", () => {
+  it("fails if either read fails", () => {
+    expect(combineConnections(fail(expired), ok(directory()), ok([]))).toEqual(fail(expired));
+    expect(combineConnections(ok([]), fail(forbidden), ok([]))).toEqual(fail(forbidden));
+    expect(combineConnections(ok([]), ok(directory()), ok([]))).toEqual(
+      ok({ connections: [], resources: directory(), catalog: [] }),
+    );
+  });
+
+  it("shows connections without icons when only the catalog fails", () => {
+    expect(combineConnections(ok([]), ok(directory()), fail(forbidden))).toEqual(
+      ok({ connections: [], resources: directory(), catalog: [] }),
+    );
+    expect(combineConnections(ok([]), ok(directory()), fail(expired))).toEqual(fail(expired));
+  });
+});

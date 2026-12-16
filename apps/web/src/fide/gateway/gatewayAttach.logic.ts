@@ -60,6 +60,45 @@ export function evaluateSharedEnvironmentEligibility(
   return { eligible: true };
 }
 
+/**
+ * What a card's **Connect** menu or the MCP servers picker hands to an environment: **Full access**
+ * (bare `/mcp`, every app the member can use, growing with app access) or one scoped connection.
+ */
+export type WorkspaceConnectTarget =
+  | { readonly kind: "full"; readonly url: string }
+  | { readonly kind: "scoped"; readonly connection: GatewayMcpConnection };
+
+export const FULL_ACCESS_NAME = "Full access";
+
+export function fullAccessTarget(gatewayOrigin: string): WorkspaceConnectTarget {
+  return { kind: "full", url: `${gatewayOrigin}/mcp` };
+}
+
+export function connectTargetUrl(target: WorkspaceConnectTarget): string {
+  return target.kind === "full" ? target.url : target.connection.url;
+}
+
+export function connectTargetName(target: WorkspaceConnectTarget): string {
+  return target.kind === "full" ? FULL_ACCESS_NAME : target.connection.name;
+}
+
+/** Run again at attachment: what was offered may have changed since the list was shown. */
+export function evaluateAttachEligibility(
+  target: WorkspaceConnectTarget,
+  resourceAppsById: ReadonlyMap<string, GatewayResourceApp>,
+  isSharedEnvironment: boolean,
+): SharedEligibilityResult {
+  if (!isSharedEnvironment) return { eligible: true };
+  if (target.kind === "full") {
+    return {
+      eligible: false,
+      reason:
+        "Full access reaches every app you can use, including personal ones, so it can't be attached to a Shared environment.",
+    };
+  }
+  return evaluateSharedEnvironmentEligibility(target.connection, resourceAppsById);
+}
+
 export interface PartitionedConnections {
   readonly eligible: readonly GatewayMcpConnection[];
   readonly excluded: ReadonlyArray<{
@@ -78,7 +117,8 @@ export function partitionConnectionsForEnvironment(
   }
   const byId = new Map(resourceApps.map((entry) => [entry.app.id, entry]));
   const eligible: GatewayMcpConnection[] = [];
-  const excluded: Array<{ readonly connection: GatewayMcpConnection; readonly reason: string }> = [];
+  const excluded: Array<{ readonly connection: GatewayMcpConnection; readonly reason: string }> =
+    [];
   for (const connection of connections) {
     const verdict = evaluateSharedEnvironmentEligibility(connection, byId);
     if (verdict.eligible) {
@@ -105,7 +145,10 @@ export function deriveWorkspaceConnectionServerName(
 ): string {
   const takenLower = new Set<string>(RESERVED_SERVER_NAMES);
   for (const name of takenNames) takenLower.add(name.toLowerCase());
-  const base = slugifyServerName(connection.name) || slugifyServerName(connection.id) || "workspace-connection";
+  const base =
+    slugifyServerName(connection.name) ||
+    slugifyServerName(connection.id) ||
+    "workspace-connection";
   if (!takenLower.has(base)) return base;
   for (let suffix = 2; suffix < 10_000; suffix += 1) {
     const candidate = `${base}-${suffix}`;

@@ -156,18 +156,14 @@ export function buildAppRunTargetOptions(
       providerName: entry.provider.definition.name,
       linked: linkedSet.has(entry.account.id),
     }))
-    .toSorted(
-      (a, b) => Number(b.linked) - Number(a.linked) || a.label.localeCompare(b.label),
-    );
+    .toSorted((a, b) => Number(b.linked) - Number(a.linked) || a.label.localeCompare(b.label));
 
   const hasAppDeclared = hasDeclared && declared.some((item) => item.scope === "app");
   const allowAppTarget = userProviders.size === 0 || (hasDeclared && hasAppDeclared);
   const requiresPersonalAccount = !allowAppTarget;
 
   const missingProviderNames =
-    requiresPersonalAccount && personalAccounts.length === 0
-      ? [...userProviders.values()]
-      : [];
+    requiresPersonalAccount && personalAccounts.length === 0 ? [...userProviders.values()] : [];
 
   return {
     allowAppTarget,

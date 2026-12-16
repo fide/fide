@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createGatewayClient, gatewayOrgPath } from "./gatewayClient";
+import { createGatewayClient, gatewayOrgPath, parseGatewayOriginHeader } from "./gatewayClient";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -232,5 +232,83 @@ describe("gatewayClient", () => {
         message: "Sharing changed since it was read.",
       },
     });
+  });
+
+  describe("connected clients", () => {
+    const grant = (access: unknown, extra: Record<string, unknown> = {}) => ({
+      id: "grant_1",
+      name: "Fide",
+      icon: null,
+      connectedAt: "2026-12-01T00:00:00.000Z",
+      lastActiveAt: null,
+      access,
+      ...extra,
+    });
+
+    function clientsResponse(body: unknown, origin: string | null): Response {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (origin !== null) headers["X-Fide-Gateway-Origin"] = origin;
+      return new Response(JSON.stringify(body), { status: 200, headers });
+    }
+
+    it("decodes every access variant and the proxy's gateway origin", async () => {
+      const body = [
+        grant({ kind: "all" }, { mode: "model", toolMode: "optimized" }),
+        grant({ kind: "tools", apps: 2 }),
+        grant({ kind: "connection", connection: "mc_1", name: "Read-only GitHub" }),
+        grant({ kind: "api" }),
+        grant({ kind: "desktop" }, { lastActiveAt: "2026-12-02T00:00:00.000Z" }),
+      ];
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        clientsResponse(body, "https://gateway-dev.fide.work"),
+      );
+      const result = await createGatewayClient({ fetch: fetchMock }).listConnectedClients("ws_1");
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/fide/gateway/api/organizations/ws_1/mcp-agents",
+        expect.objectContaining({ method: "GET" }),
+      );
+      expect(result).toEqual({
+        ok: true,
+        data: { clients: body, gatewayOrigin: "https://gateway-dev.fide.work" },
+      });
+    });
+
+    it("fails loudly when the origin header is missing or invalid", async () => {
+      for (const origin of [null, "https://gateway.fide.work/mcp", "http://gateway.fide.work"]) {
+        const fetchMock = vi.fn<typeof fetch>(async () => clientsResponse([], origin));
+        const result = await createGatewayClient({ fetch: fetchMock }).listConnectedClients("ws_1");
+        expect(result.ok ? null : result.error.kind).toBe("drift");
+      }
+    });
+
+    it("fails loudly on a malformed grant", async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        clientsResponse([grant({ kind: "everything" })], "https://gateway.fide.work"),
+      );
+      const result = await createGatewayClient({ fetch: fetchMock }).listConnectedClients("ws_1");
+      expect(result.ok ? null : result.error.kind).toBe("drift");
+    });
+
+    it("revokes one client grant by encoded ID", async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+      const result = await createGatewayClient({ fetch: fetchMock }).revokeConnectedClient(
+        "ws_1",
+        "grant/1",
+      );
+      expect(result).toEqual({ ok: true, data: undefined });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/fide/gateway/api/organizations/ws_1/mcp-agents/grant%2F1/revoke",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+  });
+
+  it("accepts only bare https or loopback http gateway origins", () => {
+    expect(parseGatewayOriginHeader("https://gateway.fide.work")).toBe("https://gateway.fide.work");
+    expect(parseGatewayOriginHeader("http://localhost:8787")).toBe("http://localhost:8787");
+    expect(parseGatewayOriginHeader("https://user:pw@gateway.fide.work")).toBeNull();
+    expect(parseGatewayOriginHeader("https://gateway.fide.work/")).toBeNull();
+    expect(parseGatewayOriginHeader("javascript:alert(1)")).toBeNull();
   });
 });

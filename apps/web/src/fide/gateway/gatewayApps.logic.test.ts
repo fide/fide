@@ -115,9 +115,7 @@ describe("gatewayApps.logic", () => {
       }),
       access: makeAccess(),
       linkedAccounts: ["acc_user"],
-      appLinks: [
-        { requirement: "bot", account: "acc_bot", provider: "github", label: "CI Bot" },
-      ],
+      appLinks: [{ requirement: "bot", account: "acc_bot", provider: "github", label: "CI Bot" }],
     };
 
     expect(summarizeBoundAccounts(entry)).toEqual({
@@ -126,9 +124,7 @@ describe("gatewayApps.logic", () => {
       missingAppRequirements: 0,
     });
 
-    expect(
-      summarizeBoundAccounts({ ...entry, appLinks: [], linkedAccounts: [] }),
-    ).toEqual({
+    expect(summarizeBoundAccounts({ ...entry, appLinks: [], linkedAccounts: [] })).toEqual({
       summary: "No shared account bound",
       hasAppScopeControls: true,
       missingAppRequirements: 1,
@@ -253,7 +249,11 @@ describe("gatewayApps.logic", () => {
 
     const merged = mergeResourceDirectories(
       { pendingApp: false, apps: [usableApp], accounts: [sharedAccount] },
-      { pendingApp: true, apps: [usableApp, manageOnlyApp], accounts: [sharedAccount, managedOnlyAccount] },
+      {
+        pendingApp: true,
+        apps: [usableApp, manageOnlyApp],
+        accounts: [sharedAccount, managedOnlyAccount],
+      },
     );
 
     expect(merged.pendingApp).toBe(true);

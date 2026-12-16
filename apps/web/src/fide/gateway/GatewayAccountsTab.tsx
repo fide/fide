@@ -47,15 +47,11 @@ import {
   type GatewayAccountStatus,
   type GatewayConnectTarget,
 } from "./gatewayAccounts.logic";
-import { mergeResourceDirectories } from "./gatewayApps.logic";
+import { GatewayAppIcon } from "./GatewayAppIcon";
+import { catalogIconsByPackage, resolveAppIcon } from "./gatewayAppIcon.logic";
 import { gatewayClient, type GatewayError } from "./gatewayClient";
-import type {
-  GatewayAccountDetail,
-  GatewayCatalogEntry,
-  GatewayHostedAccountConnection,
-  GatewayProviderAuthMethod,
-  GatewayResourceDirectory,
-} from "./gatewaySchemas";
+import { gatewayAccountsAtom, useGatewayQuery } from "./gatewayQueries";
+import type { GatewayHostedAccountConnection, GatewayProviderAuthMethod } from "./gatewaySchemas";
 import { GatewayErrorState, GatewayTabFrame } from "./GatewayTabFrame";
 import {
   isSafeOAuthAuthorizationUrl,
@@ -76,15 +72,6 @@ export interface GatewayOAuthStartRequest {
 export interface GatewayAccountsTabProps {
   /** Optional hook so Step 2c-2 can open OAuth in a managed popup with a callback return page. */
   readonly onStartOAuth?: (request: GatewayOAuthStartRequest) => void | Promise<void>;
-}
-
-interface AccountsLoadState {
-  readonly loading: boolean;
-  readonly refreshing: boolean;
-  readonly resources: GatewayResourceDirectory | null;
-  readonly catalog: readonly GatewayCatalogEntry[];
-  readonly detailsById: ReadonlyMap<string, GatewayAccountDetail>;
-  readonly error: GatewayError | null;
 }
 
 interface DisconnectTarget {
@@ -556,9 +543,7 @@ function ConnectAccountDialog({
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() =>
-                            launchManagedOAuthPopup(oauthOpenedUrl, workspacePublicId)
-                          }
+                          onClick={() => launchManagedOAuthPopup(oauthOpenedUrl, workspacePublicId)}
                         >
                           {oauthPopupBlocked ? "Open sign-in window" : "Reopen sign-in"}
                           <ExternalLinkIcon className="size-3.5" aria-hidden />
@@ -566,11 +551,7 @@ function ConnectAccountDialog({
                       </div>
                     </div>
                   ) : (
-                    <Button
-                      size="sm"
-                      disabled={submitting}
-                      onClick={() => void handleStartOAuth()}
-                    >
+                    <Button size="sm" disabled={submitting} onClick={() => void handleStartOAuth()}>
                       {submitting
                         ? "Starting sign-in…"
                         : `Continue with ${connection.provider.definition.name}`}
@@ -624,84 +605,6 @@ function ConnectAccountDialog({
   );
 }
 
-async function loadGatewayAccounts(
-  workspacePublicId: string,
-  signal: AbortSignal,
-): Promise<AccountsLoadState | null> {
-  const [availableResult, managedResult, catalogResult] = await Promise.all([
-    gatewayClient.listResources(workspacePublicId, { view: "available", signal }),
-    gatewayClient.listResources(workspacePublicId, { view: "managed", signal }),
-    gatewayClient.listCatalog(workspacePublicId, undefined, { signal }),
-  ]);
-  if (signal.aborted) return null;
-
-  if (!availableResult.ok) {
-    return {
-      loading: false,
-      refreshing: false,
-      resources: null,
-      catalog: [],
-      detailsById: new Map(),
-      error: availableResult.error,
-    };
-  }
-
-  if (
-    !managedResult.ok &&
-    (managedResult.error.kind === "unauthenticated" || managedResult.error.kind === "drift")
-  ) {
-    return {
-      loading: false,
-      refreshing: false,
-      resources: null,
-      catalog: [],
-      detailsById: new Map(),
-      error: managedResult.error,
-    };
-  }
-
-  if (
-    !catalogResult.ok &&
-    (catalogResult.error.kind === "unauthenticated" || catalogResult.error.kind === "drift")
-  ) {
-    return {
-      loading: false,
-      refreshing: false,
-      resources: null,
-      catalog: [],
-      detailsById: new Map(),
-      error: catalogResult.error,
-    };
-  }
-
-  const resources = managedResult.ok
-    ? mergeResourceDirectories(availableResult.data, managedResult.data)
-    : availableResult.data;
-
-  const detailEntries = await Promise.all(
-    resources.accounts.map(async (entry) => {
-      const detail = await gatewayClient.getAccount(workspacePublicId, entry.account.id, {
-        signal,
-      });
-      return detail.ok ? ([entry.account.id, detail.data] as const) : null;
-    }),
-  );
-  if (signal.aborted) return null;
-
-  const detailsById = new Map<string, GatewayAccountDetail>(
-    detailEntries.filter((item): item is readonly [string, GatewayAccountDetail] => item !== null),
-  );
-
-  return {
-    loading: false,
-    refreshing: false,
-    resources,
-    catalog: catalogResult.ok ? catalogResult.data : [],
-    detailsById,
-    error: null,
-  };
-}
-
 function GatewayAccountsContent({
   workspace,
   onStartOAuth,
@@ -709,49 +612,13 @@ function GatewayAccountsContent({
   readonly workspace: FideWorkspace;
   readonly onStartOAuth?: GatewayAccountsTabProps["onStartOAuth"];
 }) {
-  const [state, setState] = useState<AccountsLoadState>({
-    loading: true,
-    refreshing: false,
-    resources: null,
-    catalog: [],
-    detailsById: new Map(),
-    error: null,
-  });
+  const query = useGatewayQuery(workspace.publicId, gatewayAccountsAtom(workspace.publicId));
   const [connectOpen, setConnectOpen] = useState(false);
   const [disconnectTarget, setDisconnectTarget] = useState<DisconnectTarget | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
-  const activeFetchRef = useRef<AbortController | null>(null);
 
-  const reload = () => {
-    activeFetchRef.current?.abort();
-    const controller = new AbortController();
-    activeFetchRef.current = controller;
-    setState((prev) => ({
-      ...prev,
-      loading: prev.resources === null,
-      refreshing: prev.resources !== null,
-      error: null,
-    }));
-    void loadGatewayAccounts(workspace.publicId, controller.signal).then((next) => {
-      if (next !== null) setState(next);
-    });
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads workspace accounts, catalog, and per-account permissions from the gateway HTTP API
-  useEffect(() => {
-    const controller = new AbortController();
-    activeFetchRef.current = controller;
-    void loadGatewayAccounts(workspace.publicId, controller.signal).then((next) => {
-      if (next !== null) setState(next);
-    });
-    return () => {
-      controller.abort();
-      if (activeFetchRef.current === controller) {
-        activeFetchRef.current = null;
-      }
-    };
-  }, [workspace.publicId]);
+  const reload = query.refresh;
 
   const handleConfirmDisconnect = async () => {
     if (!disconnectTarget || disconnecting) return;
@@ -781,7 +648,7 @@ function GatewayAccountsContent({
     reload();
   };
 
-  if (state.loading && state.resources === null) {
+  if (query.loading) {
     return (
       <SettingsSection title="Accounts">
         <SettingsRow title="Loading workspace accounts…" />
@@ -789,21 +656,23 @@ function GatewayAccountsContent({
     );
   }
 
-  if (state.error !== null) {
+  if (query.error !== null) {
     return (
       <GatewayErrorState
         title="Accounts"
-        error={state.error}
+        error={query.error}
         onRetry={reload}
         unauthenticatedNoun="workspace accounts"
       />
     );
   }
 
-  const resources = state.resources;
-  if (!resources) return null;
+  if (query.data === null) return null;
+  const { resources, catalog, detailsById } = query.data;
 
   const classified = classifyGatewayAccounts(resources);
+  const catalogIcons = catalogIconsByPackage(catalog);
+  const appsById = new Map(resources.apps.map((entry) => [entry.app.id, entry.app] as const));
   const connectTargets = collectConnectTargets(resources.apps);
   const isEmpty = classified.personal.length === 0 && classified.appLinked.length === 0;
 
@@ -816,13 +685,13 @@ function GatewayAccountsContent({
               <Button
                 size="icon-sm"
                 variant="outline"
-                aria-label={state.refreshing ? "Refreshing accounts" : "Refresh accounts"}
-                disabled={state.refreshing}
+                aria-label={query.refreshing ? "Refreshing accounts" : "Refresh accounts"}
+                disabled={query.refreshing}
                 onClick={reload}
               />
             }
           >
-            <RefreshIcon refreshing={state.refreshing} />
+            <RefreshIcon refreshing={query.refreshing} />
           </TooltipTrigger>
           <TooltipPopup side="top">Refresh accounts</TooltipPopup>
         </Tooltip>
@@ -844,8 +713,8 @@ function GatewayAccountsContent({
             description={
               connectTargets.length > 0
                 ? "Choose an installed app requirement to add a personal or shared account."
-                : state.catalog.length > 0
-                  ? `Install an app from the Apps tab (${state.catalog.length} catalog apps available) to connect an account.`
+                : catalog.length > 0
+                  ? `Install an app from the Apps tab (${catalog.length} catalog apps available) to connect an account.`
                   : "Install an app from the Apps tab to connect an account."
             }
             control={
@@ -871,7 +740,7 @@ function GatewayAccountsContent({
               />
             ) : (
               classified.personal.map((item) => {
-                const detail = state.detailsById.get(item.account.id);
+                const detail = detailsById.get(item.account.id);
                 const health = detail?.health ?? item.health;
                 const status = deriveAccountStatus(health);
                 const subtitle = formatAccountSubtitle(health);
@@ -941,7 +810,7 @@ function GatewayAccountsContent({
               />
             ) : (
               classified.appLinked.map((item) => {
-                const detail = state.detailsById.get(item.accountId);
+                const detail = detailsById.get(item.accountId);
                 const health = detail?.health ?? item.health;
                 const status = deriveAccountStatus(health);
                 const subtitle = formatAccountSubtitle(health);
@@ -964,6 +833,18 @@ function GatewayAccountsContent({
                     key={item.accountId}
                     title={
                       <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {item.linkedApps.flatMap((usage) => {
+                          const app = appsById.get(usage.appId);
+                          return app === undefined
+                            ? []
+                            : [
+                                <GatewayAppIcon
+                                  key={`${usage.appId}:${usage.requirement ?? ""}`}
+                                  source={resolveAppIcon(app, catalogIcons)}
+                                  size="sm"
+                                />,
+                              ];
+                        })}
                         <span>{item.label}</span>
                         <Badge variant="outline" size="sm">
                           {item.providerName}

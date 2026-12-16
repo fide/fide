@@ -21,9 +21,9 @@ describe("gatewayOAuthPopup", () => {
   });
 
   it("allows only HTTPS and loopback HTTP authorization URLs", () => {
-    expect(isSafeOAuthAuthorizationUrl("https://github.com/login/oauth/authorize?client_id=1")).toBe(
-      true,
-    );
+    expect(
+      isSafeOAuthAuthorizationUrl("https://github.com/login/oauth/authorize?client_id=1"),
+    ).toBe(true);
     expect(isSafeOAuthAuthorizationUrl("http://localhost:8787/oauth")).toBe(true);
     expect(isSafeOAuthAuthorizationUrl("http://evil.example/oauth")).toBe(false);
     expect(isSafeOAuthAuthorizationUrl("javascript:alert(1)")).toBe(false);
@@ -43,7 +43,8 @@ describe("gatewayOAuthPopup", () => {
         removeEventListener: (event: string) => {
           winListeners.delete(event);
         },
-        setInterval: (fn: () => void, ms: number) => globalThis.setInterval(fn, ms) as unknown as number,
+        setInterval: (fn: () => void, ms: number) =>
+          globalThis.setInterval(fn, ms) as unknown as number,
         clearInterval: (id: number) => globalThis.clearInterval(id),
       };
       const fakeDoc = {

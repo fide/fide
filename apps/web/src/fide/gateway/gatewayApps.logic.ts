@@ -146,13 +146,9 @@ export function listAppAccountRequirements(app: GatewayApp): readonly GatewayApp
 
 export function describeAppSource(app: GatewayApp): string | null {
   if (app.copiedFrom) {
-    return app.copiedFrom.name !== app.name
-      ? `Catalog · ${app.copiedFrom.name}`
-      : "Catalog";
+    return app.copiedFrom.name !== app.name ? `Catalog · ${app.copiedFrom.name}` : "Catalog";
   }
-  const providers = [
-    ...new Set(listAppAccountRequirements(app).map((req) => req.providerName)),
-  ];
+  const providers = [...new Set(listAppAccountRequirements(app).map((req) => req.providerName))];
   if (providers.length > 0) {
     return providers.join(", ");
   }
