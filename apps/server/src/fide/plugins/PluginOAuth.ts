@@ -471,6 +471,7 @@ export class PluginOAuth extends Context.Service<
       const refreshLocks = new Map<string, Semaphore.Semaphore>();
       const pendingByFlowId = new Map<string, PendingFlow>();
       const pendingByState = new Map<string, PendingFlow>();
+      const inFlightByState = new Map<string, PendingFlow>();
       const completedFlows = new Map<
         string,
         {
@@ -478,6 +479,15 @@ export class PluginOAuth extends Context.Service<
             { readonly plugin: string; readonly server: string },
             PluginOAuthError
           >;
+          readonly expiresAt: number;
+        }
+      >();
+      // Keeps recent successful callback states so a duplicate browser hit (prefetch/reload)
+      // renders the same success page instead of a misleading "already used" error.
+      const completedByState = new Map<
+        string,
+        {
+          readonly result: { readonly plugin: string; readonly server: string };
           readonly expiresAt: number;
         }
       >();
@@ -825,6 +835,11 @@ export class PluginOAuth extends Context.Service<
             completedFlows.delete(flowId);
           }
         }
+        for (const [state, completed] of completedByState) {
+          if (completed.expiresAt <= now) {
+            completedByState.delete(state);
+          }
+        }
       };
 
       const probeWwwAuthenticate = Effect.fn("PluginOAuth.probeWwwAuthenticate")(function* (
@@ -955,22 +970,31 @@ export class PluginOAuth extends Context.Service<
       ) {
         pendingByFlowId.delete(flow.flowId);
         pendingByState.delete(flow.state);
-        const recordCompleted = (
-          outcome: Result.Result<
-            { readonly plugin: string; readonly server: string },
-            PluginOAuthError
-          >,
-        ) =>
-          Clock.currentTimeMillis.pipe(
-            Effect.tap((now) =>
-              Effect.sync(() => {
-                completedFlows.set(flow.flowId, {
-                  outcome,
-                  expiresAt: now + COMPLETED_FLOW_TTL_MS,
-                });
-              }),
-            ),
-          );
+        inFlightByState.set(flow.state, flow);
+        return yield* Effect.gen(function* () {
+          const recordCompleted = (
+            outcome: Result.Result<
+              { readonly plugin: string; readonly server: string },
+              PluginOAuthError
+            >,
+          ) =>
+            Clock.currentTimeMillis.pipe(
+              Effect.tap((now) =>
+                Effect.sync(() => {
+                  const expiresAt = now + COMPLETED_FLOW_TTL_MS;
+                  completedFlows.set(flow.flowId, {
+                    outcome,
+                    expiresAt,
+                  });
+                  if (Result.isSuccess(outcome)) {
+                    completedByState.set(flow.state, {
+                      result: outcome.success,
+                      expiresAt,
+                    });
+                  }
+                }),
+              ),
+            );
 
         const oauthError = params.get("error");
         if (oauthError !== null && oauthError !== "") {
@@ -1007,6 +1031,13 @@ export class PluginOAuth extends Context.Service<
         yield* recordCompleted(Result.succeed(result.success));
         yield* Deferred.succeed(flow.deferred, result.success);
         return result.success;
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              inFlightByState.delete(flow.state);
+            }),
+          ),
+        );
       });
 
       const refreshGrant = Effect.fn("PluginOAuth.refreshGrant")(function* (
@@ -1585,12 +1616,20 @@ export class PluginOAuth extends Context.Service<
           return yield* fail("Missing OAuth state parameter. Start sign-in again from Fide.");
         }
         const flow = pendingByState.get(state);
-        if (flow === undefined) {
-          return yield* fail(
-            "This sign-in link has expired or was already used. Start sign-in again.",
-          );
+        if (flow !== undefined) {
+          return yield* finishFlowWithParams(flow, query);
         }
-        return yield* finishFlowWithParams(flow, query);
+        const inFlight = inFlightByState.get(state);
+        if (inFlight !== undefined) {
+          return yield* Deferred.await(inFlight.deferred);
+        }
+        const completed = completedByState.get(state);
+        if (completed !== undefined) {
+          return completed.result;
+        }
+        return yield* fail(
+          "This sign-in link has expired or was already used. Start sign-in again.",
+        );
       });
 
       const completeFromRedirectUrl = Effect.fn("PluginOAuth.completeFromRedirectUrl")(

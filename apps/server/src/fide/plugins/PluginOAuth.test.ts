@@ -549,10 +549,14 @@ it.effect(
 
         const waitFiber = yield* Effect.forkChild(env.oauth.waitForFlow(started.flowId));
         const redirectUrl = yield* authorizeAndGetRedirect(started.authorizationUrl);
-        const callbackDone = yield* env.oauth.completeFromCallback(
-          new URL(redirectUrl).searchParams,
-        );
+        const callbackParams = new URL(redirectUrl).searchParams;
+        const callbackDone = yield* env.oauth.completeFromCallback(callbackParams);
         assert.deepStrictEqual(callbackDone, { plugin: "hosted", server: "api" });
+        // A duplicate browser hit (reload/prefetch) returns the same success without re-exchanging.
+        const tokenExchangesBeforeReplay = mock.state.tokenExchanges.length;
+        const callbackReplay = yield* env.oauth.completeFromCallback(callbackParams);
+        assert.deepStrictEqual(callbackReplay, { plugin: "hosted", server: "api" });
+        assert.strictEqual(mock.state.tokenExchanges.length, tokenExchangesBeforeReplay);
         assert.deepStrictEqual(yield* Fiber.join(waitFiber), { plugin: "hosted", server: "api" });
 
         // Runtime status transitions to connected and tools become callable without restarting.
