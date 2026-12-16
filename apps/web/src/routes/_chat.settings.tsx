@@ -148,10 +148,14 @@ function SettingsContentLayout() {
   const navPathname = useLocation({ select: (location) => location.pathname });
   const pathname = useRenderedSettingsPathname();
   const { search, environment } = useSettingsScope();
+  // Route search also carries child keys (Tools' `tab`, detail params); Tools keys on scope alone
+  // so switching tabs keeps its state.
   const contentScopeKey =
     pathname === "/settings/diagnostics" || pathname === "/settings/providers"
       ? environment?.environmentId
-      : JSON.stringify(search);
+      : pathname === "/settings/tools"
+        ? JSON.stringify([search.project, search.machine, search.checkout])
+        : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
 
   return (

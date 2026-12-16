@@ -28,11 +28,12 @@ function themedSource(icons: readonly GatewayAppIcon[]): AppIconSource | null {
 }
 
 /**
- * The gateway's own app. Matched by structure, not display name: a rename keeps the Fide mark,
- * and a third-party app named "Executor" or "Fide" never gets it.
+ * The gateway's own app. Only the gateway copies apps from its built-in `executor` catalog
+ * package (`executorCopyOrigin`), so the origin identifies it; registry packages are scoped.
+ * Name and slug both change on rename, and a third-party app named "Executor" never matches.
  */
-export function isBuiltInFideApp(app: Pick<GatewayApp, "slug" | "copiedFrom">): boolean {
-  return app.slug === "executor" && app.copiedFrom === null;
+export function isBuiltInFideApp(app: Pick<GatewayApp, "copiedFrom">): boolean {
+  return app.copiedFrom?.name === "executor";
 }
 
 export function catalogIconsByPackage(
@@ -45,7 +46,7 @@ export function catalogIconsByPackage(
 
 /** Declared icons first, then the catalog entry the app was installed from. */
 export function resolveAppIcon(
-  app: Pick<GatewayApp, "slug" | "copiedFrom" | "requirements">,
+  app: Pick<GatewayApp, "copiedFrom" | "requirements">,
   catalogIcons: ReadonlyMap<string, readonly GatewayAppIcon[]>,
 ): AppIconSource {
   if (isBuiltInFideApp(app)) return { kind: "fide" };

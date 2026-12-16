@@ -15,7 +15,11 @@ import { FideWelcomeDialog } from "../FideWelcomeDialog";
 import { useFideActiveWorkspace } from "../useFideActiveWorkspace";
 import { prefixWorkspacePath } from "../workspaceUrl";
 import type { GatewayError } from "./gatewayClient";
-import { gatewayAccountsAtom, gatewayConnectionsAtom } from "./gatewayQueries";
+import {
+  gatewayAccountsAtom,
+  gatewayConnectedClientsAtom,
+  gatewayConnectionsAtom,
+} from "./gatewayQueries";
 
 export type GatewayTabHash = "apps" | "connections" | "accounts";
 
@@ -262,9 +266,10 @@ export function GatewayTabFrame({
 }
 
 function MountGatewayQueries({ workspacePublicId }: { readonly workspacePublicId: string }) {
-  // The accounts query reads the directory the Apps tab shows, so these two cover all three tabs.
+  // The accounts query reads the directory the Apps tab shows, so these cover all three tabs.
   useAtomMount(gatewayAccountsAtom(workspacePublicId));
   useAtomMount(gatewayConnectionsAtom(workspacePublicId));
+  useAtomMount(gatewayConnectedClientsAtom(workspacePublicId));
   return null;
 }
 

@@ -34,13 +34,22 @@ describe("resolveAppIcon", () => {
     ]),
   ]);
 
-  it("gives the built-in app the Fide mark by structure, whatever its name", () => {
-    expect(resolveAppIcon(app({ slug: "executor" }), catalog)).toEqual({ kind: "fide" });
-    const copied = app({
+  it("gives the built-in app the Fide mark by its origin, whatever its name or slug", () => {
+    const builtIn = app({
+      slug: "renamed-tools",
+      copiedFrom: {
+        reference: "https://gateway.fide.work/openapi.json",
+        name: "executor",
+        commit: null,
+      },
+    });
+    expect(resolveAppIcon(builtIn, catalog)).toEqual({ kind: "fide" });
+    expect(resolveAppIcon(app({ slug: "executor" }), catalog)).toEqual({ kind: "generic" });
+    const lookalike = app({
       slug: "executor",
       copiedFrom: { reference: "r", name: "@catalog/executor", commit: null },
     });
-    expect(resolveAppIcon(copied, catalog)).toEqual({ kind: "generic" });
+    expect(resolveAppIcon(lookalike, catalog)).toEqual({ kind: "generic" });
   });
 
   it("prefers declared icons, then the catalog entry the app came from", () => {
