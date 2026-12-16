@@ -50,7 +50,7 @@ const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(f
   let result = newerRelease(currentVersion, first);
   for (let page = 1; result === undefined; page++) {
     const releases = yield* get(
-      cliReleaseIndexPageUrl(page, fideServer),
+      cliReleaseIndexPageUrl(page, 100, fideServer),
       "application/vnd.github+json",
     ).pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Release))));
     result = newerRelease(currentVersion, releases);

@@ -147,6 +147,7 @@ function differentMachineError(label: string) {
   });
 }
 
+// Fide: exported for Fide's cloud sandbox pairing flow.
 export const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
 )(function* (input: PairingConnectionInput) {

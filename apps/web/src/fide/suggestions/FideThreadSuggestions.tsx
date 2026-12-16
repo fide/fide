@@ -11,11 +11,11 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -70,6 +70,7 @@ export function FidePendingSuggestions({
   readonly threadRef: ScopedThreadRef;
   readonly snapshot: FideThreadSuggestionsSnapshot;
 }) {
+  const m = useMessages();
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   const resolveCommand = useAtomCommand(resolveThreadSuggestionCommand, { reportFailure: false });
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());

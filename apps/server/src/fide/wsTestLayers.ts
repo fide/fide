@@ -13,7 +13,7 @@ import { PluginToolCatalog } from "./plugins/PluginToolCatalog.ts";
 import { FideProviderCredentials } from "./providerTurnGuard.ts";
 
 /**
- * Minimal Fide service layer for upstream tests that mount `Ws.layer` directly.
+ * Minimal Fide service layer for upstream tests and benchmarks that mount `ws.ts` layers directly.
  * Keeps upstream test harnesses to a single import and `Layer.provide` line.
  */
 export const layerFideWsTest = Layer.mergeAll(

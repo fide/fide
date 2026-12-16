@@ -62,8 +62,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "~/components/ui/select";
+import { useMessages } from "gt-react";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
 import { runtime } from "~/lib/runtime";
 import {
   type EnvironmentPresentation,
@@ -103,6 +103,7 @@ import { useFideActiveWorkspace } from "./useFideActiveWorkspace";
 import { describeFailure } from "./plugins/pluginScope";
 
 function useUnlinkFideRelayEnvironment() {
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const session = useAtomValue(managedRelaySessionAtom);
   const accountId = session?.accountId ?? null;
@@ -160,7 +161,7 @@ function useUnlinkFideRelayEnvironment() {
     refreshManagedTunnelUsage();
     const cause = squashAtomCommandFailure(result);
     const message =
-      relayFailureReason(cause) ??
+      relayFailureReason(cause, m) ??
       thrownErrorMessage(cause, m) ??
       "Could not unlink the environment from Fide Connect.";
     const traceId = findErrorTraceId(cause);

@@ -71,6 +71,7 @@ import * as EnvironmentTheme from "../environmentTheme.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
+import * as HomeWidgets from "../homeWidgets.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as Keybindings from "../keybindings.ts";
@@ -284,7 +285,8 @@ const layerUnusedServices = Layer.mergeAll(
   stub(RepositoryIdentityResolver.RepositoryIdentityResolver, {}),
   stub(ResourceTelemetry.ResourceTelemetry, {}),
   stub(ReviewService.ReviewService, {}),
-  Workflows.layerDisabled,
+  Layer.succeed(Workflows.Workflows, Workflows.disabled),
+  stub(HomeWidgets.HomeWidgetService, {}),
   stub(WorkflowRuntime.WorkflowDefinitions, {}),
   stub(SecretRequests.SecretRequests, {}),
   stub(FeedbackStore.FeedbackStore, {}),

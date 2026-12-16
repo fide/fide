@@ -9,10 +9,10 @@ import type {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readFideCloudUserDisplayName } from "../fideCloudSessionState";
 import { type FideProviderEligibilityState, providerBlockMessage } from "../providerEligibility";
@@ -80,6 +80,7 @@ export function useFideSuggestMode(input: {
   readonly isLocalDraftThread: boolean;
   readonly selectedInstanceId: ProviderInstanceId | null;
 }): FideSuggestModeHandle {
+  const m = useMessages();
   const eligibility = useFideProviderEligibility(input.environmentId);
   const submit = useAtomCommand(submitThreadSuggestionCommand, { reportFailure: false });
   const [isSubmitting, setIsSubmitting] = useState(false);

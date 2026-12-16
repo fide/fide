@@ -8,6 +8,8 @@ import {
   OrchestrationV2DispatchCommandError,
   type OrchestrationV2Command,
   type OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadLaunchError,
+  type OrchestrationV2ThreadLaunchInput,
   type ProviderDriverKind,
   type ProviderInstanceEnvironment,
   type ProviderInstanceId,
@@ -215,6 +217,19 @@ export function turnStartTarget(command: OrchestrationV2ServerCommand): TurnStar
     case "prepared-run.retry":
     case "queued-message.promote-to-steer":
       return { threadId: command.threadId };
+    case "runtime-request.respond":
+      if (
+        command.answers === undefined ||
+        command.decision === "decline" ||
+        command.decision === "cancel"
+      ) {
+        return null;
+      }
+      return command.modelSelection === undefined
+        ? { threadId: command.threadId }
+        : { threadId: command.threadId, instanceId: command.modelSelection.instanceId };
+    case "thread.metadata.update":
+      return command.continuation !== undefined ? { threadId: command.threadId } : null;
     case "delegated_task.request":
       return { newThreadInstanceId: command.modelSelection.instanceId };
     default:
@@ -240,6 +255,28 @@ export function guardTurnCommand(guard: ProviderTurnGuard, command: Orchestratio
           commandType: command.type,
           message: error.message,
           detail: error.message,
+        }),
+    ),
+  );
+}
+
+/** ws.ts runs this before a launch whose first message would start a turn. */
+export function guardLaunchTurn(
+  guard: ProviderTurnGuard,
+  input: Pick<
+    OrchestrationV2ThreadLaunchInput,
+    "commandId" | "projectId" | "modelSelection" | "initialMessage"
+  >,
+) {
+  if (input.initialMessage === undefined) return Effect.void;
+  return guard.checkInstance(input.modelSelection.instanceId).pipe(
+    Effect.mapError(
+      (cause) =>
+        new OrchestrationV2ThreadLaunchError({
+          commandId: input.commandId,
+          projectId: input.projectId,
+          message: cause.message,
+          cause,
         }),
     ),
   );
@@ -439,6 +476,9 @@ export function makeProviderTurnGuard(deps: ProviderTurnGuardDeps) {
       readonly alwaysBlockForNonOwner?: boolean | undefined;
     }) {
       const context = yield* deps.readContext.pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Fide provider auth guard check failed", { cause }),
+        ),
         Effect.mapError(
           () =>
             new ProviderSetupError({

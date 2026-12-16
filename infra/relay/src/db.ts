@@ -63,7 +63,7 @@ export const RelayDatabase = Effect.gen(function* () {
           historyRetentionSeconds: 6 * 60 * 60,
           ...(neonOrgId ? { orgId: neonOrgId } : {}),
           migrations,
-        }).pipe(RemovalPolicy.retain())
+        }).pipe(RemovalPolicy.protect())
       : yield* Neon.Project.ref("RelayProject", { stage: "prod" });
   // Branches copy the prod data and its migration history, so only migrations
   // newer than prod's are applied.

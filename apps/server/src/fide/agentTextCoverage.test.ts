@@ -39,6 +39,8 @@ const NOT_REWRITTEN: Readonly<Record<string, string>> = {
     "tool schema descriptions; withFideToolNames rewrites them at registration",
   // Not agent text.
   "packages/ssh/src/tunnel.ts": "shell script template",
+  "apps/server/src/persistence/Migrations/149_HomeWidgetInlineWorkOutput.ts":
+    "SQL migration matching dynamic_tool payload JSON",
 };
 
 const SKIPPED_DIRECTORIES = new Set(["node_modules", "dist", "fide", "testkit", "fixtures"]);

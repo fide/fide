@@ -66,20 +66,26 @@ export function withFideMessageSender(
   );
 }
 
+/** Stamps a launch's first message, if it has one, the way `withFideMessageSender` does. */
 export function withFideLaunchMessageSender<
-  T extends { readonly context?: OrchestrationMessageContext | undefined },
->(guard: ProviderTurnGuard, initialMessage: T | undefined): Effect.Effect<T | undefined> {
-  if (initialMessage === undefined) return Effect.undefined;
+  T extends {
+    readonly initialMessage?:
+      | { readonly context?: OrchestrationMessageContext | undefined }
+      | undefined;
+  },
+>(guard: ProviderTurnGuard, input: T): Effect.Effect<T> {
+  const initialMessage = input.initialMessage;
+  if (initialMessage === undefined) return Effect.succeed(input);
   return guard.readContext.pipe(
     Effect.orElseSucceed(() => null),
     Effect.map((callerContext) => {
       const context = applyFideMessageSenderToContext(initialMessage.context, callerContext);
-      if (context === initialMessage.context) return initialMessage;
-      if (context === undefined) {
-        const { context: _dropped, ...rest } = initialMessage;
-        return rest as T;
-      }
-      return { ...initialMessage, context };
+      if (context === initialMessage.context) return input;
+      const { context: _dropped, ...rest } = initialMessage;
+      return {
+        ...input,
+        initialMessage: context === undefined ? rest : { ...rest, context },
+      } as T;
     }),
   );
 }

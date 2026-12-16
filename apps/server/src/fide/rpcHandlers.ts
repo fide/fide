@@ -10,6 +10,7 @@ import {
   type FideProviderEligibilityInput,
   FidePluginError,
   WS_METHODS,
+  WsRpcGroup,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -17,14 +18,16 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { HttpClient } from "effect/http";
+import { RpcGroup } from "effect/rpc";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import type * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as RpcInstrumentation from "../observability/RpcInstrumentation.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -52,6 +55,7 @@ import type { FideCaller } from "./linkIdentity.ts";
 import { makeT3ImportHandlers } from "./t3Import/T3ImportRpc.ts";
 import { ThreadSuggestionStore } from "./suggestions/ThreadSuggestionStore.ts";
 import type { FideTurnGateShape } from "./turnGate.ts";
+import { FideWsConnection } from "./wsConnection.ts";
 
 /**
  * Request handlers run in the HTTP router's context, so the Fide RPC services are captured
@@ -67,6 +71,7 @@ export const captureFideRpcServices = Effect.gen(function* () {
   const pluginConnections = yield* Effect.serviceOption(PluginConnections);
   const mcpClientOAuth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
   const clientAccessStore = yield* ClientAccessStore;
+  const oauthAudienceStore = yield* Effect.serviceOption(OAuthAudienceStore);
   const builtinToolPolicyStore = yield* BuiltinToolPolicyStore;
   const threadSuggestionStore = yield* ThreadSuggestionStore;
   const providerCredentials = yield* FideProviderCredentials;
@@ -82,6 +87,9 @@ export const captureFideRpcServices = Effect.gen(function* () {
     Layer.succeed(PluginSource.PluginSource, pluginSource),
     Layer.succeed(PluginToolCatalog, pluginToolCatalog),
     Layer.succeed(ClientAccessStore, clientAccessStore),
+    ...(Option.isSome(oauthAudienceStore)
+      ? [Layer.succeed(OAuthAudienceStore, oauthAudienceStore.value)]
+      : []),
     Layer.succeed(BuiltinToolPolicyStore, builtinToolPolicyStore),
     Layer.succeed(ThreadSuggestionStore, threadSuggestionStore),
     ...(Option.isSome(pluginOAuth)
@@ -108,7 +116,7 @@ export const captureFideRpcServices = Effect.gen(function* () {
 const registeredWorkspacesError = () =>
   new FidePluginError({ message: "Could not read registered project workspaces." });
 
-/** Handlers for the `fide.*` RPCs; ws.ts spreads them into its map. */
+/** Handlers for the `fide.*` RPCs, served by `layerFideWsRpc`. */
 export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(function* (input: {
   readonly fideCaller: FideCaller;
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
@@ -292,3 +300,33 @@ export const makeFideRpcHandlers = Effect.fn("fide.makeFideRpcHandlers")(functio
       ),
   };
 });
+
+// Same middleware as ws.ts's server group, so these handlers match the RPCs the server routes.
+const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation.RpcInstrumentation);
+type ServerWsRpc = RpcGroup.Rpcs<typeof ServerWsRpcGroup>;
+
+export type FideWsRpcTag = `fide.${string}`;
+type FideWsRpc = Extract<ServerWsRpc, { readonly _tag: FideWsRpcTag }>;
+export const isFideWsRpc = (rpc: ServerWsRpc): rpc is FideWsRpc => rpc._tag.startsWith("fide.");
+
+const FideWsRpcGroup = RpcGroup.make(
+  ...Array.from(ServerWsRpcGroup.requests.values()).filter(isFideWsRpc),
+);
+
+/** The `fide.*` RPCs of one WebSocket connection; ws.ts serves every other RPC. */
+export const layerFideWsRpc = FideWsRpcGroup.toLayer(
+  Effect.gen(function* () {
+    const connection = yield* FideWsConnection;
+    return FideWsRpcGroup.of(
+      yield* makeFideRpcHandlers({
+        fideCaller: connection.caller,
+        currentSession: connection.session,
+        projectStore: yield* ProjectStore.ProjectStoreV2,
+        providerRegistry: yield* ProviderRegistry.ProviderRegistry,
+        threadManagement: yield* ThreadManagementService.ThreadManagementService,
+        turnGuard: connection.turnGuard,
+        turnGate: connection.turnGate,
+      }),
+    );
+  }),
+);

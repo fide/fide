@@ -27,6 +27,7 @@ import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -38,33 +39,8 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
-import * as FideControlServer from "./fide/FideControlServer.ts";
-import { SandboxActivity } from "./fide/SandboxActivity.ts";
-import * as A2AServer from "./fide/a2a/A2AServer.ts";
-import * as ClientApiServer from "./fide/client/ClientApiServer.ts";
-import { OAuthAudienceStore } from "./fide/auth/OAuthAudienceStore.ts";
-import { ClientAccessStore } from "./fide/client/ClientAccessStore.ts";
-import { BuiltinToolPolicyStore } from "./fide/mcp/BuiltinToolPolicyStore.ts";
-import { ThreadSuggestionStore } from "./fide/suggestions/ThreadSuggestionStore.ts";
-import { ExternalThreadScopeStore } from "./fide/mcp/ExternalThreadScopeStore.ts";
-import { ClientTokenService } from "./fide/client/ClientTokenService.ts";
-import { ExternalTurnRegistry } from "./fide/client/ExternalTurnRegistry.ts";
-import { HeadlessTurnRunner } from "./fide/client/HeadlessTurnRunner.ts";
-import * as PluginHooks from "./fide/plugins/PluginHooks.ts";
-import { PluginConnections } from "./fide/plugins/PluginConnections.ts";
-import { PluginEditGrants } from "./fide/plugins/PluginEditGrants.ts";
-import * as PluginOAuth from "./fide/plugins/PluginOAuth.ts";
-import { PluginViewWatcher } from "./fide/plugins/PluginViewWatcher.ts";
 import * as FideDatabase from "./fide/persistence/FideDatabase.ts";
-import * as PluginRecord from "./fide/plugins/PluginRecord.ts";
-import * as PluginSkills from "./fide/plugins/PluginSkills.ts";
-import * as PluginSource from "./fide/plugins/PluginSource.ts";
-import { PluginToolCatalog } from "./fide/plugins/PluginTools.ts";
-import {
-  FideCommercialTurnGate,
-  FideProviderCredentials,
-  FideRemoteMcpTurnGate,
-} from "./fide/providerTurnGuard.ts";
+import * as FideServer from "./fide/serverLayer.ts";
 import * as ServerConfig from "./config.ts";
 import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -85,6 +61,8 @@ import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
+import * as PreviewHttp from "./preview/http.ts";
+import * as ThreadBrowser from "./preview/ThreadBrowser.ts";
 import * as SpeechCleanupTagger from "./speech/cleanup/CleanupTagger.ts";
 import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
 import * as LocalSpeechSynthesis from "./speech/LocalSpeechSynthesis.ts";
@@ -118,6 +96,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as OpenCodeRuntime from "@t3tools/provider-opencode/server/OpenCodeRuntime";
 import * as OpenCodeServerLedger from "@t3tools/provider-opencode/server/OpenCodeServerLedger";
 import * as ProviderHostLive from "./provider/ProviderHostLive.ts";
+import * as ProviderAutoUpdate from "./provider/ProviderAutoUpdate.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
@@ -167,6 +146,7 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
@@ -276,7 +256,7 @@ import * as ResourceMonitorBinary from "./resourceTelemetry/ResourceMonitorBinar
 import * as ProcessGroupMetrics from "./resourceTelemetry/ProcessGroupMetrics.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as AntigravityUsage from "./provider/Drivers/AntigravityUsage.ts";
-import { MuseUsageHome } from "@t3tools/provider-muse/server";
+import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
@@ -895,7 +875,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretCheck.layer),
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(EnvironmentTheme.layer),
+  Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(layerGit),
@@ -1005,15 +985,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
       Layer.provide(AuthHttp.layer),
-      Layer.provide(
-        McpOAuthHttp.layer.pipe(
-          Layer.provide(McpOAuth.layer.pipe(Layer.provide(OAuthAudienceStore.layer))),
-        ),
-      ),
+      Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
       Layer.provide(PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),
       Layer.provide(CloudHttp.layer),
       Layer.provide(OrchestrationHttp.layer),
       Layer.provide(PullRequestHttp.layer),
+      Layer.provide(PreviewHttp.layer.pipe(Layer.provide(ThreadBrowser.layer))),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
@@ -1031,63 +1008,9 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer.pipe(
-      Layer.provide(RuntimeLayer.layerEventSink),
-      Layer.provide(TaskFolderStore.layer),
-      Layer.provide(PluginSource.PluginSource.layer),
-      Layer.provide(PluginRecord.PluginRecord.layer),
-      Layer.provide(PluginToolCatalog.layer),
-      Layer.provide(PluginOAuth.PluginOAuth.layer),
-      Layer.provide(PluginViewWatcher.layer),
-      Layer.provide(PluginEditGrants.layer),
-      Layer.provide(PluginConnections.layer),
-      Layer.provide(SandboxActivity.layer),
-      Layer.provide(ExternalTurnRegistry.layer),
-      Layer.provide(ClientAccessStore.layer),
-      Layer.provide(BuiltinToolPolicyStore.layer),
-      Layer.provide(ThreadSuggestionStore.layer),
-      Layer.provide(FideProviderCredentials.layer),
-    ),
+    Ws.layer,
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
-    FideControlServer.routeLayer.pipe(
-      Layer.provide(PreviewAgentActivity.layer),
-      Layer.provide(SandboxActivity.layer),
-      Layer.provide(ExternalTurnRegistry.layer),
-      Layer.provide(ClientAccessStore.layer),
-      Layer.provide(FideProviderCredentials.layer),
-    ),
-    ClientApiServer.routeLayer.pipe(
-      Layer.provide(
-        HeadlessTurnRunner.layer.pipe(
-          Layer.provide(FideRemoteMcpTurnGate.layer),
-          Layer.provide(FideCommercialTurnGate.layer),
-          // The same record `/mcp` reads; layers memoize by reference.
-          Layer.provide(ExternalThreadScopeStore.layer),
-          Layer.provide(ExternalTurnRegistry.layer),
-        ),
-      ),
-      Layer.provide(ClientTokenService.layer),
-      Layer.provide(ClientAccessStore.layer),
-      Layer.provide(FideProviderCredentials.layer),
-      Layer.provide(SandboxActivity.layer),
-    ),
-    A2AServer.routeLayer.pipe(
-      Layer.provide(
-        HeadlessTurnRunner.layer.pipe(
-          Layer.provide(FideRemoteMcpTurnGate.layer),
-          Layer.provide(FideCommercialTurnGate.layer),
-          // The same record `/mcp` reads; layers memoize by reference.
-          Layer.provide(ExternalThreadScopeStore.layer),
-          Layer.provide(ExternalTurnRegistry.layer),
-        ),
-      ),
-      Layer.provide(ClientAccessStore.layer),
-      Layer.provide(OAuthAudienceStore.layer),
-      Layer.provide(FideProviderCredentials.layer),
-      Layer.provide(SandboxActivity.layer),
-    ),
-    PluginOAuth.layerCallbackRoute,
   ),
   McpGatewayHttp.layer.pipe(
     Layer.provide(
@@ -1103,28 +1026,8 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   McpHttpServer.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
-    Layer.provide(
-      McpOAuth.layerMcpClientAuthenticator.pipe(
-        Layer.provide(FideRemoteMcpTurnGate.layer),
-        Layer.provide(FideCommercialTurnGate.layer),
-        Layer.provide(ClientAccessStore.layer),
-        Layer.provide(OAuthAudienceStore.layer),
-        Layer.provide(ProjectStore.layer),
-      ),
-    ),
-    Layer.provide(OAuthAudienceStore.layer),
-    Layer.provide(ExternalTurnRegistry.layer.pipe(Layer.provide(ClientAccessStore.layer))),
-    Layer.provide(ClientAccessStore.layer),
-    Layer.provide(FideProviderCredentials.layer),
+    Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
-    // The same record the fide.plugins RPCs change; layers memoize by reference.
-    Layer.provide(PluginSource.PluginSource.layer),
-    Layer.provide(PluginRecord.PluginRecord.layer),
-    Layer.provide(PluginOAuth.PluginOAuth.layer),
-    Layer.provide(PluginSkills.layer),
-    // Fide: the project boundary each request is checked against.
-    Layer.provide(BuiltinToolPolicyStore.layer),
-    Layer.provide(ExternalThreadScopeStore.layer),
   ),
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(
@@ -1134,21 +1037,11 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
   ),
-  // Calls a plugin's hook tools when Fide's events happen.
-  PluginHooks.layer.pipe(
-    Layer.provide(PluginRecord.PluginRecord.layer),
-    Layer.provide(PluginToolCatalog.layer),
-    Layer.provide(PluginConnections.layer),
-    Layer.provide(
-      Layer.mergeAll(
-        ProjectionStoreV2.layer,
-        ProjectStore.layer,
-        RuntimeLayer.layerEventSink,
-        IdAllocator.layer,
-      ),
-    ),
-  ),
+  // Shares the WebSocket's ProviderMaintenanceRunner, so its updates queue behind manual ones.
+  ProviderAutoUpdate.layer,
 ).pipe(
+  // Fide: its routes, and the Fide services the WebSocket, /mcp and MCP OAuth layers above read.
+  Layer.provide(FideServer.layer),
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
   ),
@@ -1267,13 +1160,28 @@ const layerMakeServer = Layer.unwrap(
           serviceManaged: launcher.managed,
           managedPolicy: yield* ManagedPolicy.loadedPolicy(yield* ManagedPolicy.ManagedPolicy),
         });
-        yield* ownership
-          .publish(state)
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to persist server runtime state", { cause }),
-            ),
-          );
+        // A failed write must stay eligible for the next identical reachability check.
+        let published: typeof state | undefined;
+        const publish = Effect.fn("Server.publishRuntimeState")(
+          function* (next: typeof state) {
+            if (Equal.equals(published, next)) return;
+            yield* ownership.publish(next);
+            published = next;
+          },
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to persist server runtime state", { cause }),
+          ),
+        );
+        yield* publish(state);
+
+        // The CLI can read this machine's public address without creating a client session.
+        const reachability = yield* ConnectReachability.ConnectReachability;
+        yield* reachability.tunnelChanges.pipe(
+          Stream.runForEach((connectTunnel) =>
+            publish(connectTunnel ? { ...state, connectTunnel } : state),
+          ),
+          Effect.forkScoped,
+        );
       }),
     );
     const layerTailscaleServe = config.tailscaleServeEnabled
@@ -1577,7 +1485,8 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
-      // After the ownership lock above; the same object PluginRecord.layer provides, so one client.
+      // Fide: after the ownership lock above, and below everything else so runtime services and
+      // routes share it; the same object PluginRecord.layer provides, so one client.
       Layer.provide(FideDatabase.layer),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),

@@ -21,6 +21,7 @@ import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { RegistryContext } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
 import { useContext, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -1088,6 +1089,7 @@ function McpServersPanel({
       ? settings.mcpServers
       : (settings.projectSettingsOverrides[targetProject]?.mcpServers ?? {});
 
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const current = (target: ToolsTarget, row: McpServerRow) => {
     const config = registry.get(serverEnvironment.configValueAtom(target.environmentId));
@@ -1120,7 +1122,7 @@ function McpServersPanel({
       toastManager.add({
         type: "error",
         title: `Couldn’t sign out of ${row.name}`,
-        description: formatEnvironmentQueryError(result.cause),
+        description: formatEnvironmentQueryError(result.cause, m),
       });
       return false;
     }

@@ -100,6 +100,7 @@ Fide gives the coding agents running on your computers, servers, or cloud sandbo
 - [Remote access](./remote-access.md) — Fide Connect, LAN/Tailscale pairing, desktop SSH, multi-route failover, load balancing, and linked environments.
 - [Fide Connect troubleshooting](./fide-connect-troubleshooting.md) — Diagnosing tunnel, port 7844, DNS, clock, and account errors.
 - [Mobile notifications](./mobile-notifications.md) — Push alerts, iOS Live Activities/widgets, and Android Live Updates.
+- [Home Screen widgets](./home-screen-widgets.md) — Agent-built interactive widgets with buttons, checklists, and counters for your phone Home Screen.
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to Fide over MCP, plus `fide thread` host scripting.
 - [Custom clients](./custom-clients.md) — Connecting web apps to a Fide project with the Client API and streaming replies with the SDK.

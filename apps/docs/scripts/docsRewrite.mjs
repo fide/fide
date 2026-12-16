@@ -32,7 +32,7 @@ const DOCS_REWRITES = [
     "Fide $1",
   ],
   [
-    /\bT3 (asks Claude|queues it|requests zero data retention|could not ask for approval)\b/g,
+    /\bT3 (asks Claude|asks OpenCode|prepare|queues it|requests zero data retention|could not ask for approval)\b/g,
     "Fide $1",
   ],
   [/\bWhen true, T3 stops\b/g, "When true, Fide stops"],
@@ -63,6 +63,7 @@ const DOCS_REWRITES = [
   [/\bT3CODE_PORT=3773\b/g, "FIDE_PORT=3774"],
   [/\bT3CODE_OTLP_\*_URL\b/g, "FIDE_OTLP_*_URL"],
   [/\bt3_(thread|worktree|project)_([a-z_]+)\b/g, "fide_$1_$2"],
+  [/\bt3_submit_output\b/g, "fide_submit_output"],
   [/\bt3-workflows\b/g, "fide-workflows"],
   [/`t3-\*` archives/g, "`fide-*` archives"],
   [/\(\.\/t3-connect-troubleshooting\.md\b/g, "(./fide-connect-troubleshooting.md"],

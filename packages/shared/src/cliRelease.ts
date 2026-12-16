@@ -143,11 +143,11 @@ export function acceptsTrackSwitchRelease(
 }
 
 /** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
-export function cliReleaseIndexPageUrl(page: number, fideServer = true): string {
+export function cliReleaseIndexPageUrl(page: number, pageSize = 100, fideServer = true): string {
   const base = fideServer
     ? CLI_RELEASE_API_URL
     : `https://api.github.com/repos/${UPSTREAM_CLI_RELEASE_REPOSITORY}/releases`;
-  return `${base}?per_page=100&page=${page}`;
+  return `${base}?per_page=${pageSize}&page=${page}`;
 }
 
 /** Draft assets are not publicly downloadable; include them only when authenticated. */

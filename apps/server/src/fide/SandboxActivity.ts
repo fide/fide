@@ -1,5 +1,8 @@
 import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import { HttpRouter } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
 
 import type { ServiceActivity } from "./contracts.ts";
@@ -147,3 +150,16 @@ export class SandboxActivity extends Context.Service<SandboxActivity, SandboxAct
 ) {
   static readonly layer = Layer.sync(SandboxActivity, () => createSandboxActivityTracker());
 }
+
+/**
+ * Route handlers read the HTTP server's context, not the route's own layer, so this hands a
+ * route's requests the tracker its layer was given, if any.
+ */
+export const withSandboxActivityForRequests = <A, E, R>(route: Layer.Layer<A, E, R>) =>
+  Layer.unwrap(
+    Effect.map(Effect.serviceOption(SandboxActivity), (activity): Layer.Layer<A, E, R> =>
+      Option.isNone(activity)
+        ? route
+        : route.pipe(HttpRouter.provideRequest(Layer.succeed(SandboxActivity, activity.value))),
+    ),
+  );

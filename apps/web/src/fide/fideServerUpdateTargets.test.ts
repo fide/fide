@@ -141,7 +141,9 @@ describe("update targets for Fide servers", () => {
       { targetVersion: NEWER, targetDatabaseMigration: 11 },
       { targetVersion: upstream.version, targetDatabaseMigration: 12 },
     ]);
-    expect(awaitsTrackSwitch(cli, "nightly")).toBe(true);
+    expect(awaitsTrackSwitch(cli, "nightly", ((value: unknown) => String(value)) as never)).toBe(
+      true,
+    );
     for (const release of [
       undefined,
       { ...fide, databaseMigration: 9 },

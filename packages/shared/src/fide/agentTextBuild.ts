@@ -28,6 +28,8 @@ export const AGENT_TEXT_MODULES: ReadonlyArray<string> = [
   "apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts",
   "apps/server/src/orchestration-v2/pullRequestWatch.ts",
   "apps/server/src/workflows/workflowAgent.ts",
+  "apps/server/src/homeWidgets.ts",
+  "apps/server/src/peer/remoteQuestion.ts",
   "apps/server/src/peer/RemoteDelegation.ts",
   "apps/server/src/peer/PeerLinkRequests.ts",
   "apps/server/src/peer/PeerForwarding.ts",

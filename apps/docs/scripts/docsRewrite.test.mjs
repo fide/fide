@@ -139,7 +139,7 @@ NodeTest.test(
       "custom-frontends.md": [/If you want to try Fide with an existing T3 Code server/],
       "plugins.md": [/Environments running T3 Code can’t install plugins\./],
       "tools.md": [/environments running stock T3 Code/],
-      "workflows.md": [/= T3;/, /`T3`, `Effect`/],
+      "workflows.md": [/= T3;/, /`T3`, `Effect`/, /`T3\.agent`/],
       "project-configuration.md": [
         /Fide reads the same `t3\.json` as T3 Code, so one checked-in file works in both\./,
         /https:\/\/t3\.codes\/schema\/t3\.json/,

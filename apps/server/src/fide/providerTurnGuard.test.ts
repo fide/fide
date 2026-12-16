@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Builds credential file paths the fake filesystem serves.
+// oxlint-disable effecttsgo/node-builtin-import -- Builds credential file paths the fake filesystem serves.
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -642,4 +642,66 @@ describe("provider turn guard", () => {
         );
       }),
   );
+
+  it("targets message-based question answers and metadata continuations, not approvals or declines", () => {
+    const commandId = CommandId.make("cmd-1");
+    const codex = ProviderInstanceId.make("codex");
+    assert.isNull(
+      turnStartTarget({
+        type: "runtime-request.respond",
+        commandId,
+        threadId: THREAD,
+        requestId: "req-1" as never,
+        decision: "accept",
+      } as OrchestrationV2Command),
+    );
+    assert.isNull(
+      turnStartTarget({
+        type: "runtime-request.respond",
+        commandId,
+        threadId: THREAD,
+        requestId: "req-1" as never,
+        decision: "decline",
+        answers: { q1: "yes" },
+      } as OrchestrationV2Command),
+    );
+    assert.deepEqual(
+      turnStartTarget({
+        type: "runtime-request.respond",
+        commandId,
+        threadId: THREAD,
+        requestId: "req-1" as never,
+        answers: { q1: "yes" },
+      } as OrchestrationV2Command),
+      { threadId: THREAD },
+    );
+    assert.deepEqual(
+      turnStartTarget({
+        type: "runtime-request.respond",
+        commandId,
+        threadId: THREAD,
+        requestId: "req-1" as never,
+        answers: { q1: "yes" },
+        modelSelection: { instanceId: codex, model: "gpt-5" },
+      } as OrchestrationV2Command),
+      { threadId: THREAD, instanceId: codex },
+    );
+    assert.isNull(
+      turnStartTarget({
+        type: "thread.metadata.update",
+        commandId,
+        threadId: THREAD,
+        title: "Renamed",
+      } as OrchestrationV2Command),
+    );
+    assert.deepEqual(
+      turnStartTarget({
+        type: "thread.metadata.update",
+        commandId,
+        threadId: THREAD,
+        continuation: { messageId: "msg-1" as never, text: "continue" },
+      } as OrchestrationV2Command),
+      { threadId: THREAD },
+    );
+  });
 });

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Scans the repository's source files.
+// oxlint-disable effecttsgo/node-builtin-import -- Scans the repository's source files.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -37,6 +37,8 @@ const T3_SCHEME = new RegExp(
 const ALLOWED: Readonly<Record<string, string>> = {
   "apps/mobile/src/features/connection/pairing.ts":
     "reads stock T3 servers' `t3code:` pairing QR codes, so they still pair with Fide",
+  "scripts/build-desktop-artifact.ts":
+    "upstream desktop build config; scripts/fide/desktopBuild.ts replaces its schemes at build time",
 };
 
 function sourceFiles(directory: string): string[] {
