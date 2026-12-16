@@ -255,11 +255,12 @@ jobs:
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fide-macos-arm64-${{ github.run_attempt }}
+          name: fide-macos-arm64
           path: ${{ runner.temp }}/release-assets/*
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+          overwrite: true
 
       - name: Build the macOS CLI
         shell: bash
@@ -331,11 +332,12 @@ jobs:
       - name: Upload darwin-arm64 CLI archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fide-cli-darwin-arm64-${{ github.run_attempt }}
+          name: fide-cli-darwin-arm64
           path: ${{ runner.temp }}/cli-darwin-arm64/fide-*-darwin-arm64.tar.gz
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+          overwrite: true
 
   cli-linux:
     name: Build ${{ matrix.platform_key }} CLI archive
@@ -424,11 +426,12 @@ jobs:
       - name: Upload ${{ matrix.platform_key }} CLI archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fide-cli-${{ matrix.platform_key }}-${{ github.run_attempt }}
+          name: fide-cli-${{ matrix.platform_key }}
           path: ${{ runner.temp }}/cli-${{ matrix.platform_key }}/fide-*-${{ matrix.platform_key }}.tar.gz
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+          overwrite: true
 
   publish:
     name: Publish GitHub release
@@ -450,13 +453,13 @@ jobs:
       - name: Download desktop artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: fide-macos-arm64-${{ github.run_attempt }}
+          name: fide-macos-arm64
           path: release-assets
 
       - name: Download CLI archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: fide-cli-*-${{ github.run_attempt }}
+          pattern: fide-cli-*
           merge-multiple: true
           path: release-assets
 
