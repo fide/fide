@@ -1,6 +1,6 @@
-// Fide's check:changed: upstream's scripts/check-changed.ts, minus Vitest browser tests.
-// Headless Chromium costs too much CPU to run locally; Fide checks UI behavior in the preview
-// browser instead.
+// Fide's check:changed: upstream's scripts/check-changed.ts, minus Vitest browser tests,
+// repo-wide knip:check (which also imports apps/mobile/metro.config.js), and i18n:check
+// (Fide leaves upstream locale catalogs untouched). Run `pnpm run knip:check` explicitly when needed.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -28,6 +28,22 @@ export function withoutBrowserTests(args: ReadonlyArray<unknown>): ReadonlyArray
   return kept.some((arg) => typeof arg === "string" && TEST.test(arg)) ? kept : null;
 }
 
+const SKIPPED_RUN_SCRIPTS = new Set(["knip:check", "i18n:check"]);
+
+/**
+ * Whether a spawned command is a repo-wide `vp run <script>` step Fide skips in `check:changed`.
+ */
+export function isSkippedRunScript(args: ReadonlyArray<unknown>): boolean {
+  return (
+    args.findIndex(
+      (arg, index) =>
+        arg === "run" &&
+        typeof args[index + 1] === "string" &&
+        SKIPPED_RUN_SCRIPTS.has(args[index + 1] as string),
+    ) !== -1
+  );
+}
+
 const skipped = ChildProcessSpawner.makeHandle({
   pid: ChildProcessSpawner.ProcessId(0),
   exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
@@ -49,6 +65,7 @@ const spawnerWithoutBrowserTests = Layer.effect(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     return ChildProcessSpawner.make((command) => {
       if (!ChildProcess.isStandardCommand(command)) return spawner.spawn(command);
+      if (isSkippedRunScript(command.args)) return Effect.succeed(skipped);
       const args = withoutBrowserTests(command.args);
       if (args === null) return Effect.succeed(skipped);
       if (args === command.args) return spawner.spawn(command);
