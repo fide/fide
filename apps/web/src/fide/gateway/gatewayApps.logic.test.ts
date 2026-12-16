@@ -1,15 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { GatewayError } from "./gatewayClient";
 import {
-  canToggleAppAudience,
+  buildAppAudience,
   deriveAppStatus,
+  describeAudienceSaveFailure,
   describeAppAudience,
   describeAppSource,
+  describeGroupDraftRecovery,
   filterCatalogEntries,
   listAppAccountRequirements,
   mergeResourceDirectories,
-  parseSimpleAudienceValue,
+  parseAudienceKind,
+  rebaseGroupSelection,
+  rebuildGroupEditor,
+  reviewGroupEditor,
+  reviewGroupSelection,
+  sameGroupSelection,
+  startGroupEditor,
   summarizeBoundAccounts,
+  toggleGroupSelection,
   validateMcpImportInput,
 } from "./gatewayApps.logic";
 import type {
@@ -19,6 +29,7 @@ import type {
   GatewayResourceAccount,
   GatewayResourceApp,
 } from "./gatewaySchemas";
+import { AUDIENCE_GROUP_MAX_COUNT } from "./gatewaySchemas";
 
 function makeApp(overrides: Partial<GatewayApp> = {}): GatewayApp {
   return {
@@ -49,33 +60,207 @@ function makeAccess(overrides: Partial<GatewayAppAccess> = {}): GatewayAppAccess
 }
 
 describe("gatewayApps.logic", () => {
-  it("keeps groups audience strictly read-only even when canManage is true", () => {
-    const groupAccess = makeAccess({
-      audience: { kind: "groups", groups: ["grp_eng"] },
-      canManage: true,
-      canUse: true,
-    });
-    expect(describeAppAudience(groupAccess.audience)).toEqual({
-      kind: "groups",
-      label: "Shared with groups",
-      editable: false,
-    });
-    expect(canToggleAppAudience(groupAccess)).toBe(false);
-    expect(parseSimpleAudienceValue("groups")).toBeNull();
+  it("describes audiences, naming visible groups and counting hidden ones", () => {
+    const groups = [
+      { id: "grp_eng", name: "Engineering" },
+      { id: "grp_ops", name: "Ops" },
+    ];
+    expect(describeAppAudience({ kind: "private" }, groups)).toBe("Only me");
+    expect(describeAppAudience({ kind: "everyone" }, groups)).toBe("Everyone");
+    expect(describeAppAudience({ kind: "groups", groups: ["grp_eng", "grp_ops"] }, groups)).toBe(
+      "Groups: Engineering, Ops",
+    );
+    expect(describeAppAudience({ kind: "groups", groups: ["grp_eng", "grp_x"] }, groups)).toBe(
+      "Groups: Engineering and 1 other group",
+    );
+    expect(describeAppAudience({ kind: "groups", groups: ["grp_x", "grp_y"] }, groups)).toBe(
+      "2 groups",
+    );
+    expect(describeAppAudience({ kind: "groups", groups: ["grp_x"] }, [])).toBe("1 group");
   });
 
-  it("allows toggling Only me and Everyone only when canManage is true", () => {
-    const privateManaged = makeAccess({ audience: { kind: "private" }, canManage: true });
-    const everyoneManaged = makeAccess({ audience: { kind: "everyone" }, canManage: true });
-    const everyoneReadOnly = makeAccess({ audience: { kind: "everyone" }, canManage: false });
+  it("builds audience payloads and requires at least one group", () => {
+    expect(buildAppAudience("private", ["grp_eng"])).toEqual({
+      ok: true,
+      audience: { kind: "private" },
+    });
+    expect(buildAppAudience("everyone", [])).toEqual({ ok: true, audience: { kind: "everyone" } });
+    expect(buildAppAudience("groups", ["grp_eng", "grp_eng", "grp_ops"])).toEqual({
+      ok: true,
+      audience: { kind: "groups", groups: ["grp_eng", "grp_ops"] },
+    });
+    expect(buildAppAudience("groups", [])).toEqual({
+      ok: false,
+      message: "Select at least one group.",
+    });
+    const groupIds = (count: number) => Array.from({ length: count }, (_, index) => `grp_${index}`);
+    expect(buildAppAudience("groups", groupIds(AUDIENCE_GROUP_MAX_COUNT)).ok).toBe(true);
+    expect(buildAppAudience("groups", groupIds(AUDIENCE_GROUP_MAX_COUNT + 1))).toEqual({
+      ok: false,
+      message: `Select at most ${AUDIENCE_GROUP_MAX_COUNT} groups.`,
+    });
+  });
 
-    expect(describeAppAudience(privateManaged.audience).label).toBe("Only me");
-    expect(describeAppAudience(everyoneManaged.audience).label).toBe("Everyone");
-    expect(canToggleAppAudience(privateManaged)).toBe(true);
-    expect(canToggleAppAudience(everyoneManaged)).toBe(true);
-    expect(canToggleAppAudience(everyoneReadOnly)).toBe(false);
-    expect(parseSimpleAudienceValue("private")).toEqual({ kind: "private" });
-    expect(parseSimpleAudienceValue("everyone")).toEqual({ kind: "everyone" });
+  it("rebases the user's group edits onto access another manager changed", () => {
+    // Started from [a, b]; the user removed b and added c. Meanwhile another manager saved
+    // [a, b, hidden]; the hidden group stays, b stays removed, and c stays added.
+    expect(
+      rebaseGroupSelection({
+        base: ["a", "b"],
+        selected: ["a", "c"],
+        latest: { kind: "groups", groups: ["a", "b", "hidden"] },
+      }),
+    ).toEqual(["a", "hidden", "c"]);
+    // A group the user kept but another manager removed stays removed.
+    expect(
+      rebaseGroupSelection({
+        base: ["a", "b"],
+        selected: ["a", "b"],
+        latest: { kind: "groups", groups: ["b"] },
+      }),
+    ).toEqual(["b"]);
+    // Switching from another audience: the user's selection merges with the latest groups.
+    expect(
+      rebaseGroupSelection({
+        base: [],
+        selected: ["a"],
+        latest: { kind: "groups", groups: ["x"] },
+      }),
+    ).toEqual(["x", "a"]);
+    // The latest audience is no longer groups: the user's whole selection stands.
+    expect(
+      rebaseGroupSelection({
+        base: ["a", "b"],
+        selected: ["a", "c"],
+        latest: { kind: "everyone" },
+      }),
+    ).toEqual(["a", "c"]);
+  });
+
+  it("separates gone groups from groups a member cannot see", () => {
+    const groups = [{ id: "mine", name: "Mine" }];
+    const saved = { kind: "groups", groups: ["mine", "theirs"] } as const;
+    // A member: a saved group they cannot see is someone else's; any other unseen group is gone.
+    expect(
+      reviewGroupSelection({
+        selected: ["mine", "theirs", "deleted"],
+        groups,
+        saved,
+        seesAllGroups: false,
+      }),
+    ).toEqual({ unavailable: ["deleted"], hidden: ["theirs"] });
+    // An owner or admin sees every group, so every unseen group is gone.
+    expect(
+      reviewGroupSelection({
+        selected: ["mine", "theirs", "deleted"],
+        groups,
+        saved,
+        seesAllGroups: true,
+      }),
+    ).toEqual({ unavailable: ["theirs", "deleted"], hidden: [] });
+    expect(
+      reviewGroupSelection({ selected: ["mine"], groups, saved, seesAllGroups: false }),
+    ).toEqual({ unavailable: [], hidden: [] });
+  });
+
+  it("keeps a group shared during conflict recovery when the cached access is older", () => {
+    // A member opened the editor on revision 1 and added "mine2". The save was refused; the cache
+    // refresh read revision 2, but recovery read revision 3, where an admin had shared "theirs".
+    const memberGroups = {
+      groups: [
+        { id: "mine", name: "Mine" },
+        { id: "mine2", name: "Mine 2" },
+      ],
+      canManage: false,
+    };
+    const opened = startGroupEditor(
+      "app_1",
+      { revision: "rev_1", audience: { kind: "groups", groups: ["mine"] } },
+      ["mine"],
+    );
+    const rebuilt = rebuildGroupEditor(
+      { ...opened, selected: ["mine", "mine2"] },
+      { revision: "rev_3", audience: { kind: "groups", groups: ["mine", "theirs"] } },
+      memberGroups,
+    );
+    expect(rebuilt.editor).toMatchObject({
+      baseRevision: "rev_3",
+      baseAudience: { kind: "groups", groups: ["mine", "theirs"] },
+      selected: ["mine", "theirs", "mine2"],
+    });
+    expect(rebuilt.message).toBe(
+      "Access for this app changed while you were editing. Your edits were applied to the current access. Review the groups and save again.",
+    );
+    // The editor is reviewed against the revision it adopted, so "theirs" is someone else's grant
+    // that only an owner or admin can change, not a gone group the member could remove.
+    expect(reviewGroupEditor(rebuilt.editor, memberGroups)).toEqual({
+      unavailable: [],
+      hidden: ["theirs"],
+    });
+  });
+
+  it("drops gone groups when rebuilding a refused group draft", () => {
+    const opened = startGroupEditor(
+      "app_1",
+      { revision: "rev_1", audience: { kind: "groups", groups: ["mine", "left"] } },
+      ["mine", "left"],
+    );
+    const rebuilt = rebuildGroupEditor(
+      opened,
+      { revision: "rev_1", audience: { kind: "groups", groups: ["mine", "left"] } },
+      { groups: [{ id: "mine", name: "Mine" }], canManage: true },
+    );
+    expect(rebuilt.editor.selected).toEqual(["mine"]);
+    expect(rebuilt.message).toBe(
+      "1 selected group no longer exists or you are no longer in it, so it was removed from your selection. Review the groups and save again.",
+    );
+  });
+
+  it("explains a rebuilt group draft, or defers to the gateway when nothing changed", () => {
+    expect(describeGroupDraftRecovery({ accessChanged: false, removed: 0 })).toBeNull();
+    expect(describeGroupDraftRecovery({ accessChanged: true, removed: 0 })).toBe(
+      "Access for this app changed while you were editing. Your edits were applied to the current access. Review the groups and save again.",
+    );
+    expect(describeGroupDraftRecovery({ accessChanged: false, removed: 2 })).toBe(
+      "2 selected groups no longer exist or you are no longer in them, so they were removed from your selection. Review the groups and save again.",
+    );
+  });
+
+  it("parses audience kinds and edits group selections", () => {
+    expect(parseAudienceKind("groups")).toBe("groups");
+    expect(parseAudienceKind("nobody")).toBeNull();
+    expect(toggleGroupSelection(["a"], "b", true)).toEqual(["a", "b"]);
+    expect(toggleGroupSelection(["a", "b"], "a", false)).toEqual(["b"]);
+    expect(sameGroupSelection(["a", "b"], ["b", "a"])).toBe(true);
+    expect(sameGroupSelection(["a"], ["a", "b"])).toBe(false);
+  });
+
+  it("maps access conflicts to actionable messages", () => {
+    const conflict = (reason?: string): GatewayError => ({
+      kind: "api_error",
+      status: 409,
+      message: "Conflict",
+      description: "Creator is not a member.",
+      ...(reason === undefined ? {} : { reason }),
+    });
+    expect(describeAudienceSaveFailure(conflict("changed"))).toEqual({
+      message: "Access for this app changed while you were editing. Review it and save again.",
+      refresh: true,
+    });
+    expect(describeAudienceSaveFailure(conflict("groups_changed"))).toEqual({
+      message: "A selected group was removed. Review the groups and save again.",
+      refresh: true,
+    });
+    expect(describeAudienceSaveFailure(conflict("creator_unavailable")).message).toBe(
+      "Creator is not a member.",
+    );
+    // A deleted group or one the actor left is refused as forbidden; the draft must be rebuilt.
+    expect(
+      describeAudienceSaveFailure({ kind: "forbidden", status: 403, message: "Forbidden" }),
+    ).toEqual({ message: "Forbidden", refresh: true });
+    expect(
+      describeAudienceSaveFailure({ kind: "unavailable", message: "Could not reach the gateway." }),
+    ).toEqual({ message: "Could not reach the gateway.", refresh: false });
   });
 
   it("derives active, inactive (activatable), and not-active statuses truthfully", () => {

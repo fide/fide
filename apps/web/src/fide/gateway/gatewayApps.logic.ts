@@ -1,19 +1,46 @@
 import type { GatewayError } from "./gatewayClient";
-import type {
-  GatewayAccountScope,
-  GatewayApp,
-  GatewayAppAccess,
-  GatewayAppAudience,
-  GatewayCatalogEntry,
-  GatewayProviderDefinition,
-  GatewayResourceApp,
-  GatewayResourceDirectory,
+import {
+  AUDIENCE_GROUP_MAX_COUNT,
+  type GatewayAccountScope,
+  type GatewayApp,
+  type GatewayAppAccess,
+  type GatewayAppAudience,
+  type GatewayCatalogEntry,
+  type GatewayProviderDefinition,
+  type GatewayResourceApp,
+  type GatewayResourceDirectory,
 } from "./gatewaySchemas";
 
-export interface GatewayAppAudienceDisplay {
-  readonly kind: GatewayAppAudience["kind"];
-  readonly label: "Only me" | "Everyone" | "Shared with groups";
-  readonly editable: boolean;
+export type GatewayAppAudienceKind = GatewayAppAudience["kind"];
+
+export const GATEWAY_APP_AUDIENCE_OPTIONS: readonly {
+  readonly kind: GatewayAppAudienceKind;
+  readonly label: string;
+}[] = [
+  { kind: "private", label: "Only me" },
+  { kind: "everyone", label: "Everyone" },
+  { kind: "groups", label: "Selected groups" },
+];
+
+export interface GatewayAppGroupRef {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** The groups this user can see; `canManage` is true for owners and admins, who see every group. */
+export interface GatewayAppGroupsView {
+  readonly groups: readonly GatewayAppGroupRef[];
+  readonly canManage: boolean;
+}
+
+export type GatewayAppAudienceResult =
+  | { readonly ok: true; readonly audience: GatewayAppAudience }
+  | { readonly ok: false; readonly message: string };
+
+export interface GatewayAppAudienceSaveFailure {
+  readonly message: string;
+  /** The cached access or groups are stale: reload them and rebuild an open group draft. */
+  readonly refresh: boolean;
 }
 
 export type GatewayAppStatusTone = "success" | "warning" | "neutral";
@@ -48,31 +75,256 @@ export function formatGatewayErrorSummary(error: GatewayError): string {
   return error.message;
 }
 
-/**
- * Maps Executor's native app audience to UI copy. `groups` audiences are always read-only
- * here so the `Only me` / `Everyone` control cannot silently overwrite group sharing.
- */
-export function describeAppAudience(audience: GatewayAppAudience): GatewayAppAudienceDisplay {
-  switch (audience.kind) {
+export function audienceKindLabel(kind: GatewayAppAudienceKind): string {
+  switch (kind) {
     case "private":
-      return { kind: "private", label: "Only me", editable: true };
+      return "Only me";
     case "everyone":
-      return { kind: "everyone", label: "Everyone", editable: true };
+      return "Everyone";
     case "groups":
-      return { kind: "groups", label: "Shared with groups", editable: false };
+      return "Selected groups";
   }
 }
 
-export function canToggleAppAudience(access: GatewayAppAccess): boolean {
-  return access.canManage && access.audience.kind !== "groups";
+export function parseAudienceKind(value: string): GatewayAppAudienceKind | null {
+  return GATEWAY_APP_AUDIENCE_OPTIONS.find((option) => option.kind === value)?.kind ?? null;
 }
 
-export function parseSimpleAudienceValue(
-  value: string,
-): { readonly kind: "private" | "everyone" } | null {
-  if (value === "private") return { kind: "private" };
-  if (value === "everyone") return { kind: "everyone" };
-  return null;
+/**
+ * Describes who can use an app. Group ids this user cannot see (members only see groups they
+ * belong to) are counted rather than named.
+ */
+export function describeAppAudience(
+  audience: GatewayAppAudience,
+  groups: readonly GatewayAppGroupRef[],
+): string {
+  switch (audience.kind) {
+    case "private":
+      return "Only me";
+    case "everyone":
+      return "Everyone";
+    case "groups": {
+      const namesById = new Map(groups.map((group) => [group.id, group.name]));
+      const known = audience.groups.flatMap((id) => namesById.get(id) ?? []);
+      const hidden = audience.groups.length - known.length;
+      if (audience.groups.length === 0) return "No groups";
+      if (known.length === 0) {
+        return hidden === 1 ? "1 group" : `${hidden} groups`;
+      }
+      const hiddenLabel =
+        hidden === 0 ? "" : hidden === 1 ? " and 1 other group" : ` and ${hidden} other groups`;
+      return `Groups: ${known.join(", ")}${hiddenLabel}`;
+    }
+  }
+}
+
+export function audienceGroupIds(audience: GatewayAppAudience): readonly string[] {
+  return audience.kind === "groups" ? audience.groups : [];
+}
+
+/**
+ * Reapplies the groups the user added and removed since `base` onto the latest saved audience, so
+ * groups another manager added meanwhile (including ones this user cannot see) are kept. When the
+ * latest audience is not a group audience, the user's whole selection stands.
+ */
+export function rebaseGroupSelection(input: {
+  readonly base: readonly string[];
+  readonly selected: readonly string[];
+  readonly latest: GatewayAppAudience;
+}): readonly string[] {
+  if (input.latest.kind !== "groups") return [...new Set(input.selected)];
+  const base = new Set(input.base);
+  const selected = new Set(input.selected);
+  const kept = input.latest.groups.filter((id) => selected.has(id) || !base.has(id));
+  const added = [...selected].filter((id) => !base.has(id));
+  return [...new Set([...kept, ...added])];
+}
+
+export interface GroupSelectionReview {
+  /** Selected groups that no longer exist or that the user left; saving them is refused. */
+  readonly unavailable: readonly string[];
+  /**
+   * Groups the app is shared with that this member is not in. The gateway refuses a member's group
+   * audience that names them, so only an owner or admin can change it.
+   */
+  readonly hidden: readonly string[];
+}
+
+/**
+ * Sorts selected groups the user cannot see. Owners and admins see every group, so for them an
+ * unseen group no longer exists. A member sees only their own groups, so an unseen group that the
+ * app is shared with is another group, and any other unseen group is gone or was left.
+ */
+export function reviewGroupSelection(input: {
+  readonly selected: readonly string[];
+  readonly groups: readonly GatewayAppGroupRef[];
+  readonly saved: GatewayAppAudience;
+  readonly seesAllGroups: boolean;
+}): GroupSelectionReview {
+  const visible = new Set(input.groups.map((group) => group.id));
+  const saved = new Set(audienceGroupIds(input.saved));
+  const unseen = input.selected.filter((id) => !visible.has(id));
+  const isHidden = (id: string) => !input.seesAllGroups && saved.has(id);
+  return {
+    unavailable: unseen.filter((id) => !isHidden(id)),
+    hidden: unseen.filter(isHidden),
+  };
+}
+
+/** An open "Selected groups" draft for one app. */
+export interface GroupEditorState {
+  readonly appId: string;
+  /**
+   * The access snapshot this draft edits. A background refresh leaves it alone, so a save based on
+   * an older revision is refused rather than overwriting changes the user has not seen, and the
+   * selection is classified against the same snapshot the save is checked against.
+   */
+  readonly baseRevision: string;
+  readonly baseAudience: GatewayAppAudience;
+  readonly selected: readonly string[];
+  readonly error: string | null;
+}
+
+export function startGroupEditor(
+  appId: string,
+  access: Pick<GatewayAppAccess, "revision" | "audience">,
+  selected: readonly string[],
+): GroupEditorState {
+  return {
+    appId,
+    baseRevision: access.revision,
+    baseAudience: access.audience,
+    selected,
+    error: null,
+  };
+}
+
+/**
+ * Classifies a draft's selection against the draft's own access snapshot, never a separately
+ * cached one: a cache holding an older revision would miss a group shared since then and offer to
+ * remove it as unavailable.
+ */
+export function reviewGroupEditor(
+  editor: GroupEditorState,
+  groups: GatewayAppGroupsView,
+): GroupSelectionReview {
+  return reviewGroupSelection({
+    selected: editor.selected,
+    groups: groups.groups,
+    saved: editor.baseAudience,
+    seesAllGroups: groups.canManage,
+  });
+}
+
+/**
+ * Rebuilds a refused draft on freshly read access and groups: the user's own additions and
+ * removals are reapplied, groups that are gone are dropped, and the draft adopts that access as its
+ * snapshot so the next save is checked against what the user now sees. `message` is null when
+ * nothing changed and the gateway's own message should stand.
+ */
+export function rebuildGroupEditor(
+  editor: GroupEditorState,
+  latest: Pick<GatewayAppAccess, "revision" | "audience">,
+  groups: GatewayAppGroupsView,
+): { readonly editor: GroupEditorState; readonly message: string | null } {
+  const rebased = startGroupEditor(
+    editor.appId,
+    latest,
+    rebaseGroupSelection({
+      base: audienceGroupIds(editor.baseAudience),
+      selected: editor.selected,
+      latest: latest.audience,
+    }),
+  );
+  const unavailable = new Set(reviewGroupEditor(rebased, groups).unavailable);
+  return {
+    editor: { ...rebased, selected: rebased.selected.filter((id) => !unavailable.has(id)) },
+    message: describeGroupDraftRecovery({
+      accessChanged: latest.revision !== editor.baseRevision,
+      removed: unavailable.size,
+    }),
+  };
+}
+
+/**
+ * Explains a group draft rebuilt after a refused save, or null when nothing in it changed and the
+ * gateway's own message should stand.
+ */
+export function describeGroupDraftRecovery(input: {
+  readonly accessChanged: boolean;
+  readonly removed: number;
+}): string | null {
+  const parts: string[] = [];
+  if (input.accessChanged) {
+    parts.push(
+      "Access for this app changed while you were editing. Your edits were applied to the current access.",
+    );
+  }
+  if (input.removed > 0) {
+    parts.push(
+      input.removed === 1
+        ? "1 selected group no longer exists or you are no longer in it, so it was removed from your selection."
+        : `${input.removed} selected groups no longer exist or you are no longer in them, so they were removed from your selection.`,
+    );
+  }
+  if (parts.length === 0) return null;
+  return [...parts, "Review the groups and save again."].join(" ");
+}
+
+export function toggleGroupSelection(
+  selectedIds: readonly string[],
+  groupId: string,
+  selected: boolean,
+): readonly string[] {
+  const without = selectedIds.filter((id) => id !== groupId);
+  return selected ? [...without, groupId] : without;
+}
+
+export function sameGroupSelection(left: readonly string[], right: readonly string[]): boolean {
+  const rightIds = new Set(right);
+  return new Set(left).size === rightIds.size && left.every((id) => rightIds.has(id));
+}
+
+/** Turns the audience control's draft into the payload `updateAppAccess` expects. */
+export function buildAppAudience(
+  kind: GatewayAppAudienceKind,
+  groupIds: readonly string[],
+): GatewayAppAudienceResult {
+  if (kind === "groups") {
+    const unique = [...new Set(groupIds)];
+    if (unique.length === 0) {
+      return { ok: false, message: "Select at least one group." };
+    }
+    if (unique.length > AUDIENCE_GROUP_MAX_COUNT) {
+      return { ok: false, message: `Select at most ${AUDIENCE_GROUP_MAX_COUNT} groups.` };
+    }
+    return { ok: true, audience: { kind, groups: unique } };
+  }
+  return { ok: true, audience: { kind } };
+}
+
+export function describeAudienceSaveFailure(error: GatewayError): GatewayAppAudienceSaveFailure {
+  if (error.kind === "api_error" && error.status === 409) {
+    switch (error.reason) {
+      case "changed":
+        return {
+          message: "Access for this app changed while you were editing. Review it and save again.",
+          refresh: true,
+        };
+      case "groups_changed":
+        return {
+          message: "A selected group was removed. Review the groups and save again.",
+          refresh: true,
+        };
+      default:
+        return { message: formatGatewayErrorSummary(error), refresh: true };
+    }
+  }
+  // A group that was deleted or that the actor left is refused as forbidden, not as a conflict.
+  if (error.kind === "forbidden") {
+    return { message: formatGatewayErrorSummary(error), refresh: true };
+  }
+  return { message: formatGatewayErrorSummary(error), refresh: false };
 }
 
 export function deriveAppStatus(app: GatewayApp): GatewayAppStatus {

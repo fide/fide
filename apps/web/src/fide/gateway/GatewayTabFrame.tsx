@@ -23,20 +23,41 @@ import {
 
 export type GatewayTabHash = "apps" | "connections" | "accounts";
 
-function isDesktopAppRuntime(): boolean {
+/** The desktop app cannot reach the gateway proxy, so gateway settings open in the web app. */
+export function isDesktopAppRuntime(): boolean {
   return isElectron || (typeof window !== "undefined" && window.location.protocol === "fide:");
 }
 
-function buildWebToolsUrl(workspaceSlug: string | null, tabHash: GatewayTabHash): string | null {
+export function buildWebSettingsUrl(
+  path: "/settings/tools" | "/settings/members",
+  workspaceSlug: string | null,
+  hash?: string,
+): string | null {
   try {
     const origin = fideCloudOrigin();
-    const path = workspaceSlug
-      ? prefixWorkspacePath("/settings/tools", workspaceSlug)
-      : "/settings/tools";
-    return `${origin}${path}#${tabHash}`;
+    const fullPath = workspaceSlug ? prefixWorkspacePath(path, workspaceSlug) : path;
+    return `${origin}${fullPath}${hash === undefined ? "" : `#${hash}`}`;
   } catch {
     return null;
   }
+}
+
+export function ManageInBrowserButton({ url }: { readonly url: string | null }) {
+  if (url === null) return null;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() =>
+        void ensureLocalApi()
+          .shell.openExternal(url)
+          .catch(() => undefined)
+      }
+    >
+      Manage in browser
+      <ExternalLinkIcon className="size-3.5" aria-hidden />
+    </Button>
+  );
 }
 
 export function GatewayErrorState({
@@ -128,27 +149,15 @@ function DesktopBrowserFallback({
   readonly tabHash: GatewayTabHash;
   readonly workspaceSlug: string | null;
 }) {
-  const url = buildWebToolsUrl(workspaceSlug, tabHash);
   return (
     <SettingsSection title={title}>
       <SettingsRow
         title={`Manage ${title.toLowerCase()} in your browser`}
         description="Workspace apps, accounts, and connections are managed in the Fide web app."
         control={
-          url ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                void ensureLocalApi()
-                  .shell.openExternal(url)
-                  .catch(() => undefined)
-              }
-            >
-              Manage in browser
-              <ExternalLinkIcon className="size-3.5" aria-hidden />
-            </Button>
-          ) : null
+          <ManageInBrowserButton
+            url={buildWebSettingsUrl("/settings/tools", workspaceSlug, tabHash)}
+          />
         }
       />
     </SettingsSection>

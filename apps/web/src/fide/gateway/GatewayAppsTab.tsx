@@ -1,4 +1,5 @@
 import type { FideWorkspace } from "@fide-work/auth";
+import { Link } from "@tanstack/react-router";
 import { GlobeIcon, KeyRoundIcon, PlayIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
@@ -14,6 +15,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -37,18 +39,30 @@ import {
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import {
-  canToggleAppAudience,
+  audienceGroupIds,
+  audienceKindLabel,
+  buildAppAudience,
   deriveAppStatus,
   describeAppAudience,
+  describeAudienceSaveFailure,
   describeAppSource,
   filterCatalogEntries,
   formatGatewayErrorSummary,
   listAppAccountRequirements,
-  parseSimpleAudienceValue,
+  GATEWAY_APP_AUDIENCE_OPTIONS,
+  parseAudienceKind,
+  rebuildGroupEditor,
+  reviewGroupEditor,
+  sameGroupSelection,
   sortGatewayApps,
+  startGroupEditor,
   summarizeBoundAccounts,
+  toggleGroupSelection,
   validateMcpImportInput,
+  type GatewayAppAudienceSaveFailure,
   type GatewayAppStatus,
+  type GroupEditorState,
+  type GroupSelectionReview,
 } from "./gatewayApps.logic";
 import { GatewayAppIcon } from "./GatewayAppIcon";
 import {
@@ -57,11 +71,12 @@ import {
   resolveCatalogEntryIcon,
 } from "./gatewayAppIcon.logic";
 import { gatewayClient } from "./gatewayClient";
-import { gatewayDirectoryAtom, useGatewayQuery } from "./gatewayQueries";
+import { gatewayDirectoryAtom, gatewayGroupsAtom, useGatewayQuery } from "./gatewayQueries";
 import type {
   GatewayAppAccess,
   GatewayAppAccountLink,
   GatewayAppAccountRequirement,
+  GatewayAppAudience,
   GatewayCatalogEntry,
   GatewayLinkedAccountSignIn,
   GatewayResourceApp,
@@ -850,6 +865,124 @@ function ImportMcpDialog({
   );
 }
 
+function AppGroupsEditor({
+  groups,
+  groupsState,
+  seesAllGroups,
+  selected,
+  review,
+  error,
+  saving,
+  unchanged,
+  onToggle,
+  onRemoveUnavailable,
+  onSave,
+  onCancel,
+}: {
+  readonly groups: readonly { readonly id: string; readonly name: string }[];
+  readonly groupsState: "loading" | "error" | "ready";
+  readonly seesAllGroups: boolean;
+  readonly selected: readonly string[];
+  readonly review: GroupSelectionReview;
+  readonly error: string | null;
+  readonly saving: boolean;
+  readonly unchanged: boolean;
+  readonly onToggle: (groupId: string, checked: boolean) => void;
+  readonly onRemoveUnavailable: () => void;
+  readonly onSave: () => void;
+  readonly onCancel: () => void;
+}) {
+  const unavailable = review.unavailable.length;
+  const hidden = review.hidden.length;
+  return (
+    <div className="mt-3 space-y-2">
+      {groupsState === "loading" ? (
+        <p className="text-xs text-muted-foreground">Loading groups…</p>
+      ) : groupsState === "error" ? (
+        <p role="alert" className="text-xs text-destructive">
+          Could not load groups. Refresh apps and try again.
+        </p>
+      ) : groups.length === 0 ? (
+        seesAllGroups ? (
+          <p className="text-xs text-muted-foreground">
+            This workspace has no groups yet. Create one in{" "}
+            <Link
+              to="/settings/members"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Settings → Workspace → Members
+            </Link>
+            .
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            You are not in any groups yet. Workspace owners and admins create groups in Settings →
+            Workspace → Members; ask one to add you to a group.
+          </p>
+        )
+      ) : (
+        <fieldset className="min-w-0 space-y-1" disabled={saving}>
+          <legend className="sr-only">Groups that can use this app</legend>
+          {groups.map((group) => (
+            <label key={group.id} className="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox
+                checked={selected.includes(group.id)}
+                onCheckedChange={(checked) => onToggle(group.id, checked === true)}
+              />
+              <span className="min-w-0 truncate">{group.name}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {groupsState === "ready" && unavailable > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-xs text-warning-foreground">
+            {unavailable === 1
+              ? "1 selected group no longer exists or you are no longer in it."
+              : `${unavailable} selected groups no longer exist or you are no longer in them.`}
+          </p>
+          <Button size="xs" variant="outline" disabled={saving} onClick={onRemoveUnavailable}>
+            Remove from selection
+          </Button>
+        </div>
+      ) : null}
+      {groupsState === "ready" && hidden > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {hidden === 1
+            ? "This app is also shared with 1 group you are not in, "
+            : `This app is also shared with ${hidden} groups you are not in, `}
+          so only a workspace owner or admin can change its groups.
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex items-center gap-2">
+        {hidden === 0 ? (
+          <Button
+            size="sm"
+            disabled={
+              saving ||
+              unchanged ||
+              groupsState !== "ready" ||
+              selected.length === 0 ||
+              unavailable > 0
+            }
+            onClick={onSave}
+          >
+            {saving ? "Saving…" : "Save groups"}
+          </Button>
+        ) : null}
+        <Button size="sm" variant="ghost-muted" disabled={saving} onClick={onCancel}>
+          {hidden === 0 ? "Cancel" : "Close"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }) {
   const query = useGatewayQuery(workspace.publicId, gatewayDirectoryAtom(workspace.publicId));
   // Access saved here, shown until the cache holds a newer revision than the one it replaced.
@@ -860,54 +993,125 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
   const [importMcpOpen, setImportMcpOpen] = useState(false);
   const [boundAccountsAppId, setBoundAccountsAppId] = useState<string | null>(null);
   const [accessPendingAppId, setAccessPendingAppId] = useState<string | null>(null);
+  const [groupEditor, setGroupEditor] = useState<GroupEditorState | null>(null);
+  const groupsQuery = useGatewayQuery(workspace.publicId, gatewayGroupsAtom(workspace.publicId));
   const [activatingAppId, setActivatingAppId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [uninstallTarget, setUninstallTarget] = useState<UninstallTarget | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
   const [uninstallError, setUninstallError] = useState<string | null>(null);
   const reload = query.refresh;
+  const groupRefs = groupsQuery.data?.groups ?? [];
+  const groupsState =
+    groupsQuery.data !== null ? "ready" : groupsQuery.error !== null ? "error" : "loading";
+  // The groups view's `canManage` is true for owners and admins, who see every group.
+  const seesAllGroups = groupsQuery.data?.canManage ?? false;
 
-  const handleAudienceChange = async (entry: GatewayResourceApp, nextValue: string) => {
-    // Guard against silently overwriting group sharing even if called programmatically.
-    if (!canToggleAppAudience(entry.access)) return;
-    const nextAudience = parseSimpleAudienceValue(nextValue);
-    if (!nextAudience || nextAudience.kind === entry.access.audience.kind) return;
-    if (accessPendingAppId !== null) return;
-
-    setAccessPendingAppId(entry.app.id);
-    setActionError(null);
-    const result = await gatewayClient.updateAppAccess(workspace.publicId, entry.app.id, {
-      audience: nextAudience,
-      revision: entry.access.revision,
+  const reportAudienceFailure = (entry: GatewayResourceApp, message: string) => {
+    toastManager.add({
+      type: "error",
+      title: `Could not update access for ${entry.app.name}`,
+      description: message,
     });
-    setAccessPendingAppId(null);
+  };
 
+  /** Saves `audience` over `revision`; on failure returns why, after asking for fresh data if stale. */
+  const saveAudience = async (
+    entry: GatewayResourceApp,
+    audience: GatewayAppAudience,
+    revision: string,
+  ): Promise<GatewayAppAudienceSaveFailure | null> => {
+    const result = await gatewayClient.updateAppAccess(workspace.publicId, entry.app.id, {
+      audience,
+      revision,
+    });
     if (!result.ok) {
-      const message = formatGatewayErrorSummary(result.error);
-      setActionError(message);
-      toastManager.add({
-        type: "error",
-        title: `Could not update access for ${entry.app.name}`,
-        description: message,
-      });
-      if (result.error.kind === "api_error" && result.error.status === 409) {
-        reload();
-      }
-      return;
+      const failure = describeAudienceSaveFailure(result.error);
+      if (failure.refresh) reload();
+      return failure;
     }
 
     const updatedAccess = result.data;
     setAccessOverrides((prev) =>
-      new Map(prev).set(entry.app.id, {
-        fromRevision: entry.access.revision,
-        access: updatedAccess,
-      }),
+      new Map(prev).set(entry.app.id, { fromRevision: revision, access: updatedAccess }),
     );
     reload();
     toastManager.add({
       type: "success",
-      title: `Updated ${entry.app.name} access to ${describeAppAudience(updatedAccess.audience).label}`,
+      title: `Updated ${entry.app.name} access`,
+      description: describeAppAudience(updatedAccess.audience, groupRefs),
     });
+    return null;
+  };
+
+  const handleAudienceChange = async (entry: GatewayResourceApp, nextValue: string) => {
+    const kind = parseAudienceKind(nextValue);
+    if (kind === null || kind === entry.access.audience.kind) return;
+    // Replacing the editor mid-save would leave the pending save's recovery nothing to rebuild.
+    if (!entry.access.canManage || accessPendingAppId !== null) return;
+    if (kind === "groups") {
+      setGroupEditor(startGroupEditor(entry.app.id, entry.access, []));
+      return;
+    }
+    setGroupEditor(null);
+    const built = buildAppAudience(kind, []);
+    if (!built.ok) return;
+    setAccessPendingAppId(entry.app.id);
+    setActionError(null);
+    const failure = await saveAudience(entry, built.audience, entry.access.revision);
+    setAccessPendingAppId(null);
+    if (failure !== null) {
+      setActionError(failure.message);
+      reportAudienceFailure(entry, failure.message);
+    }
+  };
+
+  /** Rebuilds a refused group draft from access and groups read directly from the gateway. */
+  const recoverGroupDraft = async (
+    entry: GatewayResourceApp,
+    editor: GroupEditorState,
+    failure: GatewayAppAudienceSaveFailure,
+  ): Promise<string> => {
+    const [accessResult, groupsResult] = await Promise.all([
+      gatewayClient.getAppAccess(workspace.publicId, entry.app.id),
+      gatewayClient.listGroups(workspace.publicId),
+    ]);
+    if (!accessResult.ok || !groupsResult.ok) return failure.message;
+    const rebuilt = rebuildGroupEditor(editor, accessResult.data, groupsResult.data);
+    const message = rebuilt.message ?? failure.message;
+    setGroupEditor((current) =>
+      current?.appId === entry.app.id ? { ...rebuilt.editor, error: message } : current,
+    );
+    return message;
+  };
+
+  const handleSaveGroups = async (entry: GatewayResourceApp) => {
+    const editor = groupEditor;
+    if (editor?.appId !== entry.app.id) return;
+    if (!entry.access.canManage || accessPendingAppId !== null) return;
+    const built = buildAppAudience("groups", editor.selected);
+    if (!built.ok) {
+      setGroupEditor({ ...editor, error: built.message });
+      return;
+    }
+    setAccessPendingAppId(entry.app.id);
+    setActionError(null);
+    setGroupEditor({ ...editor, error: null });
+    const failure = await saveAudience(entry, built.audience, editor.baseRevision);
+    if (failure === null) {
+      setAccessPendingAppId(null);
+      setGroupEditor((current) => (current?.appId === entry.app.id ? null : current));
+      return;
+    }
+    // Keep the editor disabled until the draft is rebuilt, so no toggle is lost to the rebuild.
+    const message = failure.refresh
+      ? await recoverGroupDraft(entry, editor, failure)
+      : failure.message;
+    setAccessPendingAppId(null);
+    setGroupEditor((current) =>
+      current?.appId === entry.app.id ? { ...current, error: message } : current,
+    );
+    reportAudienceFailure(entry, message);
   };
 
   const handleActivateApp = async (entry: GatewayResourceApp, version: string) => {
@@ -1064,14 +1268,20 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
         >
           {apps.map((entry) => {
             const status = deriveAppStatus(entry.app);
-            const audience = describeAppAudience(entry.access.audience);
-            const editableAudience = canToggleAppAudience(entry.access);
+            const audienceText = describeAppAudience(entry.access.audience, groupRefs);
+            const editableAudience = entry.access.canManage;
+            const editor =
+              editableAudience && groupEditor?.appId === entry.app.id ? groupEditor : null;
             const source = describeAppSource(entry.app);
             const bound = summarizeBoundAccounts(entry);
             const metaParts = [source, bound.summary].filter((part): part is string =>
               Boolean(part),
             );
             const isUpdatingAccess = accessPendingAppId === entry.app.id;
+            const editorReview =
+              editor !== null && groupsQuery.data !== null
+                ? reviewGroupEditor(editor, groupsQuery.data)
+                : null;
             const isActivating = activatingAppId === entry.app.id;
 
             return (
@@ -1084,11 +1294,9 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
                     <Badge variant={appStatusBadgeVariant(status)} size="sm">
                       {status.label}
                     </Badge>
-                    {!editableAudience ? (
-                      <Badge variant="outline" size="sm">
-                        {audience.label}
-                      </Badge>
-                    ) : null}
+                    <Badge variant="outline" size="sm">
+                      {audienceText}
+                    </Badge>
                     {entry.access.canManage && !entry.access.canUse ? (
                       <Badge variant="outline" size="sm">
                         Manage only
@@ -1102,25 +1310,45 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
                     {editableAudience ? (
                       <Select
                         value={entry.access.audience.kind}
-                        disabled={isUpdatingAccess}
+                        disabled={accessPendingAppId !== null}
                         onValueChange={(value) => {
-                          if (typeof value === "string") {
-                            void handleAudienceChange(entry, value);
-                          }
+                          if (typeof value === "string") void handleAudienceChange(entry, value);
                         }}
                       >
                         <SelectTrigger
                           size="sm"
                           aria-label={`Access for ${entry.app.name}`}
-                          className="w-28"
+                          className="w-36"
                         >
-                          <SelectValue>{audience.label}</SelectValue>
+                          <SelectValue>{audienceKindLabel(entry.access.audience.kind)}</SelectValue>
                         </SelectTrigger>
                         <SelectPopup>
-                          <SelectItem value="private">Only me</SelectItem>
-                          <SelectItem value="everyone">Everyone</SelectItem>
+                          {GATEWAY_APP_AUDIENCE_OPTIONS.map((option) => (
+                            <SelectItem key={option.kind} value={option.kind}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
                         </SelectPopup>
                       </Select>
+                    ) : null}
+
+                    {editableAudience && entry.access.audience.kind === "groups" && !editor ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={accessPendingAppId !== null}
+                        onClick={() =>
+                          setGroupEditor(
+                            startGroupEditor(
+                              entry.app.id,
+                              entry.access,
+                              audienceGroupIds(entry.access.audience),
+                            ),
+                          )
+                        }
+                      >
+                        Edit groups
+                      </Button>
                     ) : null}
 
                     {entry.access.canManage && status.activatableVersion !== null ? (
@@ -1166,7 +1394,40 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
                     ) : null}
                   </div>
                 }
-              />
+              >
+                {editor ? (
+                  <AppGroupsEditor
+                    groups={groupRefs}
+                    groupsState={groupsState}
+                    seesAllGroups={seesAllGroups}
+                    selected={editor.selected}
+                    review={editorReview ?? { unavailable: [], hidden: [] }}
+                    error={editor.error}
+                    saving={isUpdatingAccess}
+                    unchanged={
+                      editor.baseAudience.kind === "groups" &&
+                      sameGroupSelection(editor.selected, editor.baseAudience.groups)
+                    }
+                    onToggle={(groupId, checked) =>
+                      setGroupEditor({
+                        ...editor,
+                        selected: toggleGroupSelection(editor.selected, groupId, checked),
+                        error: null,
+                      })
+                    }
+                    onRemoveUnavailable={() => {
+                      const unavailable = new Set(editorReview?.unavailable ?? []);
+                      setGroupEditor({
+                        ...editor,
+                        selected: editor.selected.filter((id) => !unavailable.has(id)),
+                        error: null,
+                      });
+                    }}
+                    onSave={() => void handleSaveGroups(entry)}
+                    onCancel={() => setGroupEditor(null)}
+                  />
+                ) : null}
+              </SettingsRow>
             );
           })}
         </SettingsSection>

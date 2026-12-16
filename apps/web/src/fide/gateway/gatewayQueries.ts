@@ -89,6 +89,13 @@ export function refreshGatewayConnectedClients(workspacePublicId: string): void 
   appAtomRegistry.set(atom, appAtomRegistry.get(atom) + 1);
 }
 
+/** Groups and their member directory; regular members see only their own groups. */
+export const gatewayGroupsAtom = Atom.family((workspacePublicId: string) =>
+  requestAtom(workspacePublicId, `groups:${workspacePublicId}`, (signal) =>
+    gatewayClient.listGroups(workspacePublicId, { signal }),
+  ),
+);
+
 const accountDetailAtom = Atom.family((key: string) => {
   const [workspacePublicId, accountId] = JSON.parse(key) as [string, string];
   return requestAtom(workspacePublicId, `account:${key}`, (signal) =>
@@ -230,7 +237,7 @@ export const gatewayConnectionsAtom = Atom.family((workspacePublicId: string) =>
  * change, since one change can show up in several tabs (an installed app adds account
  * requirements and connection targets).
  */
-function refreshGatewayWorkspace(workspacePublicId: string): void {
+export function refreshGatewayWorkspace(workspacePublicId: string): void {
   const atom = refreshSignalAtom(workspacePublicId);
   appAtomRegistry.set(atom, appAtomRegistry.get(atom) + 1);
 }

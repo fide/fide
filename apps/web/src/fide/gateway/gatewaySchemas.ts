@@ -5,11 +5,62 @@ const JsonRecord = Schema.Record(Schema.String, Schema.Unknown);
 export const GatewayAccountScope = Schema.Literals(["app", "user"]);
 export type GatewayAccountScope = typeof GatewayAccountScope.Type;
 
+// The gateway's `GroupAudience` and `GroupInput` limits, checked here so drift fails loudly.
+export const GROUP_NAME_MAX_LENGTH = 80;
+export const GROUP_DESCRIPTION_MAX_LENGTH = 240;
+export const GROUP_MEMBER_MAX_COUNT = 10000;
+export const AUDIENCE_GROUP_MAX_COUNT = 1000;
+
 export const GatewayGroupAudience = Schema.Struct({
   kind: Schema.Literal("groups"),
-  groups: Schema.Array(Schema.NonEmptyString),
+  groups: Schema.Array(Schema.NonEmptyString).check(
+    Schema.isMaxLength(AUDIENCE_GROUP_MAX_COUNT),
+    Schema.isUnique(),
+  ),
 });
 export type GatewayGroupAudience = typeof GatewayGroupAudience.Type;
+
+const GatewayGroupMemberId = Schema.NonEmptyString;
+
+export const GatewayGroupInput = Schema.Struct({
+  name: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(GROUP_NAME_MAX_LENGTH),
+    Schema.isTrimmed(),
+  ),
+  description: Schema.String.check(Schema.isMaxLength(GROUP_DESCRIPTION_MAX_LENGTH)),
+  memberIds: Schema.Array(GatewayGroupMemberId).check(
+    Schema.isMaxLength(GROUP_MEMBER_MAX_COUNT),
+    Schema.isUnique(),
+  ),
+});
+export type GatewayGroupInput = typeof GatewayGroupInput.Type;
+
+export const GatewayGroup = Schema.Struct({
+  id: Schema.NonEmptyString,
+  revision: Schema.NonEmptyString,
+  ...GatewayGroupInput.fields,
+});
+export type GatewayGroup = typeof GatewayGroup.Type;
+
+export const GatewayGroupMember = Schema.Struct({
+  id: GatewayGroupMemberId,
+  userId: Schema.NonEmptyString,
+  name: Schema.String,
+  email: Schema.String,
+  image: Schema.NullOr(Schema.String),
+});
+export type GatewayGroupMember = typeof GatewayGroupMember.Type;
+
+export const GatewayGroupsView = Schema.Struct({
+  groups: Schema.Array(GatewayGroup),
+  members: Schema.Array(GatewayGroupMember),
+  canManage: Schema.Boolean,
+});
+export type GatewayGroupsView = typeof GatewayGroupsView.Type;
+
+export const GatewayRemovedGroup = Schema.Struct({ id: Schema.NonEmptyString });
+export type GatewayRemovedGroup = typeof GatewayRemovedGroup.Type;
 
 export const GatewayAppAudience = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("private") }),

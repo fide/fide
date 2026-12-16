@@ -47,6 +47,7 @@ import { FideNewWorkspaceMenuItem } from "./FideNewWorkspaceMenuItem";
 import { FidePauseDefaultRow } from "./FidePauseDefaultRow";
 import { FideWelcomeDialog } from "./FideWelcomeDialog";
 import { FideWorkspaceDialog } from "./FideWorkspaceDialog";
+import { GatewayGroupsSection } from "./gateway/GatewayGroupsSection";
 import { switchToWorkspace, useFideActiveWorkspace } from "./useFideActiveWorkspace";
 import { useSignedInQuery } from "./useSignedInQuery";
 
@@ -313,6 +314,7 @@ function MembersSettingsContent() {
           </Button>
         )}
       />
+      <GatewayGroupsSection workspace={workspace} />
     </>
   );
 }

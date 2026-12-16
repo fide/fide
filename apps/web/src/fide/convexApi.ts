@@ -3,8 +3,8 @@ import { ConvexError } from "convex/values";
 
 import type { SavedWorkspaceConnection, WorkspaceConnectionKind } from "./workspaceConnections";
 
-// Hand-written references to the Fide backend's environment, CLI sign-in, relay token, user settings, and workspace connection functions
-// (Fide Cloud Convex backend). Workspaces, members, and invites come from
+// Hand-written references to the Fide backend's environment, CLI sign-in, relay token, user settings,
+// workspace connection, and gateway member sync functions (Fide Cloud Convex backend). Workspaces, members, and invites come from
 // `@fide-work/auth`. Keep each shape aligned with its handler.
 
 export type CloudEnvironmentStatus =
@@ -135,7 +135,24 @@ export interface CloudLabsSettings {
   readonly fastWorktreeCheckout?: boolean;
 }
 
+/** Per-user outcome of delivering workspace members to the gateway; `ok` when nothing failed. */
+export interface GatewayMemberSyncResult {
+  readonly ok: boolean;
+  readonly synced: string[];
+  /** Requested users who are not members of the workspace. */
+  readonly skipped: string[];
+  readonly failed: { readonly userId: string; readonly error: string }[];
+}
+
 export const cloudApi = {
+  gatewayAuth: {
+    /** Owners and admins: delivers the given members (all when omitted) to the gateway now. */
+    reconcileWorkspaceMembers: makeFunctionReference<
+      "action",
+      { workspaceId: string; userIds?: string[] },
+      GatewayMemberSyncResult
+    >("gatewayAuth:reconcileWorkspaceMembers"),
+  },
   userSettings: {
     get: makeFunctionReference<"query", Record<string, never>, { labs: CloudLabsSettings }>(
       "userSettings:get",

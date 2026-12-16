@@ -15,6 +15,9 @@ import {
   GatewayBrowserAccountConnection,
   GatewayCatalogEntry,
   GatewayConnectedClient,
+  GatewayGroup,
+  type GatewayGroupInput,
+  GatewayGroupsView,
   GatewayDisconnectedAccount,
   GatewayHostedAccountConnection,
   GatewayInventory,
@@ -25,6 +28,7 @@ import {
   GatewayOAuthConnectOptions,
   GatewayOAuthStartResult,
   GatewayRemovedApp,
+  GatewayRemovedGroup,
   GatewayResourceDirectory,
   GatewayToolIndex,
   GatewayUnlinkedAccount,
@@ -808,6 +812,52 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
       }
       return { ok: true, data: { clients: decoded.data.value, gatewayOrigin } };
     },
+
+    listGroups: (workspacePublicId: string, options?: GatewayRequestOptions) =>
+      requestJson(workspacePublicId, "/groups", GatewayGroupsView, {
+        method: "GET",
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      }),
+
+    createGroup: (
+      workspacePublicId: string,
+      input: GatewayGroupInput,
+      options?: GatewayRequestOptions,
+    ) =>
+      requestJson(workspacePublicId, "/groups", GatewayGroup, {
+        method: "POST",
+        body: input,
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      }),
+
+    updateGroup: (
+      workspacePublicId: string,
+      groupId: string,
+      input: GatewayGroupInput & { readonly revision: string },
+      options?: GatewayRequestOptions,
+    ) =>
+      requestJson(workspacePublicId, `/groups/${encodeURIComponent(groupId)}`, GatewayGroup, {
+        method: "PATCH",
+        body: input,
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      }),
+
+    deleteGroup: (
+      workspacePublicId: string,
+      groupId: string,
+      revision: string,
+      options?: GatewayRequestOptions,
+    ) =>
+      requestJson(
+        workspacePublicId,
+        `/groups/${encodeURIComponent(groupId)}`,
+        GatewayRemovedGroup,
+        {
+          method: "DELETE",
+          body: { revision },
+          ...(options?.signal === undefined ? {} : { signal: options.signal }),
+        },
+      ),
 
     revokeConnectedClient: (
       workspacePublicId: string,

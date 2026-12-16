@@ -311,4 +311,60 @@ describe("gatewayClient", () => {
     expect(parseGatewayOriginHeader("https://gateway.fide.work/")).toBeNull();
     expect(parseGatewayOriginHeader("javascript:alert(1)")).toBeNull();
   });
+
+  describe("groups", () => {
+    const group = { id: "grp_1", revision: "rev_1", name: "Core", description: "", memberIds: [] };
+
+    it.each(["name_taken", "changed"])("reports a %s conflict with its reason", async (reason) => {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse({ _tag: "GroupConflict", reason, message: "Conflict" }, 409),
+      );
+      const result = await createGatewayClient({ fetch: fetchMock }).updateGroup("ws_1", "grp_1", {
+        name: "Core",
+        description: "",
+        memberIds: [],
+        revision: "rev_1",
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          kind: "api_error",
+          status: 409,
+          message: "Conflict",
+          tag: "GroupConflict",
+          reason,
+        },
+      });
+    });
+
+    it("sends the revision as the body of a DELETE", async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ id: "grp_1" }));
+      const result = await createGatewayClient({ fetch: fetchMock }).deleteGroup(
+        "ws_1",
+        "grp_1",
+        "rev_1",
+      );
+
+      expect(result).toEqual({ ok: true, data: { id: "grp_1" } });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/fide/gateway/api/organizations/ws_1/groups/grp_1",
+        expect.objectContaining({ method: "DELETE", body: JSON.stringify({ revision: "rev_1" }) }),
+      );
+    });
+
+    it("reports drift when a group member lacks its user id", async () => {
+      const fetchMock = vi.fn<typeof fetch>(async () =>
+        jsonResponse({
+          groups: [group],
+          members: [{ id: "mem_1", name: "A", email: "a@example.com", image: null }],
+          canManage: true,
+        }),
+      );
+      const result = await createGatewayClient({ fetch: fetchMock }).listGroups("ws_1");
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.kind).toBe("drift");
+    });
+  });
 });
