@@ -35,13 +35,12 @@ function Account() {
 
   const { refetch } = session;
   const expiresAt = session.data?.session.expiresAt;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh the account indicator when the fixed session ends
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh the account indicator when the session reaches its expiry
   useEffect(() => {
     if (!expiresAt) return;
-    const timer = setTimeout(
-      () => void refetch(),
-      Math.max(1000, new Date(expiresAt).getTime() - Date.now()),
-    );
+    const delay = new Date(expiresAt).getTime() - Date.now();
+    if (delay > 2_147_483_647) return;
+    const timer = setTimeout(() => void refetch(), Math.max(1000, delay));
     return () => clearTimeout(timer);
   }, [expiresAt, refetch]);
 

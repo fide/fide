@@ -1,20 +1,12 @@
-import { crossDomainClient } from "@convex-dev/better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
 export function createDesktopAuth(origin: string) {
-  // Other frontends share the desktop origin. Never put the Fide session in renderer storage.
-  const memory = new Map<string, string>();
+  // Keep the Fide session in Electron's OS-encrypted HttpOnly cookie jar rather than renderer storage.
   return createAuthClient({
     baseURL: new URL("/fide/api/auth/t3", origin).href,
-    plugins: [
-      crossDomainClient({
-        storage: {
-          getItem: (key) => memory.get(key) ?? null,
-          setItem: (key, value) => {
-            memory.set(key, value);
-          },
-        },
-      }),
-    ],
+    fetchOptions: {
+      credentials: "include",
+      headers: { "X-Fide-Client": "t3-desktop" },
+    },
   });
 }
