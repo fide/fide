@@ -1,12 +1,22 @@
 // oxlint-disable effecttsgo/node-builtin-import -- generate unique import identities.
 import * as NodeCrypto from "node:crypto";
 import * as FileSystem from "effect/FileSystem";
-import { countVisibleHistory, readVisibleHistory, UnreadableConversation } from "./T3History.ts";
+import {
+  countVisibleHistory,
+  readFlattenedWithOwnRuns,
+  readForkLink,
+  readOwnHistory,
+  readVisibleHistory,
+  type ImportedSourceRun,
+  type SourceForkLink,
+  UnreadableConversation,
+} from "./T3History.ts";
 import * as Path from "effect/Path";
 import type * as NodeSqlite from "node:sqlite";
 
 import {
   CommandId,
+  ContextTransferId,
   DEFAULT_FIDE_T3_IMPORT_CONTENT_OPTIONS,
   type FideT3ImportContentOptions,
   type FideT3ImportCountInput,
@@ -21,17 +31,21 @@ import {
   matchesT3Thread,
   EventId,
   type FideT3ImportRunInput,
+  type FideT3ImportProgress,
   type FideT3ImportSourceInput,
   type FideT3ImportRunResult,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ContextTransfer,
   type OrchestrationV2DomainEvent,
   OrchestrationV2AppThreadJson,
   ProjectId,
+  RunId,
   TaskFolder,
   TaskFolderRepository,
   ThreadId,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
+import * as Equal from "effect/Equal";
+import type { SecretStoreError } from "../../auth/ServerSecretStore.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -43,9 +57,13 @@ import { EventSinkV2 } from "../../orchestration-v2/EventSink.ts";
 import type { ServerSettingsService } from "../../serverSettings.ts";
 import { importIntegrations } from "./T3Integrations.ts";
 import {
+  buildImportedRuns,
   compareHistory,
   encodeItemIds,
   historyEvents,
+  IMPORTED_PROVIDER_INSTANCE_ID,
+  IMPORTED_RUN_PREFIX,
+  importedRunId,
   type CopiedItem,
 } from "./T3HistoryEvents.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
@@ -54,7 +72,6 @@ import { TaskFolderStore } from "../../workspace/TaskFolderStore.ts";
 import { readT3Catalog, summarizeT3Projects, T3ReadError } from "./T3StateReader.ts";
 
 const legacyPrefix = "fide:t3:";
-const DEFAULT_BATCH_TIME_BUDGET_MS = 500;
 const isMissingRoot = Schema.is(WorkspaceRootNotExistsError);
 const isUnreadable = Schema.is(UnreadableConversation);
 
@@ -99,6 +116,9 @@ function readConversation(
   content: FideT3ImportContentOptions,
   copied: readonly CopiedItem[],
   recovering: boolean,
+  ownOnly: boolean,
+  orphanForkLink: SourceForkLink | null,
+  keepRolledBackRunIds?: ReadonlySet<RunId>,
 ) {
   const row = db
     .prepare("SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?")
@@ -106,7 +126,26 @@ function readConversation(
   const thread = decodeThread(row?.payload_json);
   if (thread.id !== id || thread.projectId !== projectId)
     throw new UnreadableConversation({ message: "Inconsistent T3 thread" });
-  const history = readVisibleHistory(db, id, content, copied);
+  let history: ReturnType<typeof readVisibleHistory> | ReturnType<typeof readOwnHistory>["items"];
+  let runs: readonly ImportedSourceRun[] = [];
+  if (ownOnly) {
+    const own = readOwnHistory(db, id, content, copied, keepRolledBackRunIds);
+    history = own.items;
+    runs = own.runs;
+  } else if (orphanForkLink) {
+    const combined = readFlattenedWithOwnRuns(
+      db,
+      id,
+      orphanForkLink,
+      content,
+      copied,
+      keepRolledBackRunIds,
+    );
+    history = combined.items;
+    runs = combined.runs;
+  } else {
+    history = readVisibleHistory(db, id, content, copied);
+  }
   const folder =
     !recovering &&
     thread.worktreePath &&
@@ -117,7 +156,56 @@ function readConversation(
       FROM task_folders WHERE project_id = ? AND project_path = ?`)
           .get(projectId, thread.worktreePath)
       : undefined;
-  return { thread, history, folder: folder ? decodeFolder(folder) : null };
+  return { thread, history, runs, folder: folder ? decodeFolder(folder) : null };
+}
+
+function readForkLinkSafe(db: NodeSqlite.DatabaseSync, id: ThreadId): SourceForkLink | null {
+  try {
+    return readForkLink(db, id);
+  } catch {
+    return null;
+  }
+}
+
+function sortByForkParents<T extends { readonly sourceThreadId: ThreadId }>(
+  db: NodeSqlite.DatabaseSync,
+  candidates: readonly T[],
+) {
+  const byId = new Map(candidates.map((c) => [c.sourceThreadId, c]));
+  const parentOf = new Map<ThreadId, ThreadId>();
+  const referencedByForks = new Map<ThreadId, Set<RunId>>();
+  for (const c of candidates) {
+    let link: SourceForkLink | null = null;
+    try {
+      link = readForkLink(db, c.sourceThreadId);
+    } catch {
+      link = null;
+    }
+    if (!link) continue;
+    if (byId.has(link.threadId)) parentOf.set(c.sourceThreadId, link.threadId);
+    let refs = referencedByForks.get(link.threadId);
+    if (!refs) {
+      refs = new Set<RunId>();
+      referencedByForks.set(link.threadId, refs);
+    }
+    refs.add(link.runId);
+    if (link.members) {
+      for (const r of link.members) refs.add(r);
+    }
+  }
+  const ordered: T[] = [];
+  const state = new Map<ThreadId, 1 | 2>();
+  const visit = (id: ThreadId) => {
+    if (state.get(id)) return;
+    state.set(id, 1);
+    const parent = parentOf.get(id);
+    if (parent) visit(parent);
+    state.set(id, 2);
+    const item = byId.get(id);
+    if (item) ordered.push(item);
+  };
+  for (const c of candidates) visit(c.sourceThreadId);
+  return { ordered, referencedByForks };
 }
 
 function contentFlags(content: FideT3ImportContentOptions) {
@@ -173,7 +261,8 @@ export const inspectT3 = Effect.fn("T3Import.inspect")(function* (
   const prior = yield* sql<{ thread_id: ThreadId; deleted_at: string | null; continued: number }>`
     SELECT t.thread_id, t.deleted_at,
       (json_extract(t.payload_json, '$.activeProviderThreadId') IS NOT NULL OR EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_runs r WHERE r.thread_id=t.thread_id
+        SELECT 1 FROM orchestration_v2_projection_runs r
+        WHERE r.thread_id=t.thread_id AND r.run_id NOT GLOB ${IMPORTED_RUN_PREFIX + "*"}
       )) AS continued
     FROM orchestration_v2_projection_threads t
     WHERE t.thread_id GLOB 'fide:t3:*' OR t.thread_id IN (
@@ -374,7 +463,7 @@ export const listT3Threads = Effect.fn("T3Import.listThreads")(function* (
 function canRefresh(sql: SqlClient.SqlClient, id: ThreadId, offset: number) {
   return sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id=${id}
     AND deleted_at IS NULL AND json_extract(payload_json,'$.activeProviderThreadId') IS NULL
-    AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs WHERE thread_id=${id})
+    AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs WHERE thread_id=${id} AND run_id NOT GLOB ${IMPORTED_RUN_PREFIX + "*"})
     AND (SELECT count(*) FROM orchestration_v2_projection_turn_items WHERE thread_id=${id})=${offset}`.pipe(
     Effect.map((rows) => rows.length === 1),
   );
@@ -488,13 +577,22 @@ export const countT3Content = Effect.fn("T3Import.countContent")(function* (
   return counts;
 });
 
+type ImportJob = {
+  readonly check: Effect.Effect<void, T3ReadError | SecretStoreError>;
+  readonly report: (event: FideT3ImportProgress) => Effect.Effect<void>;
+};
 const run = Effect.fn("T3Import.run")(function* (
   db: NodeSqlite.DatabaseSync,
   input: FideT3ImportRunInput,
   ceiling?: RuntimeMode,
   attachmentsDir?: string,
   settings?: ServerSettingsService["Service"],
+  job?: ImportJob,
 ) {
+  if (job) {
+    yield* job.check;
+    db.exec("BEGIN");
+  }
   const path = yield* Path.Path;
   const main = yield* SqlClient.SqlClient;
   const { sql } = yield* FideDatabase;
@@ -504,6 +602,25 @@ const run = Effect.fn("T3Import.run")(function* (
 
   const content = input.content ?? DEFAULT_FIDE_T3_IMPORT_CONTENT_OPTIONS;
   const flags = contentFlags(content);
+  // A crash can leave a committed separate copy between the two database commits.
+  // Reconcile its origin before interpreting the prior thread as the current copy.
+  const pending = yield* sql<{
+    thread_id: ThreadId;
+    source_thread_id: ThreadId;
+  }>`SELECT thread_id,source_thread_id FROM t3_import_origins WHERE imported_at IS NULL`;
+  for (const row of pending) {
+    if (
+      !(yield* main`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id=${row.thread_id}`)
+        .length
+    )
+      continue;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`UPDATE t3_import_threads SET thread_id=${row.thread_id},source_revision=NULL WHERE source_thread_id=${row.source_thread_id}`;
+        yield* sql`UPDATE t3_import_origins SET imported_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE thread_id=${row.thread_id}`;
+      }),
+    );
+  }
   const selected = yield* selectedThreads(db, input, input.continuing === true);
   for (const { recovery } of selected) {
     if (!recovery) continue;
@@ -530,15 +647,21 @@ const run = Effect.fn("T3Import.run")(function* (
           importedProviders: 0,
           importedServers: 0,
         };
-  const remainingThreads: FideT3ImportRemainingProject[] = [];
   const missingAttachments: FideT3ImportMissingAttachment[] = [];
-  const results = [];
-  let budget = input.maxThreads ?? Number.POSITIVE_INFINITY;
-  const batchStartedAt = yield* Clock.currentTimeMillis;
-  const timeBudgetMs =
-    input.maxThreads !== undefined ? DEFAULT_BATCH_TIME_BUDGET_MS : Number.POSITIVE_INFINITY;
-  let processedInBatch = 0;
-  for (const { p, changes, statuses, byThread, candidates, recovery, recoveredIds } of selected) {
+  const results: Array<FideT3ImportRunResult["projects"][number]> = [];
+  let processed = 0;
+  let lastReport = performance.now();
+  if (job) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    const queue: FideT3ImportRemainingProject[] = [];
+    for (const { p, candidates } of selected) {
+      const [first, ...rest] = candidates.map((t) => t.sourceThreadId);
+      if (first) queue.push({ sourceProjectId: p.sourceProjectId, threadIds: [first, ...rest] });
+    }
+    yield* job.report({ type: "selected", queue });
+  }
+  for (const { p, changes, statuses, byThread, candidates: rawCandidates, recovery, recoveredIds } of selected) {
+    const { ordered: candidates, referencedByForks } = sortByForkParents(db, rawCandidates);
     const { sourceProjectId, active, alreadyImported, ambiguous } = p;
     const counts = {
       sourceProjectId,
@@ -562,16 +685,95 @@ const run = Effect.fn("T3Import.run")(function* (
       const separate = kind === "continued" || kind === "deleted";
       const copied = change
         ? yield* main<CopiedItem>`
-        SELECT turn_item_id, type, json_extract(payload_json, '$.text') AS text,
+        SELECT turn_item_id, run_id, type, json_extract(payload_json, '$.text') AS text,
           json_extract(payload_json, '$.attachments') AS attachments,
           CASE WHEN type NOT IN ('user_message','assistant_message') THEN payload_json END AS activity,
           json_extract(payload_json,'$.ordinal') AS ordinal
         FROM orchestration_v2_projection_turn_items WHERE thread_id=${change.threadId}
-        AND run_id IS NULL ORDER BY ordinal,turn_item_id`
+        AND (run_id IS NULL OR run_id GLOB ${IMPORTED_RUN_PREFIX + "*"}) ORDER BY ordinal,turn_item_id`
         : [];
+      const changePreservedFork = change
+        ? (
+            yield* main<{ forked: number }>`
+              SELECT (json_extract(payload_json, '$.forkedFrom.type') = 'run') AS forked
+              FROM orchestration_v2_projection_threads WHERE thread_id=${change.threadId}`
+          )[0]?.forked === 1
+        : false;
+      if (job) {
+        yield* job.check;
+        db.exec("BEGIN");
+        const live = yield* readT3Catalog(db, item);
+        if (
+          live.projects[0]?.workspaceRoot !== p.workspaceRoot ||
+          !Equal.equals(live.threads[0], item)
+        )
+          return yield* new T3ReadError({
+            message: "The selected T3 projects changed. Rescan and select projects again.",
+          });
+      }
+      let forkLink: SourceForkLink | null = null;
+      let preservedFork: {
+        readonly parentThreadId: ThreadId;
+        readonly rootThreadId: ThreadId;
+        readonly runId: RunId;
+        readonly forkRunIds: readonly RunId[];
+      } | null = null;
+      if (!change) {
+        forkLink = readForkLinkSafe(db, item.sourceThreadId);
+        if (forkLink) {
+          const [parentMap] = yield* sql<{ thread_id: ThreadId }>`
+            SELECT thread_id FROM t3_import_threads WHERE source_thread_id=${forkLink.threadId}`;
+          if (parentMap) {
+            const [parentRow] = yield* main<{ root_id: ThreadId }>`
+              SELECT COALESCE(json_extract(payload_json, '$.lineage.rootThreadId'), thread_id) AS root_id
+              FROM orchestration_v2_projection_threads
+              WHERE thread_id=${parentMap.thread_id} AND deleted_at IS NULL`;
+            const destForkRunId = importedRunId(parentMap.thread_id, forkLink.runId);
+            const [forkRunRow] = parentRow
+              ? yield* main<{ ordinal: number }>`
+                  SELECT ordinal FROM orchestration_v2_projection_runs
+                  WHERE thread_id=${parentMap.thread_id} AND run_id=${destForkRunId}`
+              : [];
+            if (parentRow && forkRunRow) {
+              const parentRuns = yield* main<{
+                run_id: RunId;
+                ordinal: number;
+                status: string;
+              }>`
+                SELECT run_id, ordinal, status FROM orchestration_v2_projection_runs
+                WHERE thread_id=${parentMap.thread_id} ORDER BY ordinal`;
+              const parentRunSet = new Set(parentRuns.map((r) => r.run_id));
+              const forkRunIds = forkLink.members
+                ? forkLink.members
+                    .map((r) => importedRunId(parentMap.thread_id, r))
+                    .filter((r) => parentRunSet.has(r))
+                : parentRuns
+                    .filter((r) => r.ordinal <= forkRunRow.ordinal && r.status !== "rolled_back")
+                    .map((r) => r.run_id);
+              preservedFork = {
+                parentThreadId: parentMap.thread_id,
+                rootThreadId: parentRow.root_id,
+                runId: destForkRunId,
+                forkRunIds,
+              };
+            }
+          }
+        }
+      }
+      const ownOnly = change ? changePreservedFork : !forkLink || preservedFork !== null;
       const conversation = yield* Effect.try({
         try: () =>
-          readConversation(db, item.sourceThreadId, sourceProjectId, content, copied, !!recovered),
+          readConversation(
+            db,
+            item.sourceThreadId,
+            sourceProjectId,
+            content,
+            copied,
+            !!recovered,
+            ownOnly,
+            !change && forkLink && !preservedFork ? forkLink : null,
+            referencedByForks.get(item.sourceThreadId),
+          ),
         catch: (cause) =>
           isUnreadable(cause) ||
           Schema.isSchemaError(cause) ||
@@ -590,11 +792,12 @@ const run = Effect.fn("T3Import.run")(function* (
           () => Effect.succeed(null),
         ),
       );
+      if (job) db.exec("ROLLBACK");
       if (!conversation) {
         counts.unreadable++;
         return;
       }
-      const { thread, history, folder } = conversation;
+      const { thread, history, runs: ownRuns, folder } = conversation;
       const match = change && compareHistory(history, copied, change.threadId, content);
       const append = match && match.start < history.length;
       const revision = sourceRevision(item, flags | (change?.covered ?? 0));
@@ -609,8 +812,9 @@ const run = Effect.fn("T3Import.run")(function* (
           Effect.gen(function* () {
             yield* sql`UPDATE t3_import_threads SET source_revision=${missing.length ? null : checkpoint}, thread_id=${threadId}
               WHERE source_thread_id=${thread.id}`;
-            yield* sql`INSERT OR IGNORE INTO t3_import_origins (thread_id,source_thread_id,imported_at)
-              VALUES (${threadId},${thread.id},strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
+            yield* sql`INSERT INTO t3_import_origins (thread_id,source_thread_id,imported_at)
+              VALUES (${threadId},${thread.id},strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+              ON CONFLICT(thread_id) DO UPDATE SET imported_at=excluded.imported_at WHERE imported_at IS NULL`;
             if (recovered)
               yield* sql`INSERT INTO t3_import_destinations (source_project_id,source_root,project_id)
               VALUES (${sourceProjectId},${p.workspaceRoot},${recovered.projectId})
@@ -765,7 +969,20 @@ const run = Effect.fn("T3Import.run")(function* (
         Effect.gen(function* () {
           const [reserved] = yield* sql<{ thread_id: ThreadId }>`
             SELECT thread_id FROM t3_import_threads WHERE source_thread_id = ${thread.id}`;
-          if (separate) return ThreadId.make(NodeCrypto.randomUUID());
+          if (separate) {
+            const prior = pending.find((row) => row.source_thread_id === thread.id);
+            if (
+              prior &&
+              (yield* sql`SELECT 1 FROM t3_import_origins WHERE thread_id=${prior.thread_id} AND imported_at IS NULL`)
+                .length
+            )
+              return prior.thread_id;
+            const id = ThreadId.make(NodeCrypto.randomUUID());
+            yield* sql`INSERT INTO t3_import_origins(thread_id,source_thread_id,imported_at) VALUES (${id},${thread.id},NULL)`;
+            for (const ref of byThread.get(thread.id) ?? [])
+              yield* sql`INSERT INTO t3_import_sessions(driver,instance_id,native_id,thread_id) VALUES (${ref.driver},${ref.instance_id},${ref.native_id},${id})`;
+            return id;
+          }
           const id = reserved?.thread_id ?? preferredId;
           if (reserved) {
             yield* sql`DELETE FROM t3_import_sessions WHERE thread_id = ${id}`;
@@ -792,35 +1009,84 @@ const run = Effect.fn("T3Import.run")(function* (
         creationSource: "server",
         activeProviderThreadId: null,
         historyOrigin: "v1_import",
-        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-        forkedFrom: null,
+        lineage: preservedFork
+          ? {
+              parentThreadId: preservedFork.parentThreadId,
+              relationshipToParent: "fork",
+              rootThreadId: preservedFork.rootThreadId,
+            }
+          : { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        forkedFrom: preservedFork
+          ? { type: "run", threadId: preservedFork.parentThreadId, runId: preservedFork.runId }
+          : null,
         lastVisitedAt: null,
         deletedAt: null,
       };
-      const prepared = yield* historyEvents(db, history, threadId, attachmentsDir);
+      const runIdMap = ownRuns.length
+        ? new Map(ownRuns.map((run) => [run.id, importedRunId(threadId, run.id)]))
+        : undefined;
+      const prepared = yield* historyEvents(
+        db,
+        history,
+        threadId,
+        attachmentsDir,
+        undefined,
+        runIdMap,
+      );
       if (!prepared) {
         counts.unreadable++;
         return;
       }
-      const { events, missing } = prepared;
-      const committed = yield* sink.write({
-        onlyIf:
-          main`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id=${threadId}`.pipe(
-            Effect.map((rows) => rows.length === 0),
-            Effect.orDie,
-          ),
-        events: [
-          {
-            type: "thread.created",
-            id: EventId.make(threadId + ":created"),
-            threadId,
-            providerInstanceId: payload.providerInstanceId,
-            occurredAt: payload.createdAt,
-            payload,
+      const { events, missing, messageByRun } = prepared;
+      const runs = ownRuns.length
+        ? buildImportedRuns(threadId, ownRuns, thread.modelSelection, payload.createdAt, messageByRun)
+        : [];
+      const pendingForkTransfer: OrchestrationV2ContextTransfer | undefined =
+        preservedFork && runs.length === 0
+          ? {
+              id: ContextTransferId.make(`fide:t3-fork:${threadId}`),
+              type: "fork",
+              sourceThreadId: preservedFork.parentThreadId,
+              targetThreadId: threadId,
+              sourcePoint: { threadId: preservedFork.parentThreadId, runId: preservedFork.runId },
+              basePoint: null,
+              sourceProviderInstanceId: IMPORTED_PROVIDER_INSTANCE_ID,
+              targetProviderInstanceId: null,
+              targetRunId: null,
+              status: "pending",
+              resolution: null,
+              createdBy: "system",
+              error: null,
+              createdAt: payload.createdAt,
+              updatedAt: payload.updatedAt,
+              consumedAt: null,
+            }
+          : undefined;
+      const committed = yield* sink.withProviderBatch(
+        sink.write({
+          newImportedHistory: {
+            ...(runs.length ? { runs } : {}),
+            ...(preservedFork ? { forkRunIds: preservedFork.forkRunIds } : {}),
+            ...(pendingForkTransfer ? { pendingForkTransfer } : {}),
           },
-          ...events,
-        ],
-      });
+          onlyIf:
+            main`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id=${threadId}`.pipe(
+              Effect.map((rows) => rows.length === 0),
+              Effect.orDie,
+            ),
+          events: [
+            {
+              type: "thread.created",
+              id: EventId.make(threadId + ":created"),
+              threadId,
+              providerInstanceId: payload.providerInstanceId,
+              occurredAt: payload.createdAt,
+              payload,
+            },
+            ...events,
+          ],
+        }),
+      );
       if (!committed.length)
         return yield* new T3ReadError({
           message: "The Fide thread changed. Rescan before importing.",
@@ -829,22 +1095,24 @@ const run = Effect.fn("T3Import.run")(function* (
       if (payload.settledOverride === "settled") counts.settled++;
     });
     for (const [index, item] of candidates.entries()) {
-      const now = yield* Clock.currentTimeMillis;
-      if (budget <= 0 || (processedInBatch > 0 && now - batchStartedAt >= timeBudgetMs)) {
-        const [firstRemaining, ...restRemaining] = candidates
-          .slice(index)
-          .map((candidate) => candidate.sourceThreadId);
-        if (firstRemaining !== undefined) {
-          remainingThreads.push({
-            sourceProjectId,
-            threadIds: [firstRemaining, ...restRemaining],
-          });
-        }
-        break;
-      }
-      budget--;
-      processedInBatch++;
       const outcome = yield* processThread(item);
+      processed += outcome === "unavailable" ? candidates.length - index : 1;
+      if (
+        job &&
+        (processed === 1 || processed % 20 === 0 || performance.now() - lastReport >= 250)
+      ) {
+        yield* job.report({
+          type: "progress",
+          processed,
+          result: {
+            ...integrations,
+            projects: results.map((row) => ({ ...row })),
+            missingAttachments: [...missingAttachments],
+            remainingThreads: [],
+          },
+        });
+        lastReport = performance.now();
+      }
       yield* Effect.yieldNow;
       if (outcome === "unavailable") {
         counts.unavailable += candidates.length - index;
@@ -853,20 +1121,15 @@ const run = Effect.fn("T3Import.run")(function* (
     }
   }
   return {
+    processed,
     result: {
       projects: results,
-      remainingThreads,
+      remainingThreads: [],
       missingAttachments,
       ...integrations,
     } satisfies FideT3ImportRunResult,
   };
 });
 
-// Multiple windows may confirm the same scan. Reinspect destination IDs under the lock.
-export const importT3 = (
-  db: NodeSqlite.DatabaseSync,
-  input: FideT3ImportRunInput,
-  ceiling?: RuntimeMode,
-  attachmentsDir?: string,
-  settings?: ServerSettingsService["Service"],
-) => withImportLock(run(db, input, ceiling, attachmentsDir, settings));
+// Serialize all clients, and take the confirmation snapshot only after acquiring the lock.
+export const importT3 = (...args: Parameters<typeof run>) => withImportLock(run(...args));

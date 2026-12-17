@@ -1,8 +1,11 @@
+import * as Stream from "effect/Stream";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import {
   type AgentSessionImportInput,
   FideT3ImportError,
   type FideT3ImportRunInput,
+  type FideT3ImportProgress,
   type FideT3ImportCountInput,
   type FideT3ImportListThreadsInput,
   type FideT3ImportSourceInput,
@@ -28,7 +31,7 @@ import { FideDatabase } from "../persistence/FideDatabase.ts";
 import { importedSessionKeys, T3ImportedSessions, withImportLock } from "./sessionIdentity.ts";
 import { countT3Content, importT3, inspectT3, listT3Threads } from "./T3StateImporter.ts";
 import { inspectIntegrations } from "./T3Integrations.ts";
-import { hasT3State, openT3Reader, T3ReadError } from "./T3StateReader.ts";
+import { guardT3Source, hasT3State, openT3Reader, T3ReadError } from "./T3StateReader.ts";
 
 const isReadError = Schema.is(T3ReadError);
 const failure = (stage: string) => (cause: unknown) =>
@@ -167,26 +170,37 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
       Effect.provide(context),
       Effect.catch(failure("list T3 Code threads")),
     ),
-    [WS_METHODS.fideT3ImportRun]: Effect.fn("T3Import.runRpc")(
-      function* (input: FideT3ImportRunInput) {
-        yield* requireOwner;
-        const db = yield* open({ t3Home: input.t3Home, ownDbPath });
-        if (!db)
-          return yield* new T3ReadError({
-            message: "T3 Code data is no longer available. Rescan and try again.",
-          });
-        const { result } = yield* importT3(
-          db,
-          input,
-          settings.managedPolicy?.limits?.maxRuntimeMode,
-          serverConfig?.attachmentsDir,
-          settings,
-        );
-        return result;
-      },
-      Effect.scoped,
-      Effect.provide(context),
-      Effect.catch(failure("copy T3 Code history")),
-    ),
+    [WS_METHODS.fideT3ImportRun]: (input: FideT3ImportRunInput) =>
+      Stream.callback<FideT3ImportProgress, FideT3ImportError>(
+        (queue) =>
+          Effect.gen(function* () {
+            yield* requireOwner;
+            const db = yield* open({ t3Home: input.t3Home, ownDbPath });
+            if (!db)
+              return yield* new T3ReadError({
+                message: "T3 Code data is no longer available. Rescan and try again.",
+              });
+            const guard = yield* guardT3Source(db);
+            // An earlier import may still be running. Pin the confirmation view under the lock.
+            if (db.isTransaction) db.exec("ROLLBACK");
+            const report = (event: FideT3ImportProgress) =>
+              Queue.offer(queue, event).pipe(Effect.asVoid);
+            const { result, processed } = yield* importT3(
+              db,
+              input,
+              settings.managedPolicy?.limits?.maxRuntimeMode,
+              serverConfig?.attachmentsDir,
+              settings,
+              { check: requireOwner.pipe(Effect.andThen(guard)), report },
+            );
+            yield* report({ type: "complete", result, processed });
+            yield* Queue.end(queue);
+          }).pipe(
+            Effect.scoped,
+            Effect.provide(context),
+            Effect.catch(failure("copy T3 Code history")),
+          ),
+        { bufferSize: 1 },
+      ),
   };
 });

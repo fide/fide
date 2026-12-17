@@ -388,24 +388,30 @@ export function buildRunInput(options: {
   };
 }
 
-export const IMPORT_BATCH_SIZE = 20;
+// The server sends the frozen queue once. Only materialize its suffix on interruption.
+export function remainingSelection(
+  queue: readonly FideT3ImportRemainingProject[],
+  processed: number,
+) {
+  const remaining: FideT3ImportRemainingProject[] = [];
+  for (const { sourceProjectId, threadIds } of queue) {
+    if (processed >= threadIds.length) {
+      processed -= threadIds.length;
+      continue;
+    }
+    const [first, ...rest] = threadIds.slice(processed);
+    if (first) remaining.push({ sourceProjectId, threadIds: [first, ...rest] });
+    processed = 0;
+  }
+  return remaining;
+}
 
-// Settings apply once. Later batches send only the thread IDs the
-// server froze at confirmation, so threads that appear in T3 Code mid-import never join the run.
-// Content and thread options ride along on every batch so each one judges eligibility the same way.
-export function batchInput(
+export function resumeInput(
   input: FideT3ImportRunInput,
   remaining: ReadonlyArray<FideT3ImportRemainingProject> | null,
 ): FideT3ImportRunInput {
-  const { settings, projects, ...history } = input;
-  if (remaining === null) {
-    return {
-      ...history,
-      projects,
-      maxThreads: IMPORT_BATCH_SIZE,
-      ...(settings ? { settings } : {}),
-    };
-  }
+  if (remaining === null) return input;
+  const { settings: _settings, projects, ...history } = input;
   const reviewed = new Map(projects.map((p) => [p.sourceProjectId, p]));
   return {
     ...history,
@@ -430,7 +436,6 @@ export function batchInput(
       };
     }),
     continuing: true,
-    maxThreads: IMPORT_BATCH_SIZE,
   };
 }
 

@@ -272,7 +272,6 @@ export const FideT3ImportRunInput = Schema.Struct({
     ),
   ),
   ...reviewOptions,
-  maxThreads: Schema.optionalKey(PositiveInt),
   continuing: Schema.optionalKey(Schema.Literal(true)),
 }).check(
   Schema.makeFilter(
@@ -316,6 +315,19 @@ export const FideT3ImportRunResult = Schema.Struct({
 });
 export type FideT3ImportRunResult = typeof FideT3ImportRunResult.Type;
 
+export const FideT3ImportProgress = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("selected"),
+    queue: Schema.Array(FideT3ImportRemainingProject),
+  }),
+  Schema.Struct({
+    type: Schema.Literals(["progress", "complete"]),
+    processed: NonNegativeInt,
+    result: FideT3ImportRunResult,
+  }),
+]);
+export type FideT3ImportProgress = typeof FideT3ImportProgress.Type;
+
 export class FideT3ImportError extends Schema.TaggedError<FideT3ImportError>()(
   "FideT3ImportError",
   {
@@ -328,7 +340,7 @@ export const FIDE_T3_IMPORT_WS_METHODS = {
   fideT3ImportScan: "fide.t3Import.scan",
   fideT3ImportCounts: "fide.t3Import.counts",
   fideT3ImportListThreads: "fide.t3Import.listThreads",
-  fideT3ImportRun: "fide.t3Import.run",
+  fideT3ImportRun: "fide.t3Import.runWithProgress",
   fideT3ImportThreadOrigin: FIDE_T3_THREAD_ORIGIN_METHOD,
 } as const;
 
@@ -356,7 +368,8 @@ export const FideT3ImportRpcs = [
   }),
   Rpc.make(FIDE_T3_IMPORT_WS_METHODS.fideT3ImportRun, {
     payload: FideT3ImportRunInput,
-    success: FideT3ImportRunResult,
+    success: FideT3ImportProgress,
+    stream: true,
     error,
   }),
   Rpc.make(FIDE_T3_IMPORT_WS_METHODS.fideT3ImportThreadOrigin, {

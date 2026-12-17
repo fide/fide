@@ -8,7 +8,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import {
   ALL_THREADS,
-  batchInput,
+  resumeInput,
   buildRunInput,
   canChooseCustomT3Home,
   DEFAULT_T3_IMPORT_THREAD_OPTIONS,
@@ -18,7 +18,7 @@ import {
   importCounts,
   importOutcome,
   importedProviderBlock,
-  IMPORT_BATCH_SIZE,
+  remainingSelection,
   isStaleImportScanError,
   isThreadSelected,
   mergeImportRunResult,
@@ -266,12 +266,11 @@ describe("thread selection", () => {
       includeDeleted: true,
       content,
     });
-    expect(batchInput(input!, [{ sourceProjectId: id, threadIds: [t1] }])).toEqual({
+    expect(resumeInput(input!, [{ sourceProjectId: id, threadIds: [t1] }])).toEqual({
       projects: [{ sourceProjectId: id, revision: "r", includeThreadIds: [t1] }],
       includeDeleted: true,
       content,
       continuing: true,
-      maxThreads: IMPORT_BATCH_SIZE,
     });
   });
 
@@ -354,20 +353,30 @@ describe("batched runs", () => {
     settings: chosen,
   }).input!;
 
-  it("sends settings on the first batch only", () => {
-    expect(batchInput(input, null)).toEqual({
+  it("resumes at the next unprocessed thread across project boundaries", () => {
+    const second = ProjectId.make("second");
+    expect(
+      remainingSelection(
+        [
+          { sourceProjectId: id, threadIds: [t1] },
+          { sourceProjectId: second, threadIds: [t2, t3] },
+        ],
+        2,
+      ),
+    ).toEqual([{ sourceProjectId: second, threadIds: [t3] }]);
+  });
+  it("sends settings on the first submission only", () => {
+    expect(resumeInput(input, null)).toEqual({
       projects: [{ sourceProjectId: id, revision: "r" }],
       content,
       copyContinued: true,
       settings: chosen,
-      maxThreads: IMPORT_BATCH_SIZE,
     });
-    expect(batchInput(input, [{ sourceProjectId: id, threadIds: [t1, t2] }])).toEqual({
+    expect(resumeInput(input, [{ sourceProjectId: id, threadIds: [t1, t2] }])).toEqual({
       projects: [{ sourceProjectId: id, revision: "r", includeThreadIds: [t1, t2] }],
       content,
       copyContinued: true,
       continuing: true,
-      maxThreads: IMPORT_BATCH_SIZE,
     });
     expect(
       remainingThreadCount({ remainingThreads: [{ sourceProjectId: id, threadIds: [t1, t2] }] }),
@@ -604,10 +613,10 @@ it("keeps missing folders out of Select all and freezes only the chosen recovery
   const recovery = { projectId: target, threadIds: [t2] };
   expect(input?.projects[0]?.recovery).toEqual(recovery);
   expect(
-    batchInput(input!, [{ sourceProjectId: id, threadIds: [t2] }]).projects[0]?.recovery,
+    resumeInput(input!, [{ sourceProjectId: id, threadIds: [t2] }]).projects[0]?.recovery,
   ).toEqual(recovery);
   expect(
-    batchInput(input!, [{ sourceProjectId: id, threadIds: [t1] }]).projects[0]?.recovery,
+    resumeInput(input!, [{ sourceProjectId: id, threadIds: [t1] }]).projects[0]?.recovery,
   ).toBeUndefined();
   const only = buildRunInput({
     ...base,

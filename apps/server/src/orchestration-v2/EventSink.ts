@@ -1,3 +1,4 @@
+import { appendTranscript, type ImportedHistoryExtras } from "../fide/t3Import/T3HistoryWriter.ts";
 import {
   CommandId,
   type OrchestrationV2Run,
@@ -125,6 +126,8 @@ export interface EventSinkV2Shape {
       OrchestrationV2ProviderThread,
       "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
     >;
+    /** Reserve consecutive positions for a newly imported transcript. */
+    readonly newImportedHistory?: boolean | ImportedHistoryExtras;
     /** Return no events unless this holds at commit time. */
     readonly onlyIf?: Effect.Effect<boolean>;
     readonly guardPendingRequestCancellations?: boolean;
@@ -712,7 +715,10 @@ const layerBase: Layer.Layer<
 
     const writeEffect = Effect.fn("orchestrationV2.EventSink.write")(function* (
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
-        Pick<Parameters<EventSinkV2Shape["write"]>[0], "moveTurnItemToEnd" | "skipUnchangedNode">,
+        Pick<
+          Parameters<EventSinkV2Shape["write"]>[0],
+          "moveTurnItemToEnd" | "skipUnchangedNode" | "newImportedHistory"
+        >,
     ) {
       yield* Effect.annotateCurrentSpan({
         "orchestration_v2.command_id": input.commandId ?? null,
@@ -805,6 +811,17 @@ const layerBase: Layer.Layer<
           const events = input.updateDelegatedCompletionOnly
             ? yield* updateDelegatedCompletionOnly(input.events, () => true)
             : input.events;
+          if (input.newImportedHistory) {
+            const [created] = yield* eventStore.append({ events: events.slice(0, 1) });
+            const committed = yield* appendTranscript(
+              sql,
+              projectionStore,
+              created!,
+              events.slice(1),
+              input.newImportedHistory === true ? undefined : input.newImportedHistory,
+            );
+            return { committed, outcomes: yield* runOutcomes.prepare(committed) };
+          }
           const normalized = yield* normalizeEvents(
             input.guardPendingRequestCancellations === true
               ? yield* guardRequestCancellations(events)

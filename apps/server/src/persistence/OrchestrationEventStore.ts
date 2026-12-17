@@ -220,7 +220,7 @@ const parseJson = (json: string) => {
   }
 };
 
-function metadataForV2Event(event: OrchestrationV2DomainEvent): Record<string, unknown> {
+export function metadataForV2Event(event: OrchestrationV2DomainEvent): Record<string, unknown> {
   return {
     ...(event.runId === undefined ? {} : { runId: event.runId }),
     ...(event.nodeId === undefined ? {} : { nodeId: event.nodeId }),

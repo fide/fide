@@ -19,7 +19,11 @@ export function snapshotImportedHistory<E, R>(load: () => Effect.Effect<Snapshot
           : items.filter((item) => !("sequence" in item) || item.sequence > through);
       if (
         !fresh.some(
-          (item) => item.kind === "event" && item.event.type === "thread.imported-history-cleared",
+          (item) =>
+            item.kind === "event" &&
+            (item.event.type === "thread.imported-history-cleared" ||
+              (item.event.type === "thread.created" &&
+                item.event.payload.historyOrigin === "v1_import")),
         )
       ) {
         return Effect.succeed([through, fresh] as const);

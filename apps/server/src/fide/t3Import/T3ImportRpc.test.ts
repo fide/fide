@@ -1,3 +1,4 @@
+import * as Stream from "effect/Stream";
 import { expect, it } from "@effect/vitest";
 import {
   AuthAccessWriteScope,
@@ -69,15 +70,19 @@ it.effect("checks access before scanning, importing or enabling groups", () =>
               }),
             ),
             group.toLayerHandler(run, () =>
-              Effect.sync(() => {
+              Stream.sync(() => {
                 calls++;
                 return {
-                  projects: [],
-                  importedProviders: 0,
-                  importedServers: 0,
-                  remainingThreads: [],
-                  missingAttachments: [],
-                  skippedSettings: [],
+                  type: "complete" as const,
+                  processed: 0,
+                  result: {
+                    projects: [],
+                    importedProviders: 0,
+                    importedServers: 0,
+                    remainingThreads: [],
+                    missingAttachments: [],
+                    skippedSettings: [],
+                  },
                 };
               }),
             ),
@@ -96,8 +101,8 @@ it.effect("checks access before scanning, importing or enabling groups", () =>
     const listInput = { sourceProjectId: ProjectId.make("one"), t3Home: "/custom/t3" };
     yield* Effect.flip(viewer[counts]({ ...input, threadCount: 1 }));
     yield* Effect.flip(viewer[list](listInput));
-    yield* Effect.flip(viewer[run](input));
-    yield* Effect.flip(viewer[run]({ ...input, t3Home: "/custom/t3" }));
+    yield* Effect.flip(Stream.runDrain(viewer[run](input)));
+    yield* Effect.flip(Stream.runDrain(viewer[run]({ ...input, t3Home: "/custom/t3" })));
     const operator = yield* client([
       AuthAccessWriteScope,
       AuthFilesystemReadScope,
@@ -112,14 +117,16 @@ it.effect("checks access before scanning, importing or enabling groups", () =>
       AuthSettingsWriteScope,
     ]);
     yield* Effect.flip(
-      settingsOperator[run]({
-        projects: [],
-        settings: { revision: "test", providerIds: ["work"], serverIds: [] },
-      }),
+      Stream.runDrain(
+        settingsOperator[run]({
+          projects: [],
+          settings: { revision: "test", providerIds: ["work"], serverIds: [] },
+        }),
+      ),
     );
     expect(calls).toBe(0);
     yield* operator[scan]({ t3Home: "/custom/t3" });
-    yield* operator[run]({ ...input, t3Home: "/custom/t3" });
+    yield* Stream.runDrain(operator[run]({ ...input, t3Home: "/custom/t3" }));
     yield* operator[list](listInput);
     expect((yield* operator[counts]({ ...input, threadCount: 1 })).messages).toBe(2);
     expect(calls).toBe(4);

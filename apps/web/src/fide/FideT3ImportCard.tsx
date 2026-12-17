@@ -1,7 +1,10 @@
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import { runStream } from "@t3tools/client-runtime/rpc";
 import { FideImportWorkspace } from "./FideImportWorkspace";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
-  createEnvironmentRpcCommand,
+  createEnvironmentCommand,
   createEnvironmentRpcQueryAtomFamily,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -18,6 +21,7 @@ import {
   type FideT3ImportContentOptions,
   type FideT3ImportRunInput,
   type FideT3ImportRunResult,
+  type FideT3ImportProgress,
   type FideT3ImportScanResult,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -50,7 +54,8 @@ import {
   WhatGetsCopiedCard,
 } from "./FideT3ImportSections";
 import {
-  batchInput,
+  resumeInput,
+  remainingSelection,
   buildRunInput,
   DEFAULT_T3_IMPORT_THREAD_OPTIONS,
   importActionLabel,
@@ -95,9 +100,29 @@ const countItems = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   tag: WS_METHODS.fideT3ImportCounts,
   idleTtlMs: 0,
 });
-const run = createEnvironmentRpcCommand(connectionAtomRuntime, {
+const run = createEnvironmentCommand(connectionAtomRuntime, {
   label: "environment-command:t3-import:run",
-  tag: WS_METHODS.fideT3ImportRun,
+  execute: ({
+    request,
+    closed,
+    report,
+  }: {
+    request: FideT3ImportRunInput;
+    closed: AbortSignal;
+    report: (event: FideT3ImportProgress) => boolean;
+  }) =>
+    runStream(WS_METHODS.fideT3ImportRun, request).pipe(
+      Stream.takeUntil(report),
+      Stream.interruptWhen(
+        Effect.callback<void>((resume) => {
+          const stop = () => resume(Effect.void);
+          if (closed.aborted) return stop();
+          closed.addEventListener("abort", stop, { once: true });
+          return Effect.sync(() => closed.removeEventListener("abort", stop));
+        }),
+      ),
+      Stream.runDrain,
+    ),
 });
 
 interface Props {
@@ -212,13 +237,15 @@ export function FideT3Picker({
   const [error, setError] = useState<string | null>(null);
   const [staleNotice, setStaleNotice] = useState(false);
   const autoRescannedAtRef = useRef<number | null>(null);
+  const activeImport = useRef<AbortController | null>(null);
   const stopRequestedRef = useRef(false);
   const mountedRef = useRef(true);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stop an in-flight batched import loop if the dialog unmounts
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stop the active import if the dialog unmounts
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      activeImport.current?.abort();
       stopRequestedRef.current = true;
     };
   }, []);
@@ -341,7 +368,7 @@ export function FideT3Picker({
     const left = previous ? remainingThreadCount(previous) : count;
     if (count) setProgress({ processed: count - left, total: count, stopping: false });
     // A promise `finally` keeps this component inside React Compiler, which rejects try/finally.
-    await importBatches(input, count, previous).finally(() => {
+    await runImport(input, count, previous).finally(() => {
       if (mountedRef.current) {
         setBusy(false);
         setProgress(null);
@@ -356,7 +383,7 @@ export function FideT3Picker({
     if (!result?.summary.remaining || busy) return;
     await startImport(result.input, result.count, result.run);
   }
-  async function importBatches(
+  async function runImport(
     input: FideT3ImportRunInput,
     count: number,
     previous: FideT3ImportRunResult | null,
@@ -375,66 +402,52 @@ export function FideT3Picker({
         description: [label, ...details].join(" · "),
       });
     }
-    let merged = previous;
-    while (true) {
-      if (merged !== null) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      // Checked right before each request, so Stop or closing during a batch sends no further one.
-      if (merged !== null && (stopRequestedRef.current || !mountedRef.current)) {
-        if (mountedRef.current) {
-          finish(merged);
-        }
-        onImported?.();
+    let queue: FideT3ImportRunResult["remainingThreads"] = [];
+    let latest: Exclude<FideT3ImportProgress, { type: "selected" }> | undefined;
+    const lifetime = new AbortController();
+    activeImport.current = lifetime;
+    const outcome = await execute({
+      environmentId,
+      input: {
+        closed: lifetime.signal,
+        request: resumeInput(input, previous?.remainingThreads ?? null),
+        report(event) {
+          if (event.type === "selected") {
+            queue = event.queue;
+            return !mountedRef.current;
+          }
+          latest = event;
+          if (mountedRef.current)
+            setProgress({
+              processed:
+                count - remainingThreadCount({ remainingThreads: queue }) + event.processed,
+              total: count,
+              stopping: stopRequestedRef.current,
+            });
+          return stopRequestedRef.current || !mountedRef.current;
+        },
+      },
+    });
+    activeImport.current = null;
+    if (latest || outcome._tag !== "Success" || lifetime.signal.aborted) onImported?.();
+    if (!mountedRef.current) return;
+    if (outcome._tag !== "Success") {
+      const failure = squashAtomCommandFailure(outcome);
+      const message = failure instanceof Error ? failure.message : null;
+      if (isStaleImportScanError(message)) {
+        setShowCounts(false);
+        setStaleNotice(true);
+        query.refresh();
         return;
       }
-      const remaining = merged?.remainingThreads ?? null;
-      const outcome = await execute({ environmentId, input: batchInput(input, remaining) });
-      if (outcome._tag !== "Success") {
-        if (merged) onImported?.();
-        if (!mountedRef.current) return;
-        const failure = squashAtomCommandFailure(outcome);
-        const failureMessage = failure instanceof Error ? failure.message : null;
-        if (merged) {
-          setError(failureMessage ?? "The import was interrupted.");
-          finish(merged);
-        } else if (isStaleImportScanError(failureMessage)) {
-          // Rescan in place so the user keeps their selections and can confirm the updated list.
-          setShowCounts(false);
-          setStaleNotice(true);
-          query.refresh();
-        } else {
-          setError(
-            failureMessage ?? "Import interrupted. Rescan to see which threads were copied.",
-          );
-        }
-        return;
-      }
-      const batch = outcome.value;
-      const before =
-        remaining === null ? null : remainingThreadCount({ remainingThreads: remaining });
-      const left = remainingThreadCount(batch);
-      merged = mergeImportRunResult(merged, batch);
-      // Closing the dialog stops after the batch in flight; its threads are already saved.
-      if (!mountedRef.current) {
-        onImported?.();
-        return;
-      }
-      setProgress({
-        processed: Math.max(0, count - left),
-        total: count,
-        stopping: stopRequestedRef.current,
-      });
-      if (left === 0) {
-        finish(merged);
-        onImported?.();
-        return;
-      }
-      if (before !== null && left >= before) {
-        setError("The import stopped making progress.");
-        finish(merged);
-        onImported?.();
-        return;
-      }
+      setError(message ?? "Import interrupted. Rescan to see which threads were copied.");
     }
+    if (latest) {
+      const remainingThreads =
+        latest.type === "complete" ? [] : remainingSelection(queue, latest.processed);
+      finish(mergeImportRunResult(previous, { ...latest.result, remainingThreads }));
+    } else if (outcome._tag === "Success")
+      setError("Import interrupted. Rescan to see which threads were copied.");
   }
   const failed = !pickingFolder && !result && !query.isPending && (query.error || error);
   const runError = result ? error : null;

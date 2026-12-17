@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import { ServerSecretStore, layer as secretsLayer } from "../../auth/ServerSecretStore.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as Option from "effect/Option";
@@ -69,7 +70,10 @@ const layerEnrichment = ProjectEnrichmentService.layer.pipe(
     ),
   ),
 );
-const makeLayer = (settings?: Parameters<typeof ServerSettingsService.layerTest>[0]) =>
+const makeLayer = (
+  settings?: Parameters<typeof ServerSettingsService.layerTest>[0],
+  scratch?: string,
+) =>
   Layer.mergeAll(
     RuntimeLayer.layerProjectService,
     RuntimeLayer.layerEventSink,
@@ -80,11 +84,13 @@ const makeLayer = (settings?: Parameters<typeof ServerSettingsService.layerTest>
   ).pipe(
     Layer.provideMerge(layerEnrichment),
     Layer.provideMerge(WorkspacePaths.layer),
-    Layer.provideMerge(Persistence.layerMemory),
+    Layer.provideMerge(scratch ? Persistence.layerConfig : Persistence.layerMemory),
     Layer.provideMerge(ServerSettingsService.layerTest(settings)),
     Layer.provideMerge(secretsLayer),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "fide-t3-import-" })),
-    Layer.provideMerge(FideDatabase.layerMemory),
+    Layer.provideMerge(scratch ? FideDatabase.layer : FideDatabase.layerMemory),
+    Layer.provideMerge(
+      ServerConfig.layerTest(process.cwd(), scratch ?? { prefix: "fide-t3-import-" }),
+    ),
     Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
   );
 const layer = makeLayer();
@@ -241,6 +247,79 @@ it.effect("counts only newly imported threads currently in Settled", () =>
     );
     expect((yield* importFirst(db)).result.projects[0]).toMatchObject({ imported: 2, settled: 1 });
     expect((yield* importFirst(db)).result.projects[0]).toMatchObject({ imported: 0, settled: 0 });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("rolls back the transcript, replay log and positions on a projection failure", () =>
+  Effect.gen(function* () {
+    const { db } = yield* fixture;
+    const main = yield* SqlClient.SqlClient;
+    yield* main`CREATE TRIGGER reject_item BEFORE INSERT ON orchestration_v2_projection_turn_items
+    BEGIN SELECT RAISE(ABORT,'forced failure'); END`;
+    yield* Effect.flip(importFirst(db));
+    expect(
+      yield* main`SELECT sequence FROM orchestration_events WHERE aggregate_kind='thread'`,
+    ).toHaveLength(0);
+    expect(yield* main`SELECT thread_id FROM orchestration_v2_turn_item_positions`).toHaveLength(0);
+    expect(yield* main`SELECT thread_id FROM orchestration_v2_projection_threads`).toHaveLength(0);
+    yield* main`DROP TRIGGER reject_item`;
+    yield* importFirst(db);
+    const rows =
+      yield* main`SELECT stream_version FROM orchestration_events WHERE stream_id='one' ORDER BY sequence`;
+    expect(rows.map((r) => r.stream_version)).toEqual([0]);
+    expect(
+      yield* main`SELECT ordinal FROM orchestration_v2_turn_item_positions ORDER BY ordinal`,
+    ).toEqual([{ ordinal: 1 }, { ordinal: 2 }]);
+    expect(
+      yield* main`SELECT message_id FROM orchestration_v2_projection_messages WHERE COALESCE(search_text,json_extract(payload_json,'$.text')) LIKE '%question%'`,
+    ).toHaveLength(1);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("rechecks selected threads between commits and never copies newly active work", () =>
+  Effect.gen(function* () {
+    const { db, add } = yield* fixture;
+    add("two");
+    const project = (yield* inspectT3(db)).summary.projects[0]!;
+    const failure = yield* Effect.flip(
+      importT3(db, { projects: [project] }, undefined, undefined, undefined, {
+        check: Effect.void,
+        report: (event) =>
+          Effect.sync(() => {
+            if (event.type === "progress")
+              db.exec(
+                "INSERT INTO orchestration_v2_projection_runs(thread_id,status) VALUES ('two','running')",
+              );
+          }),
+      }),
+    );
+    expect(failure._tag).toBe("T3ReadError");
+    const main = yield* SqlClient.SqlClient;
+    expect(yield* main`SELECT thread_id FROM orchestration_v2_projection_threads`).toEqual([
+      { thread_id: "one" },
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("recovers a separate copy interrupted on either side of the history commit", () =>
+  Effect.gen(function* () {
+    const { db } = yield* fixture;
+    yield* importFirst(db);
+    const main = yield* SqlClient.SqlClient;
+    const { sql } = yield* FideDatabase.FideDatabase;
+    yield* main`UPDATE orchestration_v2_projection_threads SET deleted_at='now' WHERE thread_id='one'`;
+    const options = { includeDeleted: true };
+    const project = (yield* inspectT3(db, options)).summary.projects[0]!;
+    yield* sql`INSERT INTO t3_import_origins(thread_id,source_thread_id) VALUES ('reserved','one')`;
+    yield* sql`CREATE TRIGGER reject_checkpoint BEFORE UPDATE ON t3_import_threads WHEN NEW.thread_id='reserved' BEGIN SELECT RAISE(ABORT,'forced failure'); END`;
+    yield* Effect.flip(importT3(db, { projects: [project], ...options }));
+    expect(yield* copiedId()).toBe("one");
+    yield* sql`DROP TRIGGER reject_checkpoint`;
+    yield* importT3(db, { projects: [project], ...options, continuing: true });
+    expect(yield* copiedId()).toBe("reserved");
+    expect(
+      yield* main`SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL`,
+    ).toEqual([{ thread_id: "reserved" }]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -1023,7 +1102,15 @@ it.effect.each(["already on", "already off", "settings only", "revoked"] as cons
         open,
       );
       const scan = handlers[WS_METHODS.fideT3ImportScan];
-      const run = handlers[WS_METHODS.fideT3ImportRun];
+      const run = (input: Parameters<(typeof handlers)[typeof WS_METHODS.fideT3ImportRun]>[0]) =>
+        handlers[WS_METHODS.fideT3ImportRun](input).pipe(
+          Stream.runLast,
+          Effect.map((last) => {
+            const event = Option.getOrThrow(last);
+            if (event.type !== "complete") throw new Error("Import did not finish");
+            return event.result;
+          }),
+        );
       const list = handlers[WS_METHODS.fideT3ImportListThreads];
       const listInput = { sourceProjectId: ProjectId.make("p") };
       yield* identify("other");
@@ -1126,31 +1213,27 @@ it.effect("freezes reviewed thread IDs across batches even when T3 adds a new th
     const reviewed = (yield* inspectT3(db)).summary.projects[0]!;
     expect(reviewed.eligible).toBe(3);
 
-    const first = yield* importT3(db, {
-      projects: [{ sourceProjectId: reviewed.sourceProjectId, revision: reviewed.revision }],
-      maxThreads: 2,
-    });
-    expect(first.result.projects[0]).toMatchObject({ imported: 2, alreadyImported: 0 });
-    expect(first.result.remainingThreads).toEqual([
-      { sourceProjectId: reviewed.sourceProjectId, threadIds: [ThreadId.make("two")] },
-    ]);
-
-    // A new thread appears in T3 Code mid-import; batch 2 must finish the frozen queue without picking it up.
-    add("unreviewed-mid-import");
-    const nextIds = first.result.remainingThreads[0]!.threadIds;
-    const second = yield* importT3(db, {
-      projects: [
-        {
-          sourceProjectId: reviewed.sourceProjectId,
-          revision: reviewed.revision,
-          includeThreadIds: nextIds,
-        },
-      ],
-      continuing: true,
-      maxThreads: 2,
-    });
-    expect(second.result.remainingThreads).toEqual([]);
-    expect(second.result.projects[0]).toMatchObject({ imported: 1, alreadyImported: 2 });
+    let progress = 0;
+    const { result } = yield* importT3(
+      db,
+      { projects: [reviewed] },
+      undefined,
+      undefined,
+      undefined,
+      {
+        check: Effect.void,
+        report: (event) =>
+          Effect.sync(() => {
+            expect(db.isTransaction).toBe(false);
+            if (event.type === "selected") {
+              expect(event.queue[0]?.threadIds).toHaveLength(3);
+              add("unreviewed-mid-import");
+            } else progress = event.processed;
+          }),
+      },
+    );
+    expect(progress).toBeGreaterThan(0);
+    expect(result.projects[0]).toMatchObject({ imported: 3, alreadyImported: 0 });
     // Only the unreviewed thread remains eligible on a fresh scan.
     expect((yield* inspectT3(db)).summary.projects[0]?.eligible).toBe(1);
   }).pipe(Effect.scoped, Effect.provide(layer)),
@@ -1349,37 +1432,22 @@ it.effect(
         ).size,
       ).toBe(600);
       expect(reads.size).toBe(0);
-      let queue: ThreadId[] | null = null;
-      let totalImported = 0;
-      while (queue === null || queue.length > 0) {
-        reads.clear();
-        const chunk: ThreadId[] | null = queue ? queue.slice(0, 100) : null;
-        const rest: ThreadId[] = queue ? queue.slice(100) : [];
-        const { result } = yield* importT3(
-          db,
-          chunk
-            ? {
-                projects: [
-                  {
-                    sourceProjectId,
-                    revision: project.revision,
-                    includeThreadIds: [chunk[0]!, ...chunk.slice(1)],
-                  },
-                ],
-                continuing: true,
-                maxThreads: 100,
-              }
-            : { projects: [project], maxThreads: 100 },
-        );
-        const imported = result.projects[0]?.imported ?? 0;
-        expect(imported).toBeGreaterThan(0);
-        expect(imported).toBeLessThanOrEqual(100);
-        expect(reads.size).toBe(imported);
-        totalImported += imported;
-        const returned: readonly ThreadId[] = result.remainingThreads[0]?.threadIds ?? [];
-        queue = [...returned, ...rest];
-      }
-      expect(totalImported).toBe(600);
+      const { result } = yield* importT3(
+        db,
+        { projects: [project] },
+        undefined,
+        undefined,
+        undefined,
+        {
+          check: Effect.void,
+          report: (event) =>
+            Effect.sync(() => {
+              if (event.type === "progress") expect(reads.size).toBe(event.processed);
+            }),
+        },
+      );
+      expect(result.projects[0]?.imported).toBe(600);
+      expect(reads.size).toBe(600);
       const main = yield* SqlClient.SqlClient;
       expect(yield* main`SELECT thread_id FROM orchestration_v2_projection_threads`).toHaveLength(
         600,
@@ -1390,22 +1458,25 @@ it.effect(
       reads.clear();
       expect((yield* inspectT3(db)).summary.projects[0]?.restorable).toBe(600);
       expect(reads.size).toBe(0);
-      const retry = yield* importT3(db, { projects: [project], maxThreads: 2 });
+      const retry = yield* importT3(db, {
+        projects: [
+          { ...project, includeThreadIds: [ThreadId.make("one"), ThreadId.make("thread-001")] },
+        ],
+      });
       expect(retry.result.projects[0]).toMatchObject({ imported: 0, unreadable: 1, upToDate: 1 });
-      expect(retry.result.remainingThreads[0]?.threadIds).toHaveLength(598);
+      expect(retry.result.remainingThreads).toEqual([]);
       expect(reads).toEqual(new Set(["one", "thread-001"]));
       reads.clear();
-      const nextChunk = retry.result.remainingThreads[0]!.threadIds.slice(0, 1);
+
       const next = yield* importT3(db, {
         projects: [
           {
             sourceProjectId,
             revision: project.revision,
-            includeThreadIds: [nextChunk[0]!],
+            includeThreadIds: [ThreadId.make("thread-002")],
           },
         ],
         continuing: true,
-        maxThreads: 1,
       });
       expect(next.result.projects[0]).toMatchObject({ imported: 0, unreadable: 0, upToDate: 1 });
       expect(next.result.remainingThreads).toEqual([]);
@@ -1459,7 +1530,7 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("lists only selectable threads by recency and filters selections before budgeting", () =>
+it.effect("lists only selectable threads by recency and imports only the selected threads", () =>
   Effect.gen(function* () {
     const { db, add } = yield* fixture;
     for (const id of ["branch", "legacy", "unchanged", "later"]) add(id);
@@ -1530,12 +1601,9 @@ it.effect("lists only selectable threads by recency and filters selections befor
     });
     const selected = yield* importT3(db, {
       projects: [{ ...scan, includeThreadIds: [ThreadId.make("one"), ThreadId.make("legacy")] }],
-      maxThreads: 1,
     });
-    expect(selected.result.remainingThreads).toEqual([
-      { sourceProjectId, threadIds: [ThreadId.make("one")] },
-    ]);
-    expect(selected.result.projects[0]?.upToDate).toBe(1);
+    expect(selected.result.remainingThreads).toEqual([]);
+    expect(selected.result.projects[0]?.upToDate).toBe(2);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -1639,34 +1707,8 @@ it.effect(
       }
       const project = (yield* inspectT3(db)).summary.projects[0]!;
       expect(project.eligible).toBe(16);
-      let queue: ThreadId[] | null = null;
-      let totalImported = 0;
-      while (queue === null || queue.length > 0) {
-        const chunk: ThreadId[] | null = queue ? queue.slice(0, 5) : null;
-        const rest: ThreadId[] = queue ? queue.slice(5) : [];
-        const { result } = yield* importT3(
-          db,
-          chunk
-            ? {
-                projects: [
-                  {
-                    sourceProjectId: project.sourceProjectId,
-                    revision: project.revision,
-                    includeThreadIds: [chunk[0]!, ...chunk.slice(1)],
-                  },
-                ],
-                continuing: true,
-                maxThreads: 5,
-              }
-            : { projects: [project], maxThreads: 5 },
-          undefined,
-          destination,
-        );
-        totalImported += result.projects[0]?.imported ?? 0;
-        const returned: readonly ThreadId[] = result.remainingThreads[0]?.threadIds ?? [];
-        queue = [...returned, ...rest];
-      }
-      expect(totalImported).toBe(16);
+      const { result } = yield* importT3(db, { projects: [project] }, undefined, destination);
+      expect(result.projects[0]?.imported).toBe(16);
       expect(yield* fs.readDirectory(destination)).toHaveLength(15);
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
@@ -1849,3 +1891,146 @@ it.effect(
       expect((yield* inspectT3(db)).summary.projects[0]?.unavailable).toBe(1);
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.effect(
+  "preserves fork relationships and runs without duplicating parent history",
+  () =>
+    Effect.gen(function* () {
+      const { db, add } = yield* fixture;
+      // Add a fork whose thread_id sorts before its parent ('one') to verify topological ordering.
+      add("aaa-child");
+      db.exec(`
+        UPDATE orchestration_v2_projection_threads
+        SET payload_json=json_set(payload_json,
+          '$.forkedFrom', json('{"type":"run","threadId":"one","runId":"r1"}'),
+          '$.lineage', json('{"parentThreadId":"one","relationshipToParent":"fork","rootThreadId":"one"}'))
+        WHERE thread_id='aaa-child';
+        INSERT INTO orchestration_v2_projection_runs VALUES
+          ('one','completed','r1',1,'{}','2026-12-10T00:00:00Z'),
+          ('one','completed','r2',2,'{}','2026-12-11T00:00:00Z'),
+          ('aaa-child','completed','c1',1,'{}','2026-12-12T00:00:00Z');
+        INSERT INTO orchestration_v2_projection_turn_items(thread_id,type,ordinal,updated_at,payload_json,run_id) VALUES
+          ('one','user_message',3,'2026-12-10T00:00:00Z','{"text":"Parent turn 1"}','r1'),
+          ('one','assistant_message',4,'2026-12-10T00:00:01Z','{"text":"Parent reply 1"}','r1'),
+          ('one','user_message',5,'2026-12-11T00:00:00Z','{"text":"Parent turn 2"}','r2'),
+          ('aaa-child','user_message',1,'2026-12-12T00:00:00Z','{"text":"Fork turn 1"}','c1');
+      `);
+      const first = yield* importFirst(db);
+      expect(first.result.projects[0]).toMatchObject({ imported: 2 });
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const parentId = yield* copiedId("one");
+      const childId = yield* copiedId("aaa-child");
+      const child = yield* store.getThreadProjection(childId);
+      expect(child.thread.lineage).toEqual({
+        parentThreadId: parentId,
+        relationshipToParent: "fork",
+        rootThreadId: parentId,
+      });
+      expect(child.thread.forkedFrom).toEqual({
+        type: "run",
+        threadId: parentId,
+        runId: `fide:t3-run:${parentId}:r1`,
+      });
+      // Child stores only its own turn item, not a duplicate copy of parent's items.
+      const main = yield* SqlClient.SqlClient;
+      const ownItems =
+        yield* main`SELECT turn_item_id FROM orchestration_v2_projection_turn_items WHERE thread_id=${childId}`;
+      expect(ownItems).toHaveLength(1);
+      // Visible projection still includes inherited history up to r1 plus child's own turn.
+      const visibleTexts = child.visibleTurnItems
+        .map((entry) => entry.item)
+        .filter((item) => item.type === "user_message" || item.type === "assistant_message")
+        .map((item) => item.text);
+      expect(visibleTexts).toEqual([
+        "First question",
+        "Original answer",
+        "Parent turn 1",
+        "Parent reply 1",
+        "Fork turn 1",
+      ]);
+      // Repeat import recognizes both parent and preserved fork as up to date.
+      const repeat = yield* importFirst(db);
+      expect(repeat.result.projects[0]).toMatchObject({ imported: 0, alreadyImported: 2 });
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+// Run explicitly with FIDE_IMPORT_SOURCE pointing at a T3 home. FIDE_IMPORT_SEED
+// optionally names a Fide userdata directory. Only SQLite backups enter the scratch home.
+const benchmarkSource = process.env.FIDE_IMPORT_SOURCE;
+const seed = process.env.FIDE_IMPORT_SEED;
+const size = Number(process.env.FIDE_BENCH_SIZE ?? 5);
+if (benchmarkSource) {
+  it.live("local import throughput", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "fide-import-bench-" });
+      if (seed) {
+        yield* fs.makeDirectory(scratch + "/userdata");
+        const sources = [];
+        for (const file of ["statev2.sqlite", "fide-state.sqlite"]) {
+          const source = yield* Effect.acquireRelease(
+            Effect.sync(() => new NodeSqlite.DatabaseSync(seed + "/" + file, { readOnly: true })),
+            (db) => Effect.sync(() => db.close()),
+          );
+          const version = () => source.prepare("PRAGMA data_version").get()?.data_version;
+          sources.push({ source, file, version, before: version() });
+        }
+        for (const { source, file } of sources)
+          yield* Effect.promise(() => NodeSqlite.backup(source, scratch + "/userdata/" + file));
+        for (const { before, version } of sources) expect(version()).toBe(before);
+      }
+      yield* Effect.gen(function* () {
+        const rpc = yield* makeT3ImportHandlers({
+          isLoopback: true,
+          session: { subject: "one-time-token", proofKeyThumbprint: "bench" },
+        });
+        const t3Home = benchmarkSource;
+        const start = yield* Clock.currentTimeMillis;
+        const scan = yield* rpc[WS_METHODS.fideT3ImportScan]({ t3Home, includeThreadIndex: true });
+        if (!scan || !("threadIndex" in scan)) throw new Error("Missing index");
+        const pick = scan.threadIndex.slice(0, size);
+        const projects = scan.projects.flatMap(({ sourceProjectId, revision }) => {
+          const [first, ...rest] = pick
+            .filter((t) => t.sourceProjectId === sourceProjectId)
+            .map((t) => t.sourceThreadId);
+          return first
+            ? [{ sourceProjectId, revision, includeThreadIds: [first, ...rest] as const }]
+            : [];
+        });
+        expect(projects.length).toBeGreaterThan(0);
+        const go = yield* Clock.currentTimeMillis;
+        let firstMs: number | undefined;
+        const last = yield* rpc[WS_METHODS.fideT3ImportRun]({ t3Home, projects }).pipe(
+          Stream.tap((event) =>
+            Effect.gen(function* () {
+              if (event.type === "progress" && firstMs === undefined)
+                firstMs = (yield* Clock.currentTimeMillis) - go;
+            }),
+          ),
+          Stream.runLast,
+        );
+        const end = yield* Clock.currentTimeMillis;
+        const event = Option.getOrThrow(last);
+        if (event.type !== "complete") throw new Error("Missing completion");
+        const sql = yield* SqlClient.SqlClient;
+        const [stats] =
+          yield* sql`SELECT (SELECT COUNT(*) FROM orchestration_v2_projection_messages) AS messages,(SELECT COUNT(*) FROM orchestration_v2_projection_turn_items) AS items,(SELECT COUNT(*) FROM orchestration_v2_projection_runs) AS runs,(SELECT COUNT(*) FROM orchestration_v2_projection_threads WHERE json_extract(payload_json,'$.forkedFrom.type')='run') AS forks`;
+        const again = yield* rpc[WS_METHODS.fideT3ImportScan]({ t3Home, includeThreadIndex: true });
+        if (!again || !("threadIndex" in again)) throw new Error("Missing repeat scan");
+        const ids = new Set(pick.map((t) => t.sourceThreadId));
+        const stillEligible = again.threadIndex.filter((t) => ids.has(t.sourceThreadId)).length;
+        yield* Effect.log("BENCH", {
+          seeded: !!seed,
+          scanMs: go - start,
+          firstMs,
+          ms: end - go,
+          selected: pick.length,
+          eligible: scan.threadIndex.length,
+          imported: event.result.projects.reduce((a, p) => a + p.imported, 0),
+          stillEligible,
+          ...stats,
+        });
+      }).pipe(Effect.provide(makeLayer(undefined, scratch)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+}

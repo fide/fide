@@ -5,17 +5,24 @@ import * as NodePath from "node:path";
 import type * as NodeSqlite from "node:sqlite";
 import {
   EventId,
+  MessageId,
   NodeId,
   OrchestrationV2TurnItemJson,
   OrchestrationV2ConversationMessageJson,
   PlanId,
+  PositiveInt,
+  ProviderInstanceId,
+  RunId,
   TurnItemId,
   ChatAttachment,
+  type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
   type ThreadId,
   type FideT3ImportContentOptions,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Schema from "effect/Schema";
@@ -25,8 +32,46 @@ import {
   toSafeThreadAttachmentSegment,
 } from "../../attachmentStore.ts";
 import { importedMessageEvents } from "../../orchestration-v2/importedHistory.ts";
-import { historyTypes, type readVisibleHistory } from "./T3History.ts";
+import { historyTypes, type ImportedSourceRun, type readVisibleHistory } from "./T3History.ts";
 import { T3ReadError } from "./T3StateReader.ts";
+
+export const IMPORTED_RUN_PREFIX = "fide:t3-run:";
+export const IMPORTED_PROVIDER_INSTANCE_ID = ProviderInstanceId.make("fide_t3_import");
+
+export function importedRunId(threadId: ThreadId, sourceRunId: RunId): RunId {
+  return RunId.make(`${IMPORTED_RUN_PREFIX}${threadId}:${sourceRunId}`);
+}
+
+export function buildImportedRuns(
+  threadId: ThreadId,
+  sourceRuns: readonly ImportedSourceRun[],
+  modelSelection: ModelSelection,
+  fallbackAt: DateTime.Utc,
+  messageByRun: ReadonlyMap<RunId, MessageId>,
+): OrchestrationV2Run[] {
+  return sourceRuns.map((run, index) => {
+    const id = importedRunId(threadId, run.id);
+    const requestedAt = run.requestedAt ? DateTime.makeUnsafe(run.requestedAt) : fallbackAt;
+    const completedAt = run.completedAt ? DateTime.makeUnsafe(run.completedAt) : null;
+    return {
+      id,
+      threadId,
+      ordinal: PositiveInt.make(index + 1),
+      providerInstanceId: IMPORTED_PROVIDER_INSTANCE_ID,
+      modelSelection,
+      providerThreadId: null,
+      userMessageId: messageByRun.get(id) ?? MessageId.make(`${threadId}:run:${index}`),
+      rootNodeId: null,
+      activeAttemptId: null,
+      status: run.status,
+      requestedAt,
+      startedAt: run.startedAt,
+      completedAt,
+      checkpointId: null,
+      contextHandoffId: null,
+    };
+  });
+}
 
 export const encodeItemIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(TurnItemId)));
 const toolText = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -144,6 +189,7 @@ async function copyAttachment(
 
 export type CopiedItem = {
   turn_item_id: TurnItemId;
+  run_id?: RunId | null;
   type: string;
   text: string | null;
   attachments: string | null;
@@ -165,11 +211,12 @@ function activityPayload(
   threadId: ThreadId,
   id: TurnItemId,
   ordinal: number,
+  runId: RunId | null = null,
 ): OrchestrationV2TurnItem {
   const common = {
     id,
     threadId,
-    runId: null,
+    runId,
     nodeId: null,
     providerThreadId: null,
     providerTurnId: null,
@@ -222,14 +269,15 @@ function appendActivity(
   threadId: ThreadId,
   id: TurnItemId,
   ordinal: number,
+  runId: RunId | null = null,
 ) {
-  const payload = activityPayload(item, threadId, id, ordinal);
+  const payload = activityPayload(item, threadId, id, ordinal, runId);
   const event = { threadId, occurredAt: item.updatedAt };
   if (payload.type === "proposed_plan" || payload.type === "todo_list") {
     const plan = {
       id: payload.planId,
       threadId,
-      runId: null,
+      runId,
       nodeId: NodeId.make(id),
       status: "completed" as const,
     };
@@ -268,7 +316,13 @@ export function compareHistory(
     const edited = entry.activity
       ? requested.has(entry.type) &&
         encodeActivity(
-          activityPayload(entry.activity, threadId, current.turn_item_id, current.ordinal),
+          activityPayload(
+            entry.activity,
+            threadId,
+            current.turn_item_id,
+            current.ordinal,
+            current.run_id ?? null,
+          ),
         ) !== current.activity
       : entry.text !== current.text;
     const prior =
@@ -297,12 +351,16 @@ const decodeMessage = Schema.decodeUnknownEffect(
 
 export const historyEvents = Effect.fn("T3Import.historyEvents")(function* (
   db: NodeSqlite.DatabaseSync,
-  history: ReturnType<typeof readVisibleHistory>,
+  history: readonly (ReturnType<typeof readVisibleHistory>[number] & {
+    readonly sourceRunId?: RunId | null;
+  })[],
   threadId: ThreadId,
   directory?: string,
   change?: NonNullable<ReturnType<typeof compareHistory>>,
+  runIdMap?: ReadonlyMap<RunId, RunId>,
 ) {
   const events: OrchestrationV2DomainEvent[] = [];
+  const messageByRun = new Map<RunId, MessageId>();
   const start = change?.start ?? 0;
   const existing = new Map<TurnItemId, { item: string; message: string | null }>();
   if (change?.repairs.size) {
@@ -313,7 +371,7 @@ export const historyEvents = Effect.fn("T3Import.historyEvents")(function* (
       FROM orchestration_v2_projection_turn_items t
       LEFT JOIN orchestration_v2_projection_messages m ON m.thread_id=t.thread_id
         AND m.message_id=json_extract(t.payload_json,'$.messageId')
-      WHERE t.thread_id=${threadId} AND t.run_id IS NULL
+      WHERE t.thread_id=${threadId} AND (t.run_id IS NULL OR t.run_id GLOB ${IMPORTED_RUN_PREFIX + "*"})
         AND t.turn_item_id IN (SELECT value FROM json_each(${encodeItemIds(ids)}))`;
     for (const row of rows) existing.set(row.id, row);
   }
@@ -383,16 +441,25 @@ export const historyEvents = Effect.fn("T3Import.historyEvents")(function* (
       }
       continue;
     }
+    const runId =
+      entry.sourceRunId && runIdMap ? (runIdMap.get(entry.sourceRunId) ?? null) : null;
     const item = entry.activity;
     if (!item) {
-      events.push(
-        ...importedMessageEvents({
-          prefix: "fide",
-          threadId,
-          index,
-          message: { ...entry, attachments: copies },
-        }),
-      );
+      const created = importedMessageEvents({
+        prefix: "fide",
+        threadId,
+        index,
+        message: { ...entry, attachments: copies },
+      });
+      for (const ev of created) {
+        if (runId !== null && (ev.type === "message.updated" || ev.type === "turn-item.updated")) {
+          if (ev.type === "message.updated" && ev.payload.role === "user" && !messageByRun.has(runId))
+            messageByRun.set(runId, ev.payload.id);
+          events.push({ ...ev, payload: { ...ev.payload, runId } } as OrchestrationV2DomainEvent);
+        } else {
+          events.push(ev);
+        }
+      }
       continue;
     }
     const id = TurnItemId.make(
@@ -400,7 +467,7 @@ export const historyEvents = Effect.fn("T3Import.historyEvents")(function* (
         ? `fide:restored:${threadId}:${item.id}`
         : `fide:activity:${threadId}:${index}`,
     );
-    appendActivity(events, item, threadId, id, index + 1);
+    appendActivity(events, item, threadId, id, index + 1, runId);
   }
-  return { events, missing };
+  return { events, missing, messageByRun };
 });

@@ -39,7 +39,7 @@ Under **What gets copied**, **Providers and MCP servers** can bring over T3 Code
 
 Imported threads keep their groups. Importing leaves group visibility unchanged. You can change it in **Settings → Labs**. This setting applies to the whole environment.
 
-Large imports from T3 Code run in batches with live progress. Choose **Stop** to pause after the current batch. Choose **Resume** to continue with the remaining threads, or close the dialog and run Import again later. Successful imports close automatically. If anything needs attention, Fide shows a summary. A missing attachment doesn't block the rest of its thread. Import busy threads after they finish.
+Large imports from T3 Code run on the selected environment. Progress updates as threads are saved. Choose **Stop** to pause at the next progress update, then **Resume** to continue with the remaining selection. Closing the dialog or losing the connection stops the import. Reopen Import to review what remains. If a selected thread changes, review the updated list before continuing. Successful imports close automatically. If anything needs attention, Fide shows a summary. A missing attachment doesn't block the rest of its thread. Import busy threads after they finish.
 
 **Projects missing folders** lists threads whose project folder or worktree can’t be opened. **Select all** skips them. Choose a destination on the same environment, then select the threads you want and click **Import**. You can use an existing Fide project, add a folder you moved, or create a project using the original name. Adding or creating a project takes effect immediately. Fide remembers the destination after import. This recovers thread history only. It can’t restore the original project files.
 

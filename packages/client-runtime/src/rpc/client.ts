@@ -96,6 +96,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.fidePluginWatchView;
 
 export type EnvironmentStreamCommandRpcTag =
+  | typeof WS_METHODS.fideT3ImportRun
   | typeof WS_METHODS.chatGptHandoffSubscribe
   | typeof WS_METHODS.cloudInstallRelayClient
   | typeof WS_METHODS.serverUpdateServerWithProgress

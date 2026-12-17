@@ -180,6 +180,28 @@ function resolveT3SourceEffect(options: T3SourceOptions = {}) {
 export const hasT3State = (options: T3SourceOptions = {}) =>
   resolveT3SourceEffect(options).pipe(Effect.map((result) => result.kind === "ok"));
 
+// An open SQLite handle can outlive a rename. Never combine that handle with
+// settings or attachments from a replacement home.
+export const guardT3Source = Effect.fn("T3Import.guardSource")(function* (
+  db: NodeSqlite.DatabaseSync,
+) {
+  const path = db.location();
+  if (!path) return Effect.void;
+  const stat = Effect.tryPromise({
+    try: () => statBigIntOrNull(path),
+    catch: () =>
+      new T3ReadError({ message: "Cannot check the T3 Code database. Check access and retry." }),
+  });
+  const initial = yield* stat;
+  return Effect.gen(function* () {
+    const now = yield* stat;
+    if (!initial || !now || initial.dev !== now.dev || initial.ino !== now.ino)
+      return yield* new T3ReadError({
+        message: "The T3 Code database changed. Rescan and select projects again.",
+      });
+  });
+});
+
 export const openT3Reader = Effect.fn("T3Import.openReader")(function* (
   optionsOrHome: string | T3SourceOptions = {},
 ) {
@@ -242,22 +264,25 @@ const decodeThread = (row: unknown) => {
 type Candidate = ReturnType<typeof decodeThread>;
 type SkipReason = "alreadyImported" | "ambiguous" | "unavailable";
 
-export const readT3Catalog = (db: NodeSqlite.DatabaseSync) =>
+export const readT3Catalog = (
+  db: NodeSqlite.DatabaseSync,
+  selected?: { sourceThreadId: ThreadId; sourceProjectId: ProjectId },
+) =>
   Effect.try({
     try: () => {
       // Preparing the projections checks required columns even on an empty database.
       const projects = db
         .prepare(`
         SELECT project_id AS sourceProjectId, title, workspace_root AS workspaceRoot
-        FROM projection_projects WHERE deleted_at IS NULL ORDER BY title, project_id
+        FROM projection_projects WHERE deleted_at IS NULL ${selected ? "AND project_id=?" : ""} ORDER BY title, project_id
       `)
-        .all()
+        .all(...(selected ? [selected.sourceProjectId] : []))
         .map((row) => decodeProject(row));
       const threads = db
         .prepare(`
         WITH catalog AS (
           SELECT project_id, thread_id, CASE WHEN json_valid(payload_json) THEN payload_json END AS payload_json
-          FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
+          FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL ${selected ? "AND thread_id=?" : ""}
         )
         SELECT t.project_id AS sourceProjectId, t.thread_id AS sourceThreadId,
           coalesce(nullif(trim(json_extract(t.payload_json, '$.title')), ''), t.thread_id) AS title,
@@ -279,7 +304,7 @@ export const readT3Catalog = (db: NodeSqlite.DatabaseSync) =>
           AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
         ORDER BY t.project_id, t.thread_id
       `)
-        .all()
+        .all(...(selected ? [selected.sourceThreadId] : []))
         .map((row) => decodeThread(row));
       return { projects, threads };
     },

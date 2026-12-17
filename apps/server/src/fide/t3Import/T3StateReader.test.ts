@@ -10,7 +10,13 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { FIDE_HOME_MARKER } from "@t3tools/shared/fide/homeGuard";
-import { hasT3State, openT3Reader, readT3Catalog, summarizeT3Projects } from "./T3StateReader.ts";
+import {
+  guardT3Source,
+  hasT3State,
+  openT3Reader,
+  readT3Catalog,
+  summarizeT3Projects,
+} from "./T3StateReader.ts";
 
 const fixture = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem;
@@ -46,6 +52,34 @@ const fixture = Effect.gen(function* () {
 });
 
 it.layer(NodeServices.layer)("T3 Code read transactions", (it) => {
+  it.effect("rejects a replaced source while keeping the open handle read-only", () =>
+    Effect.gen(function* () {
+      const { open, writer } = yield* fixture;
+      writer.close();
+      const db = yield* open;
+      const check = yield* guardT3Source(db);
+      yield* check;
+      const path = db.location()!;
+      NodeFS.renameSync(path, path + ".original");
+      NodeFS.writeFileSync(path, "");
+      expect((yield* Effect.flip(check)).message).toContain("Rescan");
+    }),
+  );
+
+  it.effect("reads compatible catalogs regardless of unrelated schema revisions", () =>
+    Effect.gen(function* () {
+      const { open, writer } = yield* fixture;
+      writer.exec(
+        "CREATE TABLE effect_sql_migrations(migration_id INTEGER PRIMARY KEY,name TEXT); INSERT INTO effect_sql_migrations VALUES(1,'Old'); INSERT INTO projection_projects VALUES ('p','First','/one',NULL,42)",
+      );
+      const before = yield* Effect.scoped(open.pipe(Effect.flatMap((db) => readT3Catalog(db))));
+      writer.exec(
+        "CREATE INDEX unrelated ON projection_projects(new_column); INSERT INTO effect_sql_migrations VALUES(999,'Future')",
+      );
+      expect(yield* readT3Catalog(yield* open)).toEqual(before);
+    }),
+  );
+
   it.effect("does not create a missing home", () =>
     Effect.gen(function* () {
       const files = yield* FileSystem.FileSystem;

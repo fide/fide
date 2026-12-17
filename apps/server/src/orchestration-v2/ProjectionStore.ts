@@ -2741,7 +2741,7 @@ const INLINE_WORK_OUTPUT = new RegExp(
 const TOOL_NAME_PREFIX = /"toolName":"/i;
 const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|t3.widget.set)"/is;
 
-const isInlineWorkOutput = (payloadJson: string) => {
+export const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
   const toolName = TOOL_NAME_PREFIX.exec(payloadJson);
   return (
@@ -3646,9 +3646,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             }
             case "thread.imported-history-cleared": {
               writes.push(
-                sql`DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id=${event.threadId} AND run_id IS NULL`,
-                sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id=${event.threadId} AND run_id IS NULL`,
-                sql`DELETE FROM orchestration_v2_projection_plans WHERE thread_id=${event.threadId} AND run_id IS NULL`,
+                sql`DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id=${event.threadId} AND (run_id IS NULL OR run_id GLOB 'fide:t3-run:*')`,
+                sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id=${event.threadId} AND (run_id IS NULL OR run_id GLOB 'fide:t3-run:*')`,
+                sql`DELETE FROM orchestration_v2_projection_plans WHERE thread_id=${event.threadId} AND (run_id IS NULL OR run_id GLOB 'fide:t3-run:*')`,
+                sql`DELETE FROM orchestration_v2_projection_runs WHERE thread_id=${event.threadId} AND run_id GLOB 'fide:t3-run:*'`,
               );
               break;
             }
