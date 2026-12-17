@@ -860,6 +860,9 @@ apps/web/src/components/settings/ToolsSettingsPanel.tsx
   - "Agents stop getting it from T3 Code."
   + "Agents stop getting it from Fide."
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
+  - " back on for agents in T3 Code"
+  + " back on for agents in Fide"
+apps/web/src/components/settings/ToolsSettingsPanel.tsx
   - "Turned off in settings. T3 Code still holds its sign-in."
   + "Turned off in settings. Fide still holds its sign-in."
 apps/web/src/components/settings/ToolsSettingsPanel.tsx
@@ -931,9 +934,6 @@ apps/web/src/components/sidebar/SidebarChrome.tsx
 apps/web/src/components/sidebar/SidebarFolderDrop.tsx
   - "T3 Code could not read the folder's path."
   + "Fide could not read the folder's path."
-apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx
-  - " left where T3 Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
-  + " left where Fide keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
 apps/web/src/components/sidebar/SidebarUpdatePill.tsx
   - "Update T3 Code to "
   + "Update Fide to "
@@ -1504,6 +1504,9 @@ packages/client-runtime/src/contractLabels.ts
 packages/client-runtime/src/errors/network.ts
   - "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data."
   + "Your DNS or firewall may be blocking Fide Connect. Try another network, such as a different Wi-Fi or mobile data."
+packages/client-runtime/src/hostPressureDismissals.ts
+  - " left where T3 Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
+  + " left where Fide keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
 packages/client-runtime/src/hostPressureDismissals.ts
   - "macOS can include local agents and their tools in T3 Code’s memory total."
   + "macOS can include local agents and their tools in Fide’s memory total."
