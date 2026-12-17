@@ -93,9 +93,9 @@ it.layer(NodeServices.layer)("service launcher with Fide's database", (it) => {
         const seed = new NodeSqlite.DatabaseSync(databasePath);
         seed.exec(`
         PRAGMA journal_mode = ${journalMode};
-        CREATE TABLE events (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+        CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, payload TEXT NOT NULL);
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
-        INSERT INTO events (payload) SELECT 'before the update ' || i FROM n;
+        INSERT INTO orchestration_events (payload) SELECT 'before the update ' || i FROM n;
       `);
         seed.close();
         const fideTarget = path.join(root, "fide-actual.sqlite");
@@ -124,7 +124,7 @@ if (context.update?.status === "pending") {
     readdirSync(paths.root + "/runtime/db-backup/" + context.update.id).sort(),
   ));
   const trial = new DatabaseSync(context.update.dbPath);
-  trial.exec("PRAGMA journal_mode = " + paths.journalMode + "; INSERT INTO events (payload) VALUES ('trial');");
+  trial.exec("PRAGMA journal_mode = " + paths.journalMode + "; INSERT INTO orchestration_events (payload) VALUES ('trial');");
   trial.close();
   const fide = new DatabaseSync(paths.fidePath);
   fide.exec("INSERT INTO records VALUES ('trial');");
@@ -138,7 +138,7 @@ if (context.update?.status === "pending") {
   const db = new DatabaseSync(paths.databasePath);
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA journal_mode = " + paths.journalMode + ";");
-  const insert = db.prepare("INSERT INTO events (payload) VALUES (?)");
+  const insert = db.prepare("INSERT INTO orchestration_events (payload) VALUES (?)");
   const writer = setInterval(() => insert.run("written while serving"), 1);
   const stop = () => {
     clearInterval(writer);
@@ -149,7 +149,7 @@ if (context.update?.status === "pending") {
     const backupRoot = paths.root + "/runtime/db-backup";
     writeFileSync(paths.observationsPath, JSON.stringify({
       backupsAtStop: readdirSync(backupRoot).map((entry) => readdirSync(backupRoot + "/" + entry)),
-      rows: db.prepare("SELECT count(*) AS n FROM events").get().n,
+      rows: db.prepare("SELECT count(*) AS n FROM orchestration_events").get().n,
     }));
     if (!paths.crash) db.close();
     process.exit(paths.crash ? 1 : 0);
@@ -214,13 +214,13 @@ if (context.update?.status === "pending") {
         try {
           assert.equal(restored.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
           assert.equal(
-            restored.prepare("SELECT count(*) AS n FROM events").get()?.n,
+            restored.prepare("SELECT count(*) AS n FROM orchestration_events").get()?.n,
             observed.rows,
           );
           assert.equal(
             restored
               .prepare(
-                "SELECT count(*) AS n FROM events WHERE payload = 'last write before stopping'",
+                "SELECT count(*) AS n FROM orchestration_events WHERE payload = 'last write before stopping'",
               )
               .get()?.n,
             1,

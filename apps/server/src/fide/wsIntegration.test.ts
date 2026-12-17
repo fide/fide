@@ -57,6 +57,7 @@ import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.
 import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as NpmRelease from "../cloud/npmRelease.ts";
 import * as ServerSelfUpdate from "../cloud/selfUpdate.ts";
 import * as ServerConfigModule from "../config.ts";
@@ -242,6 +243,7 @@ const layerUnusedServices = Layer.mergeAll(
   }),
   stub(BackgroundPolicy.BackgroundPolicy, {}),
   stub(CheckpointDiffQuery.CheckpointDiffQuery, {}),
+  stub(CheckpointStore.CheckpointStore, {}),
   stub(NativeChildWorkQuery.NativeChildWorkQuery, {}),
   stub(CommandOutputHub.CommandOutputHub, {}),
   ThreadViewers.layer,

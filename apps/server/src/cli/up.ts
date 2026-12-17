@@ -312,10 +312,14 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       return yield* ManagedLimits.refuseRemoteClients(policy);
     }
   }
+  const disconnect = connectHooks.disconnectCloud({
+    baseDir: flags.baseDir,
+    clearAuthorization: false,
+  });
   // Nothing to run in the background, but a route left on still gets turned off.
   if (!before.service.installed && !routes.connect && !routes.lan) {
     if (current.connect || before.connectRevoked) {
-      yield* connectHooks.disconnectCloud({ clearAuthorization: false });
+      yield* disconnect;
     }
     if (current.lan) {
       yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: "false", FIDE_LAN: undefined });
@@ -362,7 +366,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   // A running server unlinks live; when that fails, only a restart stops its tunnel.
   const unlinkFailed =
     !routes.connect && (current.connect || before.connectRevoked)
-      ? (yield* connectHooks.disconnectCloud({ clearAuthorization: false })).status === "failed"
+      ? (yield* disconnect).status === "failed"
       : false;
   const previousEntries = (yield* CliService.readServiceEnv(baseDir)).entries;
   const previousLan = previousEntries.T3CODE_LAN;
@@ -386,7 +390,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
             ? Effect.void
             : priorPublishOnly
               ? CliState.setCliDesiredCloudLink(true, "publish_only")
-              : connectHooks.disconnectCloud({ clearAuthorization: false }).pipe(Effect.asVoid),
+              : disconnect.pipe(Effect.asVoid),
         ),
       )
     : Effect.void;

@@ -31,6 +31,8 @@ const REWRITE_MAP_KEYS_MODULES: ReadonlySet<string> = new Set([
  * status text.
  */
 const KEPT_MODULE_LITERALS: Readonly<Record<string, ReadonlySet<string>>> = {
+  // Stock server update commands install t3. Fide servers use a separate command.
+  "apps/web/src/versionSkew.ts": new Set([" t3@"]),
   // CODEX_CLIENT_NAME is the client identity the Codex app server records.
   "apps/server/src/provider/CodexProvider.ts": new Set(["T3 Code"]),
 };

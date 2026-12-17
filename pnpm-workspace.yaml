@@ -115,7 +115,7 @@ catalog:
   remark-rehype: 11.1.2
   unified: 11.0.5
   # Fide (keep version in sync with @alchemy.run/* above)
-  "@alchemy.run/neon": 2.0.0-beta.85
+  "@alchemy.run/neon": 2.0.0-beta.88
 
 overrides:
   # Pin every patched package, including transitive dependencies, so lockfile-free
