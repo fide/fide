@@ -1,3 +1,4 @@
+import { useGatewayAtoms } from "./gatewayQueries";
 import { type FideWorkspace, fideApi } from "@fide-work/auth";
 import { useAction } from "convex/react";
 import { PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
@@ -52,14 +53,9 @@ import {
   resolveMembersAfterSync,
   validateGroupDraft,
 } from "./gatewayGroups.logic";
-import { gatewayGroupsAtom, refreshGatewayWorkspace, useGatewayQuery } from "./gatewayQueries";
+import { refreshGatewayWorkspace, useGatewayQuery } from "./gatewayQueries";
 import type { GatewayGroup, GatewayGroupsView } from "./gatewaySchemas";
-import {
-  buildWebSettingsUrl,
-  GatewayErrorState,
-  isDesktopAppRuntime,
-  ManageInBrowserButton,
-} from "./GatewayTabFrame";
+import { GatewayErrorState } from "./GatewayTabFrame";
 
 const TITLE = "Groups";
 
@@ -68,24 +64,14 @@ const TITLE = "Groups";
  * an active workspace; the gateway decides who sees which groups and who may change them.
  */
 export function GatewayGroupsSection({ workspace }: { readonly workspace: FideWorkspace }) {
-  if (isDesktopAppRuntime()) {
-    return (
-      <SettingsSection title={TITLE}>
-        <SettingsRow
-          title="Manage groups in your browser"
-          description="Workspace groups are managed in the Fide web app."
-          control={
-            <ManageInBrowserButton url={buildWebSettingsUrl("/settings/members", workspace.slug)} />
-          }
-        />
-      </SettingsSection>
-    );
-  }
   return <GroupsContent key={workspace.publicId} workspace={workspace} />;
 }
 
 function GroupsContent({ workspace }: { readonly workspace: FideWorkspace }) {
-  const query = useGatewayQuery(workspace.publicId, gatewayGroupsAtom(workspace.publicId));
+  const query = useGatewayQuery(
+    workspace.publicId,
+    useGatewayAtoms().gatewayGroupsAtom(workspace.publicId),
+  );
   // `group: null` creates a group.
   const [editor, setEditor] = useState<{ readonly group: GatewayGroup | null } | null>(null);
   const openEditor = (group: GatewayGroup | null) => setEditor({ group });

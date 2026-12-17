@@ -37,7 +37,7 @@ Open **Settings → Members** to manage who belongs to the workspace:
 
 ### Groups
 
-Open **Settings → Members → Groups** to organize workspace members into reusable groups for sharing workspace apps:
+On desktop or the web, open **Settings → Members → Groups** to organize workspace members into reusable groups for sharing workspace apps:
 
 - **Owners and Admins** can create, rename, edit membership on, and delete groups.
 - **Members** see only the groups they belong to (read-only) and can share apps they manage with those groups in **Settings → Tools → Apps** (see [Workspace apps, accounts, and connections](./tools.md#workspace-apps-accounts-and-connections)).

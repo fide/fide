@@ -1281,6 +1281,7 @@ export interface DesktopBridge {
     addToPath: () => Promise<DesktopCliCommandState>;
   };
   webLinks: {
+    authAttempt?: (kind: "account" | "gateway", value?: string | null) => Promise<string | null>;
     setReady: (ready: boolean) => Promise<void>;
     onOpen: (listener: (url: string) => void) => () => void;
   };

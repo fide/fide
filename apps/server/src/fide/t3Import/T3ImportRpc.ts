@@ -31,11 +31,16 @@ import { inspectIntegrations } from "./T3Integrations.ts";
 import { hasT3State, openT3Reader, T3ReadError } from "./T3StateReader.ts";
 
 const isReadError = Schema.is(T3ReadError);
-const failure = (cause: unknown) =>
-  new FideT3ImportError({
-    message: isReadError(cause)
-      ? cause.message
-      : "Could not import T3 Code history. Check access to the source and destination and retry.",
+const failure = (stage: string) => (cause: unknown) =>
+  Effect.gen(function* () {
+    if (isReadError(cause)) return yield* new FideT3ImportError({ message: cause.message });
+    const database = cause instanceof Error && "_tag" in cause && cause._tag === "SqlError";
+    const category = database ? "database" : "environment";
+    yield* Effect.logWarning("T3 Code import failed", { stage, category });
+    const detail = database
+      ? "Database operation failed. Check the Fide server version and database on the selected environment."
+      : "Check that the selected environment can read the source and write to Fide.";
+    return yield* new FideT3ImportError({ message: `Could not ${stage}. ${detail}` });
   });
 
 export const makeAgentSessionHandlers = Effect.fn("T3Import.agentSessionHandlers")(function* (
@@ -105,14 +110,14 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
         return origin !== undefined;
       },
       Effect.provide(context),
-      Effect.mapError(failure),
+      Effect.catch(failure("check thread origin")),
     ),
     [WS_METHODS.fideT3ImportAvailable]: (input?: FideT3ImportSourceInput) =>
       authorized.pipe(
         Effect.flatMap((allowed) =>
           allowed ? hasT3State({ t3Home: input?.t3Home, ownDbPath }) : Effect.succeed(false),
         ),
-        Effect.mapError(failure),
+        Effect.catch(failure("check for T3 Code history")),
       ),
     [WS_METHODS.fideT3ImportScan]: Effect.fn("T3Import.scan")(
       function* (input: FideT3ImportScanInput) {
@@ -132,7 +137,7 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
       },
       Effect.scoped,
       Effect.provide(context),
-      Effect.mapError(failure),
+      Effect.catch(failure("scan T3 Code history")),
     ),
     [WS_METHODS.fideT3ImportCounts]: Effect.fn("T3Import.countRpc")(
       function* (input: FideT3ImportCountInput) {
@@ -146,7 +151,7 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
       },
       Effect.scoped,
       Effect.provide(context),
-      Effect.mapError(failure),
+      Effect.catch(failure("count T3 Code items")),
     ),
     [WS_METHODS.fideT3ImportListThreads]: Effect.fn("T3Import.listThreadsRpc")(
       function* (input: FideT3ImportListThreadsInput) {
@@ -160,7 +165,7 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
       },
       Effect.scoped,
       Effect.provide(context),
-      Effect.mapError(failure),
+      Effect.catch(failure("list T3 Code threads")),
     ),
     [WS_METHODS.fideT3ImportRun]: Effect.fn("T3Import.runRpc")(
       function* (input: FideT3ImportRunInput) {
@@ -181,7 +186,7 @@ export const makeT3ImportHandlers = Effect.fn("T3Import.handlers")(function* (
       },
       Effect.scoped,
       Effect.provide(context),
-      Effect.mapError(failure),
+      Effect.catch(failure("copy T3 Code history")),
     ),
   };
 });

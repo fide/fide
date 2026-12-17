@@ -35,7 +35,10 @@ import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstall
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
-import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
+import {
+  DesktopWebLinkCoordinator,
+  DesktopLinkListener,
+} from "../components/desktop/DesktopWebLinkCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { isShellLessPage } from "../components/sidebar/mainAppLocation";
@@ -163,6 +166,7 @@ function RootRouteView() {
         {/* One tooltip for every trigger in the app: mounting a tooltip per trigger made opening a
             thread, panel or message pay for tooltips nobody hovers. */}
         <SharedTooltipProvider>
+          <DesktopLinkListener />
           <RootRouteBranch />
         </SharedTooltipProvider>
       </AnchoredToastProvider>

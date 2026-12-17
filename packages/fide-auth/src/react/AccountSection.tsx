@@ -1,3 +1,4 @@
+import { desktopSocial } from "./createFideAuth";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
 import { fideApi } from "../api";
@@ -24,7 +25,9 @@ export function nameToSave(draft: string, current: string): string | null {
 
 /** Saves the account name and returns the message to show when it could not be saved. */
 export async function saveAccountName(
-  updateUser: (input: { name: string }) => Promise<{ error: { message?: string | undefined } | null }>,
+  updateUser: (input: {
+    name: string;
+  }) => Promise<{ error: { message?: string | undefined } | null }>,
   name: string,
 ): Promise<string | null> {
   try {
@@ -137,9 +140,7 @@ export async function requestPrimaryEmailChange(
       newEmail: input.newEmail,
       otp: input.currentOtp,
     });
-    return result.error
-      ? result.error.message || "Invalid or expired verification code."
-      : null;
+    return result.error ? result.error.message || "Invalid or expired verification code." : null;
   } catch {
     return "Could not reach the sign-in service. Please try again.";
   }
@@ -155,9 +156,7 @@ export async function confirmPrimaryEmailChange(
       newEmail: input.newEmail,
       otp: input.newOtp,
     });
-    return result.error
-      ? result.error.message || "Invalid or expired verification code."
-      : null;
+    return result.error ? result.error.message || "Invalid or expired verification code." : null;
   } catch {
     return "Could not reach the sign-in service. Please try again.";
   }
@@ -371,7 +370,9 @@ function EmailRow({
           <Button
             type="submit"
             variant="outline"
-            disabled={!newEmail.trim() || newEmail.trim().toLowerCase() === email.toLowerCase() || busy}
+            disabled={
+              !newEmail.trim() || newEmail.trim().toLowerCase() === email.toLowerCase() || busy
+            }
           >
             {busy ? "Sending…" : "Send code"}
           </Button>
@@ -384,6 +385,7 @@ function EmailRow({
 function SignInMethodsSection(): ReactNode {
   const { authClient } = useFideAuth();
   const methods = useFideQuery(fideApi.auth.getAuthMethods, {});
+
   const [accounts, setAccounts] = useState<ReadonlyArray<LinkedAccountRecord> | null>(null);
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(() =>
@@ -393,31 +395,36 @@ function SignInMethodsSection(): ReactNode {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads linked Better Auth accounts from the external auth service on mount
   useEffect(() => {
     let active = true;
-    void authClient
-      .listAccounts()
-      .then((result) => {
-        if (!active) return;
-        if (result.error) {
-          setError(result.error.message || "Could not load sign-in methods.");
+    const refresh = () => {
+      void authClient
+        .listAccounts()
+        .then((result) => {
+          if (!active) return;
+          if (result.error) {
+            setError(result.error.message || "Could not load sign-in methods.");
+            setAccounts([]);
+            return;
+          }
+          const rows = Array.isArray(result.data) ? result.data : [];
+          setAccounts(
+            rows.map((row) => ({
+              id: row.id,
+              providerId: row.providerId,
+              accountId: row.accountId,
+            })),
+          );
+        })
+        .catch(() => {
+          if (!active) return;
+          setError("Could not reach the sign-in service.");
           setAccounts([]);
-          return;
-        }
-        const rows = Array.isArray(result.data) ? result.data : [];
-        setAccounts(
-          rows.map((row) => ({
-            id: row.id,
-            providerId: row.providerId,
-            accountId: row.accountId,
-          })),
-        );
-      })
-      .catch(() => {
-        if (!active) return;
-        setError("Could not reach the sign-in service.");
-        setAccounts([]);
-      });
+        });
+    };
+    refresh();
+    window.addEventListener("fide-account-linked", refresh);
     return () => {
       active = false;
+      window.removeEventListener("fide-account-linked", refresh);
     };
   }, [authClient]);
 
@@ -428,6 +435,11 @@ function SignInMethodsSection(): ReactNode {
     try {
       const callbackURL =
         typeof window !== "undefined" ? cleanLinkCallbackUrl(window.location.href) : "/";
+      const desktop = desktopSocial.get(authClient);
+      if (desktop) {
+        await desktop.start(provider, true);
+        return;
+      }
       const result = await authClient.linkSocial({
         provider,
         callbackURL,

@@ -1,4 +1,4 @@
-import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
+import { ServerSecretStore, layer as secretsLayer } from "../../auth/ServerSecretStore.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as Option from "effect/Option";
 import { recordPairingIdentity } from "../linkIdentity.ts";
@@ -43,6 +43,7 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as TaskFolders from "../../workspace/TaskFolderStore.ts";
 import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
+import { runFideMigrations } from "../persistence/FideMigrations.ts";
 import * as FideDatabase from "../persistence/FideDatabase.ts";
 import * as Pairing from "../../auth/PairingGrantStore.ts";
 import * as ServerConfig from "../../config.ts";
@@ -81,6 +82,7 @@ const makeLayer = (settings?: Parameters<typeof ServerSettingsService.layerTest>
     Layer.provideMerge(WorkspacePaths.layer),
     Layer.provideMerge(Persistence.layerMemory),
     Layer.provideMerge(ServerSettingsService.layerTest(settings)),
+    Layer.provideMerge(secretsLayer),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "fide-t3-import-" })),
     Layer.provideMerge(FideDatabase.layerMemory),
     Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
@@ -964,6 +966,27 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect("diagnoses the old destination schema and rescans after repairing it", () =>
+  Effect.gen(function* () {
+    const { db } = yield* fixture;
+    const { sql } = yield* FideDatabase.FideDatabase;
+    const handlers = yield* makeT3ImportHandlers(
+      { isLoopback: true, session: { subject: "one-time-token", proofKeyThumbprint: "key" } },
+      () => Effect.succeed(db),
+    );
+    const scan = handlers[WS_METHODS.fideT3ImportScan];
+    yield* sql`DELETE FROM fide_migrations WHERE migration_id=5`;
+    yield* sql`DROP TABLE t3_import_origins`;
+    yield* sql`DROP TABLE t3_import_destinations`;
+    yield* sql`ALTER TABLE t3_import_threads DROP COLUMN source_revision`;
+    const error = yield* Effect.flip(scan({}));
+    expect(error.message).toContain("Database operation failed");
+    expect(error.message).not.toContain("source_revision");
+    yield* runFideMigrations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    expect((yield* scan({}))?.projects.length).toBeGreaterThan(0);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect.each(["already on", "already off", "settings only", "revoked"] as const)(
   "checks the shared owner and closes each direct read for %s",
   (mode) =>
@@ -1065,29 +1088,7 @@ it.effect.each(["already on", "already off", "settings only", "revoked"] as cons
       expect(closed).toBe(opens);
     }).pipe(
       Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          makeLayer({
-            threadGroupsEnabled: mode === "already on",
-          }),
-          Layer.sync(ServerSecretStore, () => {
-            const entries = new Map<string, Uint8Array>();
-            return ServerSecretStore.of({
-              get: (key) => Effect.succeed(Option.fromNullishOr(entries.get(key))),
-              set: (key, value) =>
-                Effect.sync(() => {
-                  entries.set(key, value);
-                }),
-              remove: (key) =>
-                Effect.sync(() => {
-                  entries.delete(key);
-                }),
-              create: () => Effect.die("unexpected create"),
-              getOrCreateRandom: () => Effect.die("unexpected random"),
-            });
-          }),
-        ),
-      ),
+      Effect.provide(makeLayer({ threadGroupsEnabled: mode === "already on" })),
     ),
 );
 

@@ -26,6 +26,7 @@ import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { isAuthReturn } from "../fide/authAttempt.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 
 declare const __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
@@ -314,7 +315,12 @@ export const make = Effect.gen(function* () {
         return true;
       };
       const openAppLink = (value: string | undefined) => {
-        if (!value || (promptLinkAppPath(value) === null && readPairingAppLink(value) === null))
+        if (
+          !value ||
+          (!isAuthReturn(value, ElectronProtocol.getDesktopScheme(environment.isDevelopment)) &&
+            promptLinkAppPath(value) === null &&
+            readPairingAppLink(value) === null)
+        )
           return false;
         void runPromise(webLinks.receive(value));
         return true;

@@ -9,7 +9,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
+
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
@@ -78,7 +78,7 @@ it.effect("migrates a fresh file and records the manifest", () =>
         const { sql } = yield* FideDatabase.FideDatabase;
         assert.deepStrictEqual(yield* tableNames, FIDE_TABLES);
         assert.deepStrictEqual(yield* ledger(sql), fideMigrationManifest);
-        assert.strictEqual(fideMigrationHead, 4);
+        assert.strictEqual(fideMigrationHead, 5);
         const columns = yield* sql<{ name: string }>`PRAGMA table_info(t3_import_threads)`;
         assert.include(
           columns.map((column) => column.name),
@@ -137,7 +137,7 @@ it.effect("leaves no schema or ledger change when a migration fails", () =>
   ),
 );
 
-it.effect("warns about a newer recorded id and runs nothing", () =>
+it.effect("rejects a newer recorded id and runs nothing", () =>
   withTempDir((dir) =>
     Effect.gen(function* () {
       const dbPath = NodePath.join(dir, "fide-state.sqlite");
@@ -146,25 +146,65 @@ it.effect("warns about a newer recorded id and runs nothing", () =>
         yield* sql`INSERT INTO fide_migrations (migration_id, name) VALUES (99, 'FromTheFuture')`;
       }).pipe(Effect.provide(open(dbPath)));
 
-      const warnings: Array<string> = [];
-      const logger = Logger.make((options) => {
-        if (options.logLevel === "Warn") warnings.push(String(options.message));
-      });
-      yield* Effect.gen(function* () {
-        const { sql } = yield* FideDatabase.FideDatabase;
-        assert.deepStrictEqual(yield* ledger(sql), [
-          ...fideMigrationManifest,
-          [99, "FromTheFuture"],
-        ]);
-      }).pipe(
-        Effect.provide(
-          open(dbPath).pipe(Layer.provide(Logger.layer([logger], { mergeWithExisting: false }))),
-        ),
-      );
-      assert.strictEqual(warnings.length, 1);
-      assert.include(warnings[0], "history diverges");
+      const exit = yield* Effect.exit(tableNames.pipe(Effect.provide(open(dbPath))));
+      assert.isTrue(Exit.isFailure(exit));
+      assert.include(String(exit), "99_FromTheFuture");
     }),
   ),
+);
+
+it.effect.each([2, 3, 4])(
+  "repairs an early import migration followed by plugin upgrades through %i",
+  (head) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runFideMigrations;
+      yield* sql`DELETE FROM fide_migrations WHERE migration_id > ${head}`;
+      yield* sql`UPDATE fide_migrations SET name='T3ImportSessions' WHERE migration_id=2`;
+      yield* sql`ALTER TABLE plugins DROP COLUMN view_grants_json`;
+      yield* sql`ALTER TABLE plugins DROP COLUMN connection_revision`;
+      if (head < 3) yield* sql`ALTER TABLE plugins DROP COLUMN server_settings_json`;
+      if (head < 4) {
+        yield* sql`DROP TABLE fide_plugin_connection_bindings`;
+        yield* sql`DROP TABLE fide_mcp_connections`;
+      }
+      yield* sql`DROP TABLE t3_import_origins`;
+      yield* sql`DROP TABLE t3_import_destinations`;
+      yield* sql`DROP TABLE t3_import_threads`;
+      yield* runFideMigrations;
+      yield* runFideMigrations;
+      yield* sql`SELECT source_revision FROM t3_import_threads`;
+      yield* sql`SELECT view_grants_json,connection_revision,server_settings_json FROM plugins`;
+      assert.strictEqual((yield* ledger(sql))[1]?.[1], "T3ImportSessions");
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect(
+  "repairs legacy imports and skipped plugin columns without replacing existing mappings",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runFideMigrations;
+      yield* sql`DELETE FROM fide_migrations WHERE migration_id=5`;
+      yield* sql`UPDATE fide_migrations SET name='T3ImportSessions' WHERE migration_id=2`;
+      yield* sql`UPDATE fide_migrations SET name='T3ImportThreads' WHERE migration_id=3`;
+      yield* sql`ALTER TABLE plugins DROP COLUMN view_grants_json`;
+      yield* sql`ALTER TABLE plugins DROP COLUMN connection_revision`;
+      yield* sql`ALTER TABLE plugins DROP COLUMN server_settings_json`;
+      yield* sql`DROP TABLE t3_import_origins`;
+      yield* sql`DROP TABLE t3_import_destinations`;
+      yield* sql`ALTER TABLE t3_import_threads DROP COLUMN source_revision`;
+      yield* sql`INSERT INTO t3_import_threads VALUES ('original','copy')`;
+      yield* runFideMigrations;
+      yield* runFideMigrations;
+      yield* sql`SELECT view_grants_json,connection_revision,server_settings_json FROM plugins`;
+      yield* sql`SELECT * FROM t3_import_origins,t3_import_destinations`;
+      const [row] =
+        yield* sql`SELECT thread_id,source_revision FROM t3_import_threads WHERE source_thread_id='original'`;
+      assert.strictEqual(row?.thread_id, "copy");
+      assert.isNull(row?.source_revision);
+      assert.strictEqual((yield* ledger(sql))[1]?.[1], "T3ImportSessions");
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
 it.effect("names fide-state.sqlite when the file is damaged", () =>

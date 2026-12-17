@@ -1,5 +1,9 @@
 export {
   createFideAuth,
+  desktopSocial,
+  pendingInvite,
+  restorePendingInvite,
+  takePendingInvite,
   type FideAuth,
   type FideAuthClient,
   type FideAuthOptions,

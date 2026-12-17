@@ -1,4 +1,5 @@
-import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { desktopSocial } from "./createFideAuth";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "cn";
 
@@ -59,7 +60,9 @@ export function authCallbackErrorMessage(search: string): string | null {
 export async function sendEmailCode(
   client: Pick<SignInClient, "emailOtp">,
   rawEmail: string,
-): Promise<{ readonly ok: true; readonly email: string } | { readonly ok: false; readonly message: string }> {
+): Promise<
+  { readonly ok: true; readonly email: string } | { readonly ok: false; readonly message: string }
+> {
   const email = rawEmail.trim().toLowerCase();
   if (!email) {
     return { ok: false, message: "Enter your email address." };
@@ -130,6 +133,11 @@ export async function startSocialSignIn(
   }
   const cleanUrl = cleanSocialCallbackUrl(callbackURL);
   try {
+    const desktop = desktopSocial.get(client);
+    if (desktop) {
+      await desktop.start(provider, false);
+      return { ok: true };
+    }
     const result = await client.signIn.social({
       provider,
       callbackURL: cleanUrl,
@@ -301,94 +309,94 @@ export function FideSignInForm({
       ) : null}
 
       {otpSentTo ? (
-          <form
-            onSubmit={(event) => void handleVerifyOtp(event)}
-            aria-busy={busy}
-            className="flex flex-col gap-4"
-          >
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={`${id}-otp`}>6-digit code</Label>
-              <Input
-                id={`${id}-otp`}
-                name="otp"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                placeholder="123456"
-                value={otp}
-                onChange={(event) => setOtp(event.target.value)}
-                disabled={busy}
-                required
-                autoFocus
-              />
-            </div>
-            {status ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                {status}
-              </p>
-            ) : null}
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <Button type="submit" size="lg" className="w-full" disabled={busy}>
-              {busy ? "Verifying…" : "Verify code"}
-            </Button>
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <button
-                type="button"
-                className="text-foreground underline underline-offset-4 disabled:opacity-50"
-                disabled={busy}
-                onClick={() => {
-                  setOtpSentTo(null);
-                  setOtp("");
-                  setError(null);
-                  setStatus(null);
-                }}
-              >
-                Use a different email
-              </button>
-              <button
-                type="button"
-                className="text-foreground underline underline-offset-4 disabled:opacity-50"
-                disabled={busy}
-                onClick={() => void handleResendOtp()}
-              >
-                Resend code
-              </button>
-            </div>
-          </form>
-        ) : (
-          <form
-            onSubmit={(event) => void handleSendOtp(event)}
-            aria-busy={busy}
-            className="flex flex-col gap-4"
-          >
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={`${id}-email`}>Email</Label>
-              <Input
-                id={`${id}-email`}
-                name="email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                disabled={busy}
-                required
-                autoFocus
-              />
-            </div>
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <Button type="submit" size="lg" className="w-full" disabled={busy}>
-              {busy ? "Sending code…" : "Continue with email"}
-            </Button>
-          </form>
+        <form
+          onSubmit={(event) => void handleVerifyOtp(event)}
+          aria-busy={busy}
+          className="flex flex-col gap-4"
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={`${id}-otp`}>6-digit code</Label>
+            <Input
+              id={`${id}-otp`}
+              name="otp"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="123456"
+              value={otp}
+              onChange={(event) => setOtp(event.target.value)}
+              disabled={busy}
+              required
+              autoFocus
+            />
+          </div>
+          {status ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {status}
+            </p>
+          ) : null}
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" size="lg" className="w-full" disabled={busy}>
+            {busy ? "Verifying…" : "Verify code"}
+          </Button>
+          <div className="flex items-center justify-between text-sm text-muted-foreground">
+            <button
+              type="button"
+              className="text-foreground underline underline-offset-4 disabled:opacity-50"
+              disabled={busy}
+              onClick={() => {
+                setOtpSentTo(null);
+                setOtp("");
+                setError(null);
+                setStatus(null);
+              }}
+            >
+              Use a different email
+            </button>
+            <button
+              type="button"
+              className="text-foreground underline underline-offset-4 disabled:opacity-50"
+              disabled={busy}
+              onClick={() => void handleResendOtp()}
+            >
+              Resend code
+            </button>
+          </div>
+        </form>
+      ) : (
+        <form
+          onSubmit={(event) => void handleSendOtp(event)}
+          aria-busy={busy}
+          className="flex flex-col gap-4"
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={`${id}-email`}>Email</Label>
+            <Input
+              id={`${id}-email`}
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              disabled={busy}
+              required
+              autoFocus
+            />
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" size="lg" className="w-full" disabled={busy}>
+            {busy ? "Sending code…" : "Continue with email"}
+          </Button>
+        </form>
       )}
     </div>
   );
@@ -419,6 +427,16 @@ export function SignInDialog({
 
 function SignInContent({ onSignedIn }: { readonly onSignedIn: () => void }): ReactNode {
   const session = useFideSession();
+  const startedSignedOut = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a browser sign-in completes outside the form
+  useEffect(() => {
+    if (session.isPending) return;
+    if (!session.data) startedSignedOut.current = true;
+    else if (startedSignedOut.current) {
+      startedSignedOut.current = false;
+      onSignedIn();
+    }
+  }, [session.isPending, session.data, onSignedIn]);
   if (session.isPending) {
     return <p className="text-sm text-muted-foreground">Checking your session…</p>;
   }

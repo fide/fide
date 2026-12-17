@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import { runServicePreflight } from "../../cloud/servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../../cloud/serviceProtocol.ts";
 import { fidePreflightBlockReason } from "./fidePreflight.ts";
+import { layerFromPath } from "./FideDatabase.ts";
 import { fideMigrationManifest } from "./FideMigrations.ts";
 
 it.layer(NodeServices.layer)("service preflight on the Fide database", (it) => {
@@ -38,10 +39,11 @@ it.layer(NodeServices.layer)("service preflight on the Fide database", (it) => {
       expect(preflight().status).toBe("ready");
 
       yield* fs.makeDirectory(path.dirname(fidePath), { recursive: true });
+      yield* Effect.void.pipe(Effect.provide(layerFromPath(fidePath)));
       const db = new NodeSqlite.DatabaseSync(fidePath);
-      db.exec("CREATE TABLE fide_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)");
-      const insert = db.prepare("INSERT INTO fide_migrations VALUES (?, ?)");
-      for (const [id, name] of fideMigrationManifest) insert.run(id, name);
+
+      const insert = db.prepare("INSERT INTO fide_migrations (migration_id,name) VALUES (?, ?)");
+
       expect(preflight().status).toBe("ready");
 
       const [headId, headName] = fideMigrationManifest.at(-1)!;

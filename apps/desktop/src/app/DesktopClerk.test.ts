@@ -349,7 +349,7 @@ describe("DesktopClerk", () => {
       // Clerk OAuth callbacks on the app scheme never trigger a channel-switch prompt.
       listeners.get("second-instance")!(
         {},
-        ["nightly", "t3code://app/?__clerk_oauth_attempt=abc"],
+        ["nightly", "fide://app/?__clerk_oauth_attempt=abc"],
         "/tmp",
         nightly,
       );
@@ -561,6 +561,11 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       assert.strictEqual(open("fide://new?prompt=hi"), 1);
       assert.strictEqual(open("fide://threads/env-1/thread-1"), 1);
       assert.strictEqual(open(pairLink), 1);
+      const callback = "fide-dev://app/auth/callback?attempt=" + "a".repeat(64);
+      assert.strictEqual(open(callback), 1);
+      assert.strictEqual(open(callback.replace("fide-dev:", "fide:")), 0);
+      assert.strictEqual(open(callback.replace("app/", "user@app/")), 0);
+      listeners.get("second-instance")!({}, ["fide", "fide-dev://app/auth/gateway?result=sample"]);
       assert.strictEqual(open("fide://pair"), 0);
       assert.strictEqual(open("mailto:hello@example.com"), 0);
       assert.strictEqual(open("fide://somewhere-else"), 0);
@@ -571,6 +576,8 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         "fide://new?prompt=hi",
         "fide://threads/env-1/thread-1",
         pairLink,
+        callback,
+        "fide-dev://app/auth/gateway?result=sample",
       ]);
     }).pipe(
       Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),

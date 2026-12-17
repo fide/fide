@@ -1,3 +1,5 @@
+import { isElectron } from "~/env";
+import { fideCloudOrigin } from "../cloudConfig";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -191,6 +193,7 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
     subpath: string,
     init: {
       readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+      readonly desktopKey?: string;
       readonly body?: unknown;
       readonly signal?: AbortSignal;
     },
@@ -211,6 +214,7 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
 
     const path = gatewayOrgPath(trimmedOrg, subpath, basePath);
     const headers: Record<string, string> = { Accept: "application/json" };
+    if (init.desktopKey) headers["X-Fide-Desktop-Key"] = init.desktopKey;
     let body: string | undefined;
     if (init.body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -320,6 +324,7 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
     schema: S,
     init: {
       readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+      readonly desktopKey?: string;
       readonly body?: unknown;
       readonly signal?: AbortSignal;
     },
@@ -334,6 +339,7 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
     schema: S,
     init: {
       readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+      readonly desktopKey?: string;
       readonly body?: unknown;
       readonly signal?: AbortSignal;
     },
@@ -391,6 +397,7 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
     subpath: string,
     init: {
       readonly method: "POST" | "PUT" | "PATCH" | "DELETE";
+      readonly desktopKey?: string;
       readonly body?: unknown;
       readonly signal?: AbortSignal;
     },
@@ -633,7 +640,7 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
         readonly client?: GatewayOAuthClientSelection;
         readonly chooseAgain?: true;
       },
-      options?: GatewayRequestOptions,
+      options?: GatewayRequestOptions & { desktopKey?: string },
     ) =>
       requestJson(
         workspacePublicId,
@@ -642,6 +649,7 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
         {
           method: "POST",
           body: input,
+          ...(options?.desktopKey ? { desktopKey: options.desktopKey } : {}),
           ...(options?.signal === undefined ? {} : { signal: options.signal }),
         },
       ),
@@ -887,4 +895,31 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
 
 export type GatewayClient = ReturnType<typeof createGatewayClient>;
 
-export const gatewayClient = createGatewayClient();
+export function desktopGatewayRequest(
+  origin: string,
+  auth: object,
+  input: string,
+  init?: RequestInit,
+) {
+  const url = new URL(input, origin);
+  if (url.origin !== origin || !url.pathname.startsWith("/fide/gateway/"))
+    throw new Error("Invalid gateway destination.");
+  // Better Auth exposes plugin actions through a get trap, without a has trap.
+  const getCookie: unknown = Reflect.get(auth, "getCookie");
+  const cookie: unknown = typeof getCookie === "function" && getCookie();
+  if (typeof cookie !== "string") throw new Error("Desktop authentication is unavailable.");
+  const headers = new Headers(init?.headers);
+  headers.set("Better-Auth-Cookie", cookie);
+  return new Request(url, { ...init, headers, credentials: "omit", redirect: "error" });
+}
+
+export const gatewayClient = createGatewayClient({
+  fetch: async (input, init) => {
+    if (!isElectron) return fetch(input, init);
+    const { fideCloudAuth } = await import("../cloudAuth");
+    if (!fideCloudAuth) throw new Error("Desktop authentication is unavailable.");
+    return fetch(
+      desktopGatewayRequest(fideCloudOrigin(), fideCloudAuth.authClient, String(input), init),
+    );
+  },
+});

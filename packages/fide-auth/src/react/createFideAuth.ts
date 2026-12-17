@@ -1,3 +1,4 @@
+import type { SocialProviderId } from "./FideSignInForm";
 import { convexClient, crossDomainClient } from "@convex-dev/better-auth/client/plugins";
 import type { BetterAuthClientPlugin } from "better-auth/client";
 import { emailOTPClient } from "better-auth/client/plugins";
@@ -62,6 +63,9 @@ export type FideAuthClient = FideAuth["authClient"];
 // per page load across remounts.
 const pendingInvites = new WeakMap<FideAuth, string>();
 
+export function pendingInvite(auth: FideAuth) {
+  return pendingInvites.get(auth);
+}
 export function hasPendingInvite(auth: FideAuth): boolean {
   return pendingInvites.has(auth);
 }
@@ -110,3 +114,11 @@ export function createFideAuth(options: FideAuthOptions): FideAuth {
   if (token) pendingInvites.set(auth, token);
   return auth;
 }
+
+export const desktopSocial = new WeakMap<
+  object,
+  {
+    start: (provider: SocialProviderId, link: boolean) => Promise<void>;
+    clear: () => Promise<void>;
+  }
+>();

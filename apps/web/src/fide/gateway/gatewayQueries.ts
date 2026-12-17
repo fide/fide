@@ -1,3 +1,4 @@
+import { useFideSession } from "@fide-work/auth/react";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -47,61 +48,14 @@ function pairKey(first: string, second: string): string {
   return JSON.stringify([first, second]);
 }
 
-const resourcesAtom = Atom.family((key: string) => {
-  const [workspacePublicId, view] = JSON.parse(key) as [string, "available" | "managed"];
-  return requestAtom(workspacePublicId, `resources:${key}`, (signal) =>
-    gatewayClient.listResources(workspacePublicId, { view, signal }),
-  );
-});
-
-const catalogAtom = Atom.family((workspacePublicId: string) =>
-  requestAtom(workspacePublicId, `catalog:${workspacePublicId}`, (signal) =>
-    gatewayClient.listCatalog(workspacePublicId, undefined, { signal }),
-  ),
-);
-
-const mcpConnectionsAtom = Atom.family((workspacePublicId: string) =>
-  requestAtom(workspacePublicId, `mcp-connections:${workspacePublicId}`, (signal) =>
-    gatewayClient.listMcpConnections(workspacePublicId, { signal }),
-  ),
-);
-
-/**
- * The member's own client grants, with the gateway origin. Also refreshed on its own, since an
- * environment's OAuth sign-in adds a grant without any change in Fide.
- */
-const clientsRefreshSignalAtom = Atom.family((workspacePublicId: string) =>
-  Atom.make(0).pipe(Atom.keepAlive, Atom.withLabel(`gateway-clients-refresh:${workspacePublicId}`)),
-);
-
-export const gatewayConnectedClientsAtom = Atom.family((workspacePublicId: string) =>
-  Atom.make((get) => {
-    get(refreshSignalAtom(workspacePublicId));
-    get(clientsRefreshSignalAtom(workspacePublicId));
-    return Effect.promise((signal): Promise<GatewayResult<GatewayConnectedClients>> =>
-      gatewayClient.listConnectedClients(workspacePublicId, { signal }),
-    );
-  }).pipe(Atom.setIdleTTL(IDLE_TTL), Atom.withLabel(`gateway:mcp-agents:${workspacePublicId}`)),
-);
-
 export function refreshGatewayConnectedClients(workspacePublicId: string): void {
   const atom = clientsRefreshSignalAtom(workspacePublicId);
   appAtomRegistry.set(atom, appAtomRegistry.get(atom) + 1);
 }
 
-/** Groups and their member directory; regular members see only their own groups. */
-export const gatewayGroupsAtom = Atom.family((workspacePublicId: string) =>
-  requestAtom(workspacePublicId, `groups:${workspacePublicId}`, (signal) =>
-    gatewayClient.listGroups(workspacePublicId, { signal }),
-  ),
+const clientsRefreshSignalAtom = Atom.family((workspacePublicId: string) =>
+  Atom.make(0).pipe(Atom.keepAlive, Atom.withLabel(`gateway-clients-refresh:${workspacePublicId}`)),
 );
-
-const accountDetailAtom = Atom.family((key: string) => {
-  const [workspacePublicId, accountId] = JSON.parse(key) as [string, string];
-  return requestAtom(workspacePublicId, `account:${key}`, (signal) =>
-    gatewayClient.getAccount(workspacePublicId, accountId, { signal }),
-  );
-});
 
 // Derived atoms wait for refreshed parents, so they show `waiting` over their last value.
 const WAIT = { suspendOnWaiting: true } as const;
@@ -181,56 +135,118 @@ export function combineConnections(
   };
 }
 
-/** The workspace's resources and catalog, as `combineDirectory` reads them. */
-export const gatewayDirectoryAtom = Atom.family((workspacePublicId: string) =>
-  Atom.make((get) =>
-    Effect.gen(function* () {
-      const [available, managed, catalog] = yield* Effect.all(
-        [
-          get.result(resourcesAtom(pairKey(workspacePublicId, "available")), WAIT),
-          get.result(resourcesAtom(pairKey(workspacePublicId, "managed")), WAIT),
-          get.result(catalogAtom(workspacePublicId), WAIT),
-        ],
-        { concurrency: "unbounded" },
-      );
-      return combineDirectory(available, managed, catalog);
-    }),
-  ).pipe(Atom.setIdleTTL(IDLE_TTL), Atom.withLabel(`gateway-directory:${workspacePublicId}`)),
-);
+// Each session gets independent atom families, including their in-flight and derived reads.
+const queriesForSession = Atom.family((_sessionId: string) => {
+  const resourcesAtom = Atom.family((key: string) => {
+    const [workspacePublicId, view] = JSON.parse(key) as [string, "available" | "managed"];
+    return requestAtom(workspacePublicId, `resources:${key}`, (signal) =>
+      gatewayClient.listResources(workspacePublicId, { view, signal }),
+    );
+  });
 
-/** The directory plus each account's details. */
-export const gatewayAccountsAtom = Atom.family((workspacePublicId: string) =>
-  Atom.make((get) =>
-    Effect.gen(function* () {
-      const directory = yield* get.result(gatewayDirectoryAtom(workspacePublicId), WAIT);
-      if (!directory.ok) return directory;
-      const details = yield* Effect.forEach(
-        directory.data.resources.accounts,
-        (entry) =>
-          get.result(accountDetailAtom(pairKey(workspacePublicId, entry.account.id)), WAIT),
-        { concurrency: "unbounded" },
-      );
-      return combineAccounts(directory.data, details);
-    }),
-  ).pipe(Atom.setIdleTTL(IDLE_TTL), Atom.withLabel(`gateway-accounts:${workspacePublicId}`)),
-);
+  const catalogAtom = Atom.family((workspacePublicId: string) =>
+    requestAtom(workspacePublicId, `catalog:${workspacePublicId}`, (signal) =>
+      gatewayClient.listCatalog(workspacePublicId, undefined, { signal }),
+    ),
+  );
 
-/** The member's own MCP connections, the resources they can use, and the catalog for icons. */
-export const gatewayConnectionsAtom = Atom.family((workspacePublicId: string) =>
-  Atom.make((get) =>
-    Effect.gen(function* () {
-      const [connections, resources, catalog] = yield* Effect.all(
-        [
-          get.result(mcpConnectionsAtom(workspacePublicId), WAIT),
-          get.result(resourcesAtom(pairKey(workspacePublicId, "available")), WAIT),
-          get.result(catalogAtom(workspacePublicId), WAIT),
-        ],
-        { concurrency: "unbounded" },
+  const mcpConnectionsAtom = Atom.family((workspacePublicId: string) =>
+    requestAtom(workspacePublicId, `mcp-connections:${workspacePublicId}`, (signal) =>
+      gatewayClient.listMcpConnections(workspacePublicId, { signal }),
+    ),
+  );
+
+  /**
+   * The member's own client grants, with the gateway origin. Also refreshed on its own, since an
+   * environment's OAuth sign-in adds a grant without any change in Fide.
+   */
+  const gatewayConnectedClientsAtom = Atom.family((workspacePublicId: string) =>
+    Atom.make((get) => {
+      get(refreshSignalAtom(workspacePublicId));
+      get(clientsRefreshSignalAtom(workspacePublicId));
+      return Effect.promise((signal): Promise<GatewayResult<GatewayConnectedClients>> =>
+        gatewayClient.listConnectedClients(workspacePublicId, { signal }),
       );
-      return combineConnections(connections, resources, catalog);
-    }),
-  ).pipe(Atom.setIdleTTL(IDLE_TTL), Atom.withLabel(`gateway-connections:${workspacePublicId}`)),
-);
+    }).pipe(Atom.setIdleTTL(IDLE_TTL), Atom.withLabel(`gateway:mcp-agents:${workspacePublicId}`)),
+  );
+
+  /** Groups and their member directory; regular members see only their own groups. */
+  const gatewayGroupsAtom = Atom.family((workspacePublicId: string) =>
+    requestAtom(workspacePublicId, `groups:${workspacePublicId}`, (signal) =>
+      gatewayClient.listGroups(workspacePublicId, { signal }),
+    ),
+  );
+
+  const accountDetailAtom = Atom.family((key: string) => {
+    const [workspacePublicId, accountId] = JSON.parse(key) as [string, string];
+    return requestAtom(workspacePublicId, `account:${key}`, (signal) =>
+      gatewayClient.getAccount(workspacePublicId, accountId, { signal }),
+    );
+  });
+
+  /** The workspace's resources and catalog, as `combineDirectory` reads them. */
+  const gatewayDirectoryAtom = Atom.family((workspacePublicId: string) =>
+    Atom.make((get) =>
+      Effect.gen(function* () {
+        const [available, managed, catalog] = yield* Effect.all(
+          [
+            get.result(resourcesAtom(pairKey(workspacePublicId, "available")), WAIT),
+            get.result(resourcesAtom(pairKey(workspacePublicId, "managed")), WAIT),
+            get.result(catalogAtom(workspacePublicId), WAIT),
+          ],
+          { concurrency: "unbounded" },
+        );
+        return combineDirectory(available, managed, catalog);
+      }),
+    ).pipe(Atom.setIdleTTL(IDLE_TTL), Atom.withLabel(`gateway-directory:${workspacePublicId}`)),
+  );
+
+  /** The directory plus each account's details. */
+  const gatewayAccountsAtom = Atom.family((workspacePublicId: string) =>
+    Atom.make((get) =>
+      Effect.gen(function* () {
+        const directory = yield* get.result(gatewayDirectoryAtom(workspacePublicId), WAIT);
+        if (!directory.ok) return directory;
+        const details = yield* Effect.forEach(
+          directory.data.resources.accounts,
+          (entry) =>
+            get.result(accountDetailAtom(pairKey(workspacePublicId, entry.account.id)), WAIT),
+          { concurrency: "unbounded" },
+        );
+        return combineAccounts(directory.data, details);
+      }),
+    ).pipe(Atom.setIdleTTL(IDLE_TTL), Atom.withLabel(`gateway-accounts:${workspacePublicId}`)),
+  );
+
+  /** The member's own MCP connections, the resources they can use, and the catalog for icons. */
+  const gatewayConnectionsAtom = Atom.family((workspacePublicId: string) =>
+    Atom.make((get) =>
+      Effect.gen(function* () {
+        const [connections, resources, catalog] = yield* Effect.all(
+          [
+            get.result(mcpConnectionsAtom(workspacePublicId), WAIT),
+            get.result(resourcesAtom(pairKey(workspacePublicId, "available")), WAIT),
+            get.result(catalogAtom(workspacePublicId), WAIT),
+          ],
+          { concurrency: "unbounded" },
+        );
+        return combineConnections(connections, resources, catalog);
+      }),
+    ).pipe(Atom.setIdleTTL(IDLE_TTL), Atom.withLabel(`gateway-connections:${workspacePublicId}`)),
+  );
+
+  return Atom.make({
+    gatewayConnectedClientsAtom,
+    gatewayGroupsAtom,
+    gatewayDirectoryAtom,
+    gatewayAccountsAtom,
+    gatewayConnectionsAtom,
+  }).pipe(Atom.setIdleTTL(IDLE_TTL));
+});
+export function useGatewayAtoms() {
+  const session = useFideSession();
+  return useAtomValue(queriesForSession(session.data?.session.id ?? "signed-out"));
+}
 
 /**
  * Asks the gateway again for everything cached for the workspace. Tabs refresh this way after any

@@ -1,64 +1,19 @@
+import { useGatewayAtoms } from "./gatewayQueries";
 import type { FideWorkspace } from "@fide-work/auth";
 import { useFideSession } from "@fide-work/auth/react";
 import { useAtomMount } from "@effect/atom-react";
 import { useConvexAuth } from "convex/react";
-import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
-import { isElectron } from "~/env";
-import { ensureLocalApi } from "~/localApi";
-import { fideCloudOrigin } from "../cloudConfig";
+
 import { fideCloudAuth } from "../FideCloudProvider";
 import { FideWelcomeDialog } from "../FideWelcomeDialog";
 import { useFideActiveWorkspace } from "../useFideActiveWorkspace";
-import { prefixWorkspacePath } from "../workspaceUrl";
+
 import type { GatewayError } from "./gatewayClient";
-import {
-  gatewayAccountsAtom,
-  gatewayConnectedClientsAtom,
-  gatewayConnectionsAtom,
-} from "./gatewayQueries";
-
-export type GatewayTabHash = "apps" | "connections" | "accounts";
-
-/** The desktop app cannot reach the gateway proxy, so gateway settings open in the web app. */
-export function isDesktopAppRuntime(): boolean {
-  return isElectron || (typeof window !== "undefined" && window.location.protocol === "fide:");
-}
-
-export function buildWebSettingsUrl(
-  path: "/settings/tools" | "/settings/members",
-  workspaceSlug: string | null,
-  hash?: string,
-): string | null {
-  try {
-    const origin = fideCloudOrigin();
-    const fullPath = workspaceSlug ? prefixWorkspacePath(path, workspaceSlug) : path;
-    return `${origin}${fullPath}${hash === undefined ? "" : `#${hash}`}`;
-  } catch {
-    return null;
-  }
-}
-
-export function ManageInBrowserButton({ url }: { readonly url: string | null }) {
-  if (url === null) return null;
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      onClick={() =>
-        void ensureLocalApi()
-          .shell.openExternal(url)
-          .catch(() => undefined)
-      }
-    >
-      Manage in browser
-      <ExternalLinkIcon className="size-3.5" aria-hidden />
-    </Button>
-  );
-}
 
 export function GatewayErrorState({
   title,
@@ -140,30 +95,6 @@ export function GatewayErrorState({
   );
 }
 
-function DesktopBrowserFallback({
-  title,
-  tabHash,
-  workspaceSlug,
-}: {
-  readonly title: string;
-  readonly tabHash: GatewayTabHash;
-  readonly workspaceSlug: string | null;
-}) {
-  return (
-    <SettingsSection title={title}>
-      <SettingsRow
-        title={`Manage ${title.toLowerCase()} in your browser`}
-        description="Workspace apps, accounts, and connections are managed in the Fide web app."
-        control={
-          <ManageInBrowserButton
-            url={buildWebSettingsUrl("/settings/tools", workspaceSlug, tabHash)}
-          />
-        }
-      />
-    </SettingsSection>
-  );
-}
-
 function SignedOutPrompt({
   title,
   canSignIn,
@@ -214,26 +145,12 @@ function useGatewayWorkspace(): GatewayWorkspaceState {
 
 function GatewayTabFrameInner({
   title,
-  tabHash,
   children,
 }: {
   readonly title: string;
-  readonly tabHash: GatewayTabHash;
   readonly children: (workspace: FideWorkspace) => ReactNode;
 }) {
   const state = useGatewayWorkspace();
-  const { workspace } = useFideActiveWorkspace();
-
-  if (isDesktopAppRuntime()) {
-    return (
-      <DesktopBrowserFallback
-        title={title}
-        tabHash={tabHash}
-        workspaceSlug={workspace?.slug ?? null}
-      />
-    );
-  }
-
   if (state.kind === "checking") {
     return (
       <SettingsSection title={title}>
@@ -249,36 +166,28 @@ function GatewayTabFrameInner({
 
 /**
  * Shared guard for workspace gateway tabs (`Apps`, `Connections`, `Accounts`).
- * Prevents gateway fetches when signed out, without an active workspace, or on desktop (`fide://app`).
+ * Prevents gateway fetches when signed out, or without an active workspace.
  */
 export function GatewayTabFrame({
   title,
-  tabHash,
   children,
 }: {
   readonly title: string;
-  readonly tabHash: GatewayTabHash;
   readonly children: (workspace: FideWorkspace) => ReactNode;
 }) {
   if (!fideCloudAuth) {
-    if (isDesktopAppRuntime()) {
-      return <DesktopBrowserFallback title={title} tabHash={tabHash} workspaceSlug={null} />;
-    }
     return <SignedOutPrompt title={title} canSignIn={false} />;
   }
 
-  return (
-    <GatewayTabFrameInner title={title} tabHash={tabHash}>
-      {children}
-    </GatewayTabFrameInner>
-  );
+  return <GatewayTabFrameInner title={title}>{children}</GatewayTabFrameInner>;
 }
 
 function MountGatewayQueries({ workspacePublicId }: { readonly workspacePublicId: string }) {
   // The accounts query reads the directory the Apps tab shows, so these cover all three tabs.
-  useAtomMount(gatewayAccountsAtom(workspacePublicId));
-  useAtomMount(gatewayConnectionsAtom(workspacePublicId));
-  useAtomMount(gatewayConnectedClientsAtom(workspacePublicId));
+  const queries = useGatewayAtoms();
+  useAtomMount(queries.gatewayAccountsAtom(workspacePublicId));
+  useAtomMount(queries.gatewayConnectionsAtom(workspacePublicId));
+  useAtomMount(queries.gatewayConnectedClientsAtom(workspacePublicId));
   return null;
 }
 
@@ -294,6 +203,6 @@ function GatewayPrefetchInner() {
  * Accounts shows it at once. Loads nothing where those tabs fetch nothing.
  */
 export function GatewayPrefetch() {
-  if (!fideCloudAuth || isDesktopAppRuntime()) return null;
+  if (!fideCloudAuth) return null;
   return <GatewayPrefetchInner />;
 }

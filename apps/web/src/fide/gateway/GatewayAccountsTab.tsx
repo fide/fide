@@ -1,3 +1,6 @@
+import { isElectron } from "~/env";
+import { startGatewayOAuth, gatewayKeyPair } from "../desktopOAuth";
+import { useGatewayAtoms } from "./gatewayQueries";
 import type { FideWorkspace } from "@fide-work/auth";
 import { ExternalLinkIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -52,7 +55,7 @@ import {
 import { GatewayAppIcon } from "./GatewayAppIcon";
 import { catalogIconsByPackage, resolveAppIcon } from "./gatewayAppIcon.logic";
 import { gatewayClient, type GatewayError } from "./gatewayClient";
-import { gatewayAccountsAtom, useGatewayQuery } from "./gatewayQueries";
+import { useGatewayQuery } from "./gatewayQueries";
 import type { GatewayHostedAccountConnection, GatewayProviderAuthMethod } from "./gatewaySchemas";
 import { GatewayErrorState, GatewayTabFrame } from "./GatewayTabFrame";
 import {
@@ -63,6 +66,7 @@ import {
 } from "./gatewayOAuthPopup";
 
 export interface GatewayOAuthStartRequest {
+  readonly privateKey?: JsonWebKey;
   readonly workspacePublicId: string;
   readonly connectionId: string;
   readonly method: string;
@@ -289,6 +293,12 @@ function ConnectAccountDialog({
     setSubmitting(true);
     setError(null);
     const trimmedLabel = accountLabel.trim();
+    const keys = isElectron ? await gatewayKeyPair().catch(() => null) : null;
+    if (isElectron && !keys) {
+      setSubmitting(false);
+      setError("Could not secure the browser return. Try again.");
+      return;
+    }
     const result = await gatewayClient.startAccountConnectionOAuth(
       startedWorkspaceId,
       connection.id,
@@ -296,6 +306,7 @@ function ConnectAccountDialog({
         method: activeMethodName,
         ...(trimmedLabel ? { label: trimmedLabel } : {}),
       },
+      keys ? { desktopKey: keys.publicKey } : undefined,
     );
     setSubmitting(false);
     if (mountedWorkspaceRef.current !== startedWorkspaceId) {
@@ -320,19 +331,26 @@ function ConnectAccountDialog({
     }
     const authorizationUrl = result.data.authorizationUrl;
     if (onStartOAuth) {
-      await onStartOAuth({
-        workspacePublicId: startedWorkspaceId,
-        connectionId: connection.id,
-        method: activeMethodName,
-        authorizationUrl,
-        redirectUri: result.data.redirectUri,
-        onCompleted: () => {
-          if (mountedWorkspaceRef.current !== startedWorkspaceId) return;
-          resetDialogState();
-          onOpenChange(false);
-          onConnected();
-        },
-      });
+      try {
+        await onStartOAuth({
+          ...(keys ? { privateKey: keys.privateKey } : {}),
+          workspacePublicId: startedWorkspaceId,
+          connectionId: connection.id,
+          method: activeMethodName,
+          authorizationUrl,
+          redirectUri: result.data.redirectUri,
+          onCompleted: () => {
+            if (mountedWorkspaceRef.current !== startedWorkspaceId) return;
+            resetDialogState();
+            onOpenChange(false);
+            onConnected();
+          },
+        });
+      } catch {
+        setError(
+          "Could not open provider consent. Check that your gateway supports desktop sign-in.",
+        );
+      }
       return;
     }
     launchManagedOAuthPopup(authorizationUrl, startedWorkspaceId, preopenedPopup);
@@ -657,7 +675,10 @@ function GatewayAccountsContent({
   readonly onStartOAuth?: GatewayAccountsTabProps["onStartOAuth"];
   readonly onOpenAppsTab?: GatewayAccountsTabProps["onOpenAppsTab"];
 }) {
-  const query = useGatewayQuery(workspace.publicId, gatewayAccountsAtom(workspace.publicId));
+  const query = useGatewayQuery(
+    workspace.publicId,
+    useGatewayAtoms().gatewayAccountsAtom(workspace.publicId),
+  );
   const [connectOpen, setConnectOpen] = useState(false);
   const [disconnectTarget, setDisconnectTarget] = useState<DisconnectTarget | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -985,12 +1006,12 @@ function GatewayAccountsContent({
 
 export function GatewayAccountsTab({ onStartOAuth, onOpenAppsTab }: GatewayAccountsTabProps = {}) {
   return (
-    <GatewayTabFrame title="Accounts" tabHash="accounts">
+    <GatewayTabFrame title="Accounts">
       {(workspace) => (
         <GatewayAccountsContent
           key={workspace.publicId}
           workspace={workspace}
-          onStartOAuth={onStartOAuth}
+          onStartOAuth={onStartOAuth ?? (isElectron ? startGatewayOAuth : undefined)}
           onOpenAppsTab={onOpenAppsTab}
         />
       )}

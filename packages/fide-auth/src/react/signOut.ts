@@ -1,3 +1,5 @@
+import { desktopSocial } from "./createFideAuth";
+
 import { useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
 import { useSyncExternalStore } from "react";
@@ -47,7 +49,9 @@ export async function signOutOfFide(
   setSigningOut(true);
   try {
     // Let React commit the skipped queries and Convex send their unsubscribes before the session is deleted.
+    // oxlint-disable-next-line effecttsgo/global-timers -- let the React commit leave this browser task before deleting the session
     await new Promise((resolve) => setTimeout(resolve, 0));
+    await desktopSocial.get(authClient)?.clear();
     const result = await authClient.signOut();
     if (result.error) setSigningOut(false);
     return result;

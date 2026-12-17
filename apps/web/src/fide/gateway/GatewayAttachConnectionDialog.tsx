@@ -1,3 +1,4 @@
+import { useGatewayAtoms } from "./gatewayQueries";
 import type { EnvironmentId, McpServerConfig } from "@t3tools/contracts";
 import { useFideSession } from "@fide-work/auth/react";
 import { useConvexAuth } from "convex/react";
@@ -17,7 +18,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { toastManager } from "~/components/ui/toast";
-import { isElectron } from "~/env";
+
 import { useRetainedRelayEnvironments } from "~/state/environments";
 import { useFideCloudSandbox } from "../FideCloudConnectionScope";
 import { fideCloudAuth } from "../FideCloudProvider";
@@ -34,16 +35,8 @@ import {
   type WorkspaceConnectTarget,
 } from "./gatewayAttach.logic";
 import { formatToolModeLabel, summarizeConnectionApps } from "./gatewayConnections.logic";
-import {
-  gatewayConnectedClientsAtom,
-  gatewayConnectionsAtom,
-  useGatewayQuery,
-} from "./gatewayQueries";
+import { useGatewayQuery } from "./gatewayQueries";
 import type { GatewayResourceApp } from "./gatewaySchemas";
-
-function isDesktopAppRuntime(): boolean {
-  return isElectron || (typeof window !== "undefined" && window.location.protocol === "fide:");
-}
 
 function useIsSharedEnvironment(environmentId: EnvironmentId): boolean {
   const sandbox = useFideCloudSandbox(environmentId);
@@ -107,10 +100,13 @@ function GatewayAttachConnectionBody({
   readonly onOpenConnectionsTab: () => void;
 }) {
   const isShared = useIsSharedEnvironment(environmentId);
-  const query = useGatewayQuery(workspacePublicId, gatewayConnectionsAtom(workspacePublicId));
+  const query = useGatewayQuery(
+    workspacePublicId,
+    useGatewayAtoms().gatewayConnectionsAtom(workspacePublicId),
+  );
   const clients = useGatewayQuery(
     workspacePublicId,
-    gatewayConnectedClientsAtom(workspacePublicId),
+    useGatewayAtoms().gatewayConnectedClientsAtom(workspacePublicId),
   );
   const [attachingKey, setAttachingKey] = useState<string | null>(null);
 
@@ -405,7 +401,10 @@ function AttachEnvironmentList({
   readonly onBusyChange: (busy: boolean) => void;
   readonly onDone: () => void;
 }) {
-  const query = useGatewayQuery(workspacePublicId, gatewayConnectionsAtom(workspacePublicId));
+  const query = useGatewayQuery(
+    workspacePublicId,
+    useGatewayAtoms().gatewayConnectionsAtom(workspacePublicId),
+  );
   if (query.error !== null) {
     return (
       <p role="alert" className="py-2 text-sm text-destructive">
@@ -524,6 +523,6 @@ function AddWorkspaceConnectionActionInner({
  * Hidden cleanly for local-only, signed-out, or desktop (`fide://app`) users.
  */
 export function AddWorkspaceConnectionAction(props: AddWorkspaceConnectionActionProps) {
-  if (!fideCloudAuth || isDesktopAppRuntime()) return null;
+  if (!fideCloudAuth) return null;
   return <AddWorkspaceConnectionActionInner {...props} />;
 }

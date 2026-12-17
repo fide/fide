@@ -49,6 +49,7 @@ When a thread changes in both apps, Fide selects the T3 Code version as a separa
 
 ### Move from T3 Code
 
+- **Scan failed:** Check the environment named at the top of the import dialog. For a database error, verify that the Fide server running there has been updated, then reopen the import. Updating the desktop app alone does not update a remote server. Keep both databases intact.
 - **History on another computer:** Imports run on the computer that holds T3 Code’s database and workspace folders. If your T3 Code history lives on another machine (such as a server or another workstation), install the `fide` CLI there, connect it with `fide connect` (or pair it directly), select that environment in Fide, and run the import there. T3 Code does not need to be running.
 - **Custom T3 Code home (`T3CODE_HOME` or `--base-dir`):** Automatic detection checks `~/.t3`. If T3 Code stores its data in another folder, open **Settings → Projects → Import…**, select **Choose a T3 Code folder…** (or **Change folder…** inside the picker), and choose that folder or its `userdata` folder. Fide keeps its own home separate and refuses to start inside a T3 Code home.
 

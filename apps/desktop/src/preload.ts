@@ -391,6 +391,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     };
   },
   webLinks: {
+    authAttempt: (kind, value) =>
+      ipcRenderer.invoke(IpcChannels.FIDE_AUTH_ATTEMPT, { kind, value }),
     setReady: (ready) => ipcRenderer.invoke(IpcChannels.WEB_LINK_READY_CHANNEL, ready),
     onOpen: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, url: unknown) => {

@@ -1,18 +1,16 @@
-// @effect-diagnostics nodeBuiltinImport:off - read synchronously by the preflight subprocess.
+// oxlint-disable effecttsgo/node-builtin-import -- read synchronously by the preflight subprocess.
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 
 import { fideDatabasePathFor } from "./fideDatabasePath.ts";
-import { fideMigrationManifest } from "./FideMigrations.ts";
+import { migrationProblem, layoutQuery, layoutProblem } from "./FideMigrations.ts";
 
-/** Migrations the Fide database records, read-only; null when it exists but cannot be read. */
-function recordedFideMigrations(
-  fidePath: string,
-): ReadonlyArray<{ readonly id: number; readonly name: string }> | null {
+/** Read-only migration check; null when it exists but cannot be read. */
+function checkFideMigrations(fidePath: string): string | undefined | null {
   try {
     NodeFS.lstatSync(fidePath);
   } catch (cause) {
-    return (cause as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
+    return (cause as NodeJS.ErrnoException).code === "ENOENT" ? undefined : null;
   }
   let db: NodeSqlite.DatabaseSync;
   try {
@@ -24,11 +22,23 @@ function recordedFideMigrations(
     const hasTable = db
       .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fide_migrations'")
       .get();
-    if (hasTable === undefined) return [];
-    return db
-      .prepare("SELECT migration_id, name FROM fide_migrations ORDER BY migration_id")
-      .all()
-      .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
+    const rows =
+      hasTable === undefined
+        ? []
+        : db
+            .prepare("SELECT migration_id, name FROM fide_migrations ORDER BY migration_id")
+            .all()
+            .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
+    return (
+      migrationProblem(rows) ??
+      layoutProblem(
+        rows,
+        db
+          .prepare(layoutQuery)
+          .all()
+          .map((c) => ({ tbl: String(c.tbl), col: String(c.col), pk: Number(c.pk) })),
+      )
+    );
   } catch {
     return null;
   } finally {
@@ -46,22 +56,10 @@ export function fidePreflightBlockReason(
   version: string,
 ): string | undefined {
   const fidePath = fideDatabasePathFor(databasePath);
-  const recorded = recordedFideMigrations(fidePath);
-  if (recorded === null) {
+  const problem = checkFideMigrations(fidePath);
+  if (problem === null) {
     return `Could not read Fide's database at ${fidePath} to confirm ${version} supports it.`;
   }
-  const known = new Map<number, string>(fideMigrationManifest);
-  const unknown = recorded
-    .filter(({ id }) => !known.has(id))
-    .map(({ id, name }) => `${id}_${name}`);
-  if (unknown.length > 0) {
-    return `Fide's database at ${fidePath} has migrations that ${version} does not know: ${unknown.join(", ")}. A newer build wrote them, and running ${version} on this database is not safe. Stay on the newer release, or wait for a release that includes these migrations.`;
-  }
-  const renamed = recorded
-    .filter(({ id, name }) => known.get(id) !== name)
-    .map(({ id, name }) => `${id}_${name} (this build: ${id}_${known.get(id)})`);
-  if (renamed.length > 0) {
-    return `Fide's database at ${fidePath} has incompatible migration history: ${renamed.join(", ")}. Start the build that wrote it.`;
-  }
-  return undefined;
+
+  return problem ? "Cannot update " + fidePath + " to " + version + ". " + problem : undefined;
 }

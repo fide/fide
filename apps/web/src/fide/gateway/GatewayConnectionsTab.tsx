@@ -1,3 +1,4 @@
+import { useGatewayAtoms } from "./gatewayQueries";
 import type { FideWorkspace } from "@fide-work/auth";
 import {
   CheckIcon,
@@ -73,12 +74,7 @@ import {
   type ConnectionAppDraft,
   type ConnectionFormDraft,
 } from "./gatewayConnections.logic";
-import {
-  gatewayConnectedClientsAtom,
-  gatewayConnectionsAtom,
-  refreshGatewayConnectedClients,
-  useGatewayQuery,
-} from "./gatewayQueries";
+import { refreshGatewayConnectedClients, useGatewayQuery } from "./gatewayQueries";
 import type {
   GatewayApp,
   GatewayAppIcon as GatewayAppIconData,
@@ -1146,10 +1142,13 @@ function GatewayConnectionsContent({
   readonly workspace: FideWorkspace;
   readonly onAttachToEnvironment: (target: WorkspaceConnectTarget) => void;
 }) {
-  const query = useGatewayQuery(workspace.publicId, gatewayConnectionsAtom(workspace.publicId));
+  const query = useGatewayQuery(
+    workspace.publicId,
+    useGatewayAtoms().gatewayConnectionsAtom(workspace.publicId),
+  );
   const clients = useGatewayQuery(
     workspace.publicId,
-    gatewayConnectedClientsAtom(workspace.publicId),
+    useGatewayAtoms().gatewayConnectedClientsAtom(workspace.publicId),
   );
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingConnection, setEditingConnection] = useState<GatewayMcpConnection | null>(null);
@@ -1317,7 +1316,7 @@ export function GatewayConnectionsTab({
   readonly onAttachToEnvironment: (target: WorkspaceConnectTarget) => void;
 }) {
   return (
-    <GatewayTabFrame title="Connections" tabHash="connections">
+    <GatewayTabFrame title="Connections">
       {(workspace) => (
         <GatewayConnectionsContent
           key={workspace.publicId}

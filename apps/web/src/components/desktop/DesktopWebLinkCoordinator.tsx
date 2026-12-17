@@ -1,3 +1,4 @@
+import { completeDesktopOAuth } from "~/fide/desktopOAuth";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -265,20 +266,57 @@ export function DesktopWebLinkCoordinator() {
     });
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to desktop web link opens over the bridge and marks the renderer ready
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ordinary links need a connected environment
   useEffect(() => {
-    if (!ready || webLinks === undefined) return;
-    let subscribed = true;
-    const unsubscribe = webLinks.onOpen(receiveLink);
+    if (!ready) return;
+    deliver = (url) => receiveLink(url);
+    for (const url of waiting.splice(0)) deliver(url);
+    return () => {
+      deliver = undefined;
+    };
+  }, [ready]);
+  return null;
+}
+
+const waiting: string[] = [];
+let deliver: ((url: string) => void) | undefined;
+let authorization = Promise.resolve();
+
+export function DesktopLinkListener() {
+  const gt = useGT();
+  const webLinks = window.desktopBridge?.webLinks;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- account callbacks must work before environment startup
+  useEffect(() => {
+    if (!webLinks) return;
+    let active = true;
+    const unsubscribe = webLinks.onOpen((url) => {
+      if (url.startsWith(window.location.protocol + "//app/auth/")) {
+        authorization = authorization
+          .then(() => completeDesktopOAuth(new URL(url)))
+          .catch(() => {
+            toastManager.add({
+              type: "error",
+              title: gt`Could not finish authorization`,
+              description: gt`Return to Fide and start a new sign-in or connection.`,
+            });
+          });
+      } else if (deliver) deliver(url);
+      else waiting.push(url);
+    });
     queueMicrotask(() => {
-      if (subscribed) void webLinks.setReady(true).catch(() => undefined);
+      if (active)
+        void webLinks.setReady(true).catch(() => {
+          toastManager.add({
+            type: "error",
+            title: gt`Could not receive desktop links. Restart Fide.`,
+          });
+        });
     });
     return () => {
-      subscribed = false;
+      active = false;
       void webLinks.setReady(false).catch(() => undefined);
       unsubscribe();
     };
-  }, [ready, webLinks]);
-
+  }, [webLinks, gt]);
   return null;
 }

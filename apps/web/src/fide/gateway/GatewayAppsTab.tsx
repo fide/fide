@@ -1,3 +1,4 @@
+import { useGatewayAtoms } from "./gatewayQueries";
 import type { FideWorkspace } from "@fide-work/auth";
 import { useFideSession } from "@fide-work/auth/react";
 import { Link } from "@tanstack/react-router";
@@ -74,7 +75,7 @@ import {
   resolveCatalogEntryIcon,
 } from "./gatewayAppIcon.logic";
 import { gatewayClient } from "./gatewayClient";
-import { gatewayDirectoryAtom, gatewayGroupsAtom, useGatewayQuery } from "./gatewayQueries";
+import { useGatewayQuery } from "./gatewayQueries";
 import type {
   GatewayAppAccess,
   GatewayAppAccountLink,
@@ -994,7 +995,10 @@ function AppGroupsEditor({
 function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }) {
   const session = useFideSession();
   const currentUserId = session.data?.user.id ?? null;
-  const query = useGatewayQuery(workspace.publicId, gatewayDirectoryAtom(workspace.publicId));
+  const query = useGatewayQuery(
+    workspace.publicId,
+    useGatewayAtoms().gatewayDirectoryAtom(workspace.publicId),
+  );
   // Access saved here, shown until the cache holds a newer revision than the one it replaced.
   const [accessOverrides, setAccessOverrides] = useState<
     ReadonlyMap<string, { readonly fromRevision: string; readonly access: GatewayAppAccess }>
@@ -1004,7 +1008,10 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
   const [boundAccountsAppId, setBoundAccountsAppId] = useState<string | null>(null);
   const [accessPendingAppId, setAccessPendingAppId] = useState<string | null>(null);
   const [groupEditor, setGroupEditor] = useState<GroupEditorState | null>(null);
-  const groupsQuery = useGatewayQuery(workspace.publicId, gatewayGroupsAtom(workspace.publicId));
+  const groupsQuery = useGatewayQuery(
+    workspace.publicId,
+    useGatewayAtoms().gatewayGroupsAtom(workspace.publicId),
+  );
   const [activatingAppId, setActivatingAppId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [uninstallTarget, setUninstallTarget] = useState<UninstallTarget | null>(null);
@@ -1545,7 +1552,7 @@ function GatewayAppsContent({ workspace }: { readonly workspace: FideWorkspace }
 
 export function GatewayAppsTab() {
   return (
-    <GatewayTabFrame title="Apps" tabHash="apps">
+    <GatewayTabFrame title="Apps">
       {(workspace) => <GatewayAppsContent key={workspace.publicId} workspace={workspace} />}
     </GatewayTabFrame>
   );
