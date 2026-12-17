@@ -87,6 +87,8 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
 ]);
 
+const FideDesktopAccount = lazy(() => import("../../fide/FideDesktopAccount"));
+
 const T3ConnectSidebarSignIn = lazy(() =>
   import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
     default: module.T3ConnectSidebarSignIn,
@@ -564,6 +566,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="max-md:hidden">
+        {window.desktopBridge && window.location.protocol === "t3code:" ? (
+          <Suspense fallback={null}>
+            <FideDesktopAccount />
+          </Suspense>
+        ) : null}
         <Suspense fallback={null}>
           <T3ConnectSidebarSignIn />
         </Suspense>
