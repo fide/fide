@@ -44,6 +44,8 @@ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
+import { FideWorkspaceSelector } from "~/fide/FideAccountMenu";
+import { useFideCloud } from "~/fide/FideCloudProvider";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -173,6 +175,10 @@ function HistoryNavigationButton({
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
+  const { configured } = useFideCloud();
+  if (configured) {
+    return <FideWorkspaceSelector onBackdrop={onBackdrop} />;
+  }
   return (
     <Link
       aria-label={gt`T3 Code home`}
