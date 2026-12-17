@@ -16,12 +16,12 @@ export interface FideAuthOptions {
    */
   readonly authBaseUrl: string;
   /**
-   * Keeps the session in local storage and sends it in a header instead of a cookie. Set it when
+   * Keeps the session in local storage (or in memory with "memory") and sends it in a header instead of a cookie. Set it when
    * the app runs on another origin than `authBaseUrl`, such as a desktop app, where the browser
    * would not send `authBaseUrl`'s cookies. The backend must list the app's origin in its trusted
    * origins.
    */
-  readonly crossDomain?: boolean;
+  readonly crossDomain?: boolean | "memory";
 }
 
 /**
@@ -41,6 +41,17 @@ export function sameOriginSessionSignalClient(): BetterAuthClientPlugin {
 }
 
 function createClients(options: FideAuthOptions) {
+  // Other frontends in a shared desktop shell can read the same local storage.
+  const memory = new Map<string, string>();
+  const storage =
+    options.crossDomain === "memory"
+      ? {
+          getItem: (key: string) => memory.get(key) ?? null,
+          setItem: (key: string, value: string) => {
+            memory.set(key, value);
+          },
+        }
+      : undefined;
   return {
     convex: new ConvexReactClient(options.convexUrl),
     authClient: createAuthClient({
@@ -50,7 +61,7 @@ function createClients(options: FideAuthOptions) {
       // tabs to copy a code.
       sessionOptions: { refetchOnWindowFocus: false },
       plugins: options.crossDomain
-        ? [convexClient(), crossDomainClient(), emailOTPClient()]
+        ? [convexClient(), crossDomainClient(storage ? { storage } : {}), emailOTPClient()]
         : [convexClient(), sameOriginSessionSignalClient(), emailOTPClient()],
     }),
   };
@@ -100,7 +111,7 @@ export function parseFideAuthOptions(options: FideAuthOptions): FideAuthOptions 
       "authBaseUrl",
       "https://app.example/api/auth",
     ),
-    ...(options.crossDomain ? { crossDomain: true } : {}),
+    ...(options.crossDomain ? { crossDomain: options.crossDomain } : {}),
   };
 }
 

@@ -6,6 +6,8 @@ import { isElectron } from "~/env";
  */
 export const FIDE_CLOUD_AUTH_PATH = "/fide/api/auth";
 
+export const isT3Desktop = isElectron && window.location.protocol === "t3code:";
+
 /** The Fide backend URL, or null when this build runs without Fide Cloud. */
 export const fideCloudConvexUrl: string | null = import.meta.env.VITE_CONVEX_URL?.trim() || null;
 

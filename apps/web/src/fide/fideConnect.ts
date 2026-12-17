@@ -80,3 +80,10 @@ export async function authorizeCliRequest(
   callback.searchParams.set("state", request.state);
   return callback.toString();
 }
+
+/** Only the full request ID identifies an approval. This prefix is for visual comparison. */
+export function frontendConfirmationCode(requestId: string): string | null {
+  return /^[a-f0-9]{64}$/.test(requestId)
+    ? (requestId.slice(0, 4) + "-" + requestId.slice(4, 8)).toUpperCase()
+    : null;
+}

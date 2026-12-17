@@ -403,9 +403,11 @@ export function FideSignInForm({
 }
 
 export function SignInDialog({
+  signInForm,
   open,
   onOpenChange,
 }: {
+  readonly signInForm?: ReactNode;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }): ReactNode {
@@ -418,14 +420,20 @@ export function SignInDialog({
             Sign in or create an account. The same account works in every Fide app.
           </DialogDescription>
         </DialogHeader>
-        <SignInContent onSignedIn={() => onOpenChange(false)} />
+        <SignInContent onSignedIn={() => onOpenChange(false)}>{signInForm}</SignInContent>
         <PoweredByFide />
       </DialogContent>
     </Dialog>
   );
 }
 
-function SignInContent({ onSignedIn }: { readonly onSignedIn: () => void }): ReactNode {
+function SignInContent({
+  onSignedIn,
+  children,
+}: {
+  readonly onSignedIn: () => void;
+  readonly children?: ReactNode;
+}): ReactNode {
   const session = useFideSession();
   const startedSignedOut = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a browser sign-in completes outside the form
@@ -447,5 +455,5 @@ function SignInContent({ onSignedIn }: { readonly onSignedIn: () => void }): Rea
       </p>
     );
   }
-  return <FideSignInForm onSignedIn={onSignedIn} />;
+  return children ?? <FideSignInForm onSignedIn={onSignedIn} />;
 }

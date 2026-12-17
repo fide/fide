@@ -15,6 +15,8 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
 import { PRIVACY_POLICY_URL, TERMS_URL } from "~/legalLinks";
+import { FideDesktopSignIn } from "./FideDesktopSignIn";
+import { isT3Desktop } from "./cloudConfig";
 import { FideSocialIcon } from "./FideSocialIcon";
 
 export function FideSignInTerms() {
@@ -85,15 +87,28 @@ export function FideSignIn({ onSkip }: FideSignInProps) {
       const callbackURL = typeof window !== "undefined" ? window.location.href : "/";
       const result = await startSocialSignIn(authClient, provider, callbackURL);
       if (!result.ok) setError(result.message);
-    } finally {
-      pending.current = false;
-      setBusyProvider(null);
+    } catch {
+      setError("Could not start sign-in. Please try again.");
     }
+    pending.current = false;
+    setBusyProvider(null);
   }
 
   return (
     <div className="flex w-full flex-col items-center gap-6">
-      {email ? (
+      {isT3Desktop ? (
+        <div className="grid w-full max-w-80 gap-2 text-center">
+          <FideDesktopSignIn />
+          {onSkip ? (
+            <Button
+              variant="ghost-muted"
+              onClick={(event) => void leaveSignIn(event.currentTarget, onSkip)}
+            >
+              Look around first
+            </Button>
+          ) : null}
+        </div>
+      ) : email ? (
         <div className="flex w-full max-w-80 flex-col gap-2 text-start">
           <FideSignInForm showSocial={false} />
           <Button variant="ghost-muted" onClick={() => setEmail(false)}>

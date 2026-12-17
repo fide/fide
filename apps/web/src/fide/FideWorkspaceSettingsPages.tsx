@@ -23,6 +23,8 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { isElectron } from "~/env";
+import { ensureLocalApi } from "~/localApi";
+import { fideCloudOrigin, isT3Desktop } from "./cloudConfig";
 import {
   Menu,
   MenuItem,
@@ -819,11 +821,37 @@ function AccountSettingsContent() {
 
   return (
     <>
-      <FideAccountSection />
+      {isT3Desktop ? (
+        <SettingsSection title="Account">
+          <SettingsRow
+            title="Manage your Fide account"
+            description="Edit your profile and sign-in methods in your browser."
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void ensureLocalApi()
+                    .shell.openExternal(new URL("/settings/account", fideCloudOrigin()).href)
+                    .catch(() => setError("Could not open account settings in your browser."))
+                }
+              >
+                Open in browser
+              </Button>
+            }
+          />
+        </SettingsSection>
+      ) : (
+        <FideAccountSection />
+      )}
       <SettingsSection title="Session" id="account-session">
         <SettingsRow
           title="Sign out"
-          description="Sign out of your Fide account on this browser."
+          description={
+            isT3Desktop
+              ? "Sign out of Fide in this window. Your browser stays signed in."
+              : "Sign out of your Fide account on this browser."
+          }
           status={
             error ? (
               <p role="alert" className="text-destructive">

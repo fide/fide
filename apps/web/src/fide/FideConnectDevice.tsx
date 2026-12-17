@@ -1,3 +1,4 @@
+import { useFideAuth } from "@fide-work/auth/react";
 import { useMutation } from "convex/react";
 import { type FormEvent, useState } from "react";
 
@@ -7,13 +8,22 @@ import { cloudApi, type CliAuthorizationOutcome, cloudErrorMessage } from "./con
 import { FideConnectAccountGate, FideConnectPage, FideConnectSignOut } from "./FideConnectPage";
 import { FideField } from "./FideField";
 import { FideConnectTargetFields, useFideConnectTarget } from "./FideConnectTarget";
-import { isWellFormedDeviceUserCode, readDeviceUserCode } from "./fideConnect";
+import {
+  frontendConfirmationCode,
+  isWellFormedDeviceUserCode,
+  readDeviceUserCode,
+} from "./fideConnect";
 
 /**
  * `/connect/device`: the `verification_uri` the stock CLI prints for device sign-in. The CLI's
  * `verification_uri_complete` fills in the code; opening the bare address means typing it.
  */
 export function FideConnectDeviceSurface() {
+  const id = new URL(window.location.href).searchParams.get("frontend");
+  return id === null ? <FideTerminalApproval /> : <FideFrontendApproval key={id} requestId={id} />;
+}
+
+function FideTerminalApproval() {
   const respondDevice = useMutation(cloudApi.cliOAuth.respondDevice);
   // A code from the URL only fills the field. RFC 8628 §5.4: the person must confirm it matches
   // their terminal before anything is sent, or a crafted link could authorize an attacker's device.
@@ -127,6 +137,82 @@ export function FideConnectDeviceSurface() {
           )
         }
       </FideConnectAccountGate>
+    </FideConnectPage>
+  );
+}
+
+function FideFrontendApproval({ requestId }: { readonly requestId: string }) {
+  const { authClient } = useFideAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const code = frontendConfirmationCode(requestId);
+
+  async function respond(email: string, approve: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await authClient.$fetch<{ success: boolean }>("/frontend/respond", {
+        method: "POST",
+        body: { requestId, approve, email },
+      });
+      if (!result.data?.success) {
+        setError(
+          "This request expired, was already answered, or your account changed. Start again in the desktop app.",
+        );
+      } else {
+        setOutcome(approve ? "Approved. Return to the desktop app." : "Sign-in denied.");
+      }
+    } catch {
+      setError("Could not reach Fide. Please try again.");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <FideConnectPage
+      context="Device authorization"
+      title="Sign in to the Fide frontend"
+      description="This gives the custom frontend access to your Fide account and workspaces for one hour."
+    >
+      {!code ? (
+        <p role="alert">Invalid request. Start again in the desktop app.</p>
+      ) : outcome ? (
+        <p role="status">{outcome}</p>
+      ) : (
+        <FideConnectAccountGate>
+          {({ email }) => (
+            <>
+              <p className="text-sm">
+                Only approve if you started sign-in in your desktop app and it shows this code.
+              </p>
+              <strong className="text-center font-mono text-2xl">{code}</strong>
+              <div className="flex gap-2">
+                <Button
+                  disabled={busy}
+                  className="flex-1"
+                  onClick={() => void respond(email, true)}
+                >
+                  Continue as {email}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void respond(email, false)}
+                >
+                  Deny
+                </Button>
+              </div>
+              {error ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              ) : null}
+              <FideConnectSignOut label="Use a different account" />
+            </>
+          )}
+        </FideConnectAccountGate>
+      )}
     </FideConnectPage>
   );
 }

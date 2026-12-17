@@ -35,6 +35,8 @@ const T3_SCHEME = new RegExp(
 
 /** Files allowed a `t3code` scheme, and why. Each entry must still match, so stale ones fail. */
 const ALLOWED: Readonly<Record<string, string>> = {
+  "apps/web/src/fide/cloudConfig.ts":
+    "detects a Fide custom frontend hosted by stock T3 Desktop for browser authorization",
   "apps/mobile/src/features/connection/pairing.ts":
     "reads stock T3 servers' `t3code:` pairing QR codes, so they still pair with Fide",
   "scripts/build-desktop-artifact.ts":

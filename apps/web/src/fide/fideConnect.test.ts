@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   authorizeCliRequest,
   chooseConnectTarget,
+  frontendConfirmationCode,
   isWellFormedDeviceUserCode,
   readDeviceUserCode,
 } from "./fideConnect";
@@ -96,7 +97,9 @@ describe("chooseConnectTarget", () => {
   });
 
   it("returns to the active workspace when the selection is gone, and has none without any", () => {
-    expect(chooseConnectTarget(workspaces, "ws-team", "ws-removed", "personal").workspace).toBe(team);
+    expect(chooseConnectTarget(workspaces, "ws-team", "ws-removed", "personal").workspace).toBe(
+      team,
+    );
     expect(chooseConnectTarget([], null, null, "personal")).toEqual({
       workspace: null,
       accessMode: "personal",
@@ -131,4 +134,10 @@ describe("isWellFormedDeviceUserCode", () => {
   ])("rejects %s", (_name, input) => {
     expect(isWellFormedDeviceUserCode(input)).toBe(false);
   });
+});
+
+it("shows a comparison code only for complete desktop requests", () => {
+  expect(frontendConfirmationCode("ab12cd34" + "0".repeat(56))).toBe("AB12-CD34");
+  expect(frontendConfirmationCode("AB12-CD34")).toBeNull();
+  expect(frontendConfirmationCode("a".repeat(48))).toBeNull();
 });

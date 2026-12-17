@@ -4,7 +4,8 @@ import { createContext, lazy, type ReactNode, Suspense, use } from "react";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { toastManager } from "~/components/ui/toast";
 import { fideCloudAuth } from "./cloudAuth";
-import { fideCloudOrigin } from "./cloudConfig";
+import { FideDesktopSignIn } from "./FideDesktopSignIn";
+import { fideCloudOrigin, isT3Desktop } from "./cloudConfig";
 import { isGuestPage } from "~/guestPage";
 import type { AppRouter } from "~/router";
 import { FideCloudConnectionScope } from "./FideCloudConnectionScope";
@@ -55,6 +56,7 @@ export function FideCloudProvider({
     <FideRouterContext value={router}>
       <FideAuthProvider
         auth={fideCloudAuth}
+        signInForm={isT3Desktop ? <FideDesktopSignIn /> : undefined}
         invites={invites}
         workspaceIconPicker={FideWorkspaceIconPicker}
         createWorkspaceNote={CREATE_WORKSPACE_NOTE}

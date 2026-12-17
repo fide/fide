@@ -1,6 +1,13 @@
 import { ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
 import { useAction, useConvexAuth, useMutation } from "convex/react";
-import { type FormEvent, type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+} from "react";
 
 import { type FideWorkspaceRef, fideApi, fideErrorMessage } from "../api";
 import { searchWithInvite, searchWithoutInvite } from "../inviteLink";
@@ -48,6 +55,7 @@ export interface FideInviteOptions {
 
 export interface FideAuthProviderProps {
   readonly auth: FideAuth;
+  readonly signInForm?: ReactNode;
   readonly invites: FideInviteOptions;
   /**
    * Shown when creating a workspace to explain what switching to it means in the
@@ -81,6 +89,7 @@ function requireOrigin(origin: string): string {
  */
 export function FideAuthProvider({
   auth,
+  signInForm,
   invites,
   createWorkspaceNote,
   onWorkspaceChange,
@@ -131,7 +140,7 @@ export function FideAuthProvider({
             verificationShell={invites.verificationShell}
           />
           <SigningOutReset />
-          <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} />
+          <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} signInForm={signInForm} />
         </FideDialogsContext>
       </FideAuthContext>
     </ConvexBetterAuthProvider>
@@ -170,23 +179,25 @@ function InviteAcceptance({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const settleInvite = useEffectEvent((token: string, result: Awaited<ReturnType<typeof acceptInvite>>) => {
-    if (result.ok) {
-      onAccepted(result.workspace);
-    } else if (result.kind === "verification_required") {
-      setVerification({
-        token,
-        workspaceName: result.workspaceName,
-        invitedEmail: result.invitedEmail,
-      });
-      setCodeSent(false);
-      setCode("");
-      setError(null);
-    } else {
-      onError(result.message);
-    }
-    onSettled();
-  });
+  const settleInvite = useEffectEvent(
+    (token: string, result: Awaited<ReturnType<typeof acceptInvite>>) => {
+      if (result.ok) {
+        onAccepted(result.workspace);
+      } else if (result.kind === "verification_required") {
+        setVerification({
+          token,
+          workspaceName: result.workspaceName,
+          invitedEmail: result.invitedEmail,
+        });
+        setCodeSent(false);
+        setCode("");
+        setError(null);
+      } else {
+        onError(result.message);
+      }
+      onSettled();
+    },
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs pending invite token with browser history and Convex accept mutation on auth transition
   useEffect(() => {
@@ -267,8 +278,7 @@ function InviteAcceptance({
 
   const currentEmail = session.data?.user.email?.trim() ?? "";
   const sameEmail =
-    verification !== null &&
-    currentEmail.toLowerCase() === verification.invitedEmail.toLowerCase();
+    verification !== null && currentEmail.toLowerCase() === verification.invitedEmail.toLowerCase();
   const description = verification ? (
     sameEmail ? (
       <>
@@ -301,7 +311,10 @@ function InviteAcceptance({
   const isFullPage = Boolean(VerificationShell);
   const body = verification ? (
     codeSent ? (
-      <form onSubmit={(event) => void submitCode(event)} className="flex w-full flex-col gap-3 text-start">
+      <form
+        onSubmit={(event) => void submitCode(event)}
+        className="flex w-full flex-col gap-3 text-start"
+      >
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="invite-verify-code">6-digit code</Label>
           <Input
@@ -405,7 +418,9 @@ function InviteAcceptance({
         <div className="flex w-full max-w-80 flex-col items-center gap-5 text-center">
           <div className="space-y-1.5">
             <h2 className="text-sm font-medium text-foreground">Verify invited email</h2>
-            <p className="text-xs leading-loose text-balance text-muted-foreground">{description}</p>
+            <p className="text-xs leading-loose text-balance text-muted-foreground">
+              {description}
+            </p>
           </div>
           {body}
         </div>
