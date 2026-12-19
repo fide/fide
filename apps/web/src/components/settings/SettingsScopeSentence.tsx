@@ -184,7 +184,7 @@ function findPinnedSectionBreakIndex(options: readonly ScopeOption[]): number {
   return options.findIndex((candidate) => candidate.pin?.pinned !== true);
 }
 
-function ScopeOptionLabel({
+export function ScopeOptionLabel({
   option,
   pinShortcutLabel,
 }: {
@@ -484,7 +484,7 @@ function ScopeMenu({
   );
 }
 
-function EnvironmentScopeMenu({
+export function EnvironmentScopeMenu({
   value,
   groups,
   environments,

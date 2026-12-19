@@ -1,4 +1,5 @@
 import { useGatewayAtoms } from "./gatewayQueries";
+import { ManageProjects } from "./ManageProjects";
 import type { FideWorkspace } from "../workspaceApi";
 import { CheckIcon, CopyIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -1035,12 +1036,16 @@ function FullAccessCard({
 }
 
 function ConnectionCard({
+  workspace,
+  gatewayOrigin,
   connection,
   appsById,
   catalogIcons,
   onEdit,
   onConnect,
 }: {
+  readonly workspace: FideWorkspace;
+  readonly gatewayOrigin: string | null;
   readonly connection: GatewayMcpConnection;
   readonly appsById: ReadonlyMap<string, GatewayResourceApp>;
   readonly catalogIcons: ReadonlyMap<string, readonly GatewayAppIconData[]>;
@@ -1075,6 +1080,13 @@ function ConnectionCard({
         <p className="line-clamp-2 text-xs text-muted-foreground">
           {summarizeConnectionApps(connection, appsById)}
         </p>
+      </div>
+      <div className="relative mt-auto self-start">
+        <ManageProjects
+          connection={connection}
+          workspace={workspace}
+          gatewayOrigin={gatewayOrigin}
+        />
       </div>
     </div>
   );
@@ -1243,6 +1255,8 @@ export function GatewayConnectionsTab({ workspace }: { readonly workspace: FideW
           {connections.map((connection) => (
             <ConnectionCard
               key={connection.id}
+              workspace={workspace}
+              gatewayOrigin={clients.data?.gatewayOrigin ?? null}
               connection={connection}
               appsById={appsById}
               catalogIcons={catalogIcons}

@@ -770,3 +770,27 @@ export const gatewayClient = createGatewayClient({
     return fetch(desktopGatewayRequest(fideOrigin, String(input), init));
   },
 });
+
+const isApproval = Schema.is(Schema.Struct({ callbackUrl: Schema.NonEmptyString }));
+
+export async function approveGatewayConnection(
+  workspace: string,
+  connection: string,
+  authorizationUrl: string,
+) {
+  if (!fideOrigin) return 503;
+  try {
+    const response = await fetch(
+      desktopGatewayRequest(fideOrigin, FIDE_GATEWAY_PATH + "/t3/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace, connection, authorizationUrl }),
+      }),
+    );
+    if (!response.ok) return response.status;
+    const result: unknown = await response.json();
+    return isApproval(result) ? result.callbackUrl : 502;
+  } catch {
+    return 502;
+  }
+}
