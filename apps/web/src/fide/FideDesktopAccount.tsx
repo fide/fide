@@ -1,10 +1,10 @@
 import { T, useGT } from "gt-react";
 import { LogInIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { Button } from "~/components/ui/button";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
-import { FideManagementDialog } from "./FideManagementDialog";
+import { FideWorkspaceSelector } from "./FideAccountMenu";
 import { useFideCloud } from "./FideCloudProvider";
 import { useFideDesktopSignIn } from "./useFideDesktopSignIn";
 
@@ -22,9 +22,8 @@ export default function FideDesktopAccount() {
 
 function Account() {
   const gt = useGT();
-  const [managing, setManaging] = useState(false);
   const { session } = useFideCloud();
-  const { approval, busy, error, start, cancel, openBrowser, signOut } = useFideDesktopSignIn();
+  const { approval, busy, error, start, cancel, openBrowser } = useFideDesktopSignIn();
 
   const { refetch, expiresAt } = session;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh the account indicator when the session reaches its expiry
@@ -39,16 +38,9 @@ function Account() {
   return (
     <div className="grid gap-1 text-xs">
       {session.user ? (
-        <>
-          <p className="break-all px-2">{session.user.email}</p>
-          <Button variant="outline" size="sm" onClick={() => setManaging(true)}>
-            <T>Manage Fide</T>
-          </Button>
-          <FideManagementDialog open={managing} onClose={() => setManaging(false)} />
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void signOut()}>
-            <T>Sign out of Fide</T>
-          </Button>
-        </>
+        <div className="min-w-0 [--workspace-titlebar-content-left:0px]">
+          <FideWorkspaceSelector onBackdrop={false} />
+        </div>
       ) : approval ? (
         <div className="grid gap-2 p-2 text-center">
           <p role="status">

@@ -2,6 +2,8 @@ import { useAuth, useClerk } from "@clerk/react";
 import { MessageSquareIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
+import { useFideCloud } from "~/fide/FideCloudProvider";
+import { FideManagementDialog } from "~/fide/FideManagementDialog";
 import { createPortal } from "react-dom";
 
 import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
@@ -38,6 +40,8 @@ export function useT3ConnectAccountPage(): {
   readonly open: ((page?: T3ConnectAccountPageUrl) => void) | null;
   readonly portals: ReactNode;
 } {
+  const { configured } = useFideCloud();
+  const [selected, setSelected] = useState<T3ConnectAccountPageUrl | null>(null);
   const clerk = useClerk();
   const { isSignedIn } = useAuth();
   const m = useMessages();
@@ -68,5 +72,13 @@ export function useT3ConnectAccountPage(): {
     ];
   });
 
+  if (configured) {
+    return {
+      open: isSignedIn ? (page = "t3-connect") => setSelected(page) : null,
+      portals: selected ? (
+        <FideManagementDialog open initialPage={selected} onClose={() => setSelected(null)} />
+      ) : null,
+    };
+  }
   return { open: isSignedIn ? open : null, portals };
 }

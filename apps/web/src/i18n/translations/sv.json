@@ -8338,7 +8338,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäran", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8347,7 +8351,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäranden", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8714,6 +8722,7 @@
   "95f022c48452dc26": "Okänt borttagningsfel i IndexedDB",
   "209af684ae725118": "Okänt markörfel i IndexedDB",
   "3d972ff4e82a7a4a": "Skrivbordsappens säkra lagring är inte tillgänglig i den här systemkontexten.",
+  "f5416717675d12c3": "Linked",
   "fc37d0dc21caa8aa": [
     "Markerade ",
     [
@@ -11120,6 +11129,40 @@
   "ed41217140d59b44": "Snooza till återställning",
   "114274f13a0c0d40": "Kontexten är inte längre tillgänglig.",
   "d709f5b9ca38b7d9": "Skickar…",
+  "daa312ab2d25e0eb": "Send invite",
+  "badf22df6ed4c1ed": "Invite member",
+  "c7c73c99b5dd18d1": ["Removed ", ["removedMemberName"], ". Review access"],
+  "0107607e3278b4c4": "Loading members…",
+  "edde0ee0119d2daf": ["Invite sent to ", ["email"], "."],
+  "9fc467fc536682c2": ["Removed ", ["removedMemberName"], "."],
+  "1f7873aafe026545": "Could not update members. Check your connection.",
+  "82e51b23022c7c0d": "Owner",
+  "b8e65c5c5f2f4c05": "Admin",
+  "cf96c16d2ed21fcc": "Member",
+  "84380f5388834010": [["name"], " (you)"],
+  "d541677dedb07f0b": "Demote to Member",
+  "435f60e97006794e": "Promote to Admin",
+  "0cdac4818be6abf5": "Confirm leave",
+  "088489ac757c123b": "Confirm removal",
+  "4618a27ff5782bed": "Leave",
+  "795f6b613f378165": "Remove",
+  "a62cce0f72d3edc2": "Pending invitations",
+  "c5fb6a29a559242c": "a former member",
+  "a73eb553dfb5939a": ["Sent ", ["sentDate"], " by ", ["inviter"], " · Expires ", ["expiryDate"]],
+  "461f20a6304e349a": "Could not update the invitation. Check your connection.",
+  "51bcc147e59497c1": "Could not copy the invite link.",
+  "098c60581b65f1bd": "Members can access all current and future Shared environments.",
+  "ab072d183428fe38": "This includes files and credentials that unrestricted agents can reach. Personal environments stay private.",
+  "6afd3426bea74338": "Only someone who verifies the invited email can join. The link works once and expires after 7 days.",
+  "fe81f9b91b4770a5": "Invite member",
+  "fc89bf0e1baeb927": "Email address",
+  "576024ffe8877ef2": "Existing sessions may remain active for up to an hour. Rotate any credentials the former member could access.",
+  "c6206e9eedca3c24": "Resend",
+  "762d9e774f07d85b": "Could not open your browser. Try opening it again.",
+  "ae472bd22c4681e7": "Could not start Fide sign-in. Try again.",
+  "687314f088d31a71": "Fide sign-in was denied.",
+  "3f85f5826c31870a": "Fide sign-in expired. Start again.",
+  "d6c0feec27729d4d": "Could not check Fide sign-in. Try again.",
   "2209c5cc5fccb393": ["Videobilaga, ", ["label"], ", ", ["size"]],
   "a9a8ae7460482f89": ["Filbilaga, ", ["label"], ", ", ["size"]],
   "1856db128592c098": ["Webbläsarelement, ", ["label"]],
@@ -12350,6 +12393,9 @@
   "b0e67819483ba238": "Det gick inte att kopiera omnämnandet",
   "95acc5776c80a51d": "Öppna en chatt för det här projektet och försök igen.",
   "da538f16f19de0d3": "Läser in…",
+  "197cea22cd1da496": "Signing out…",
+  "a64225fa71e01941": "Sign out of Fide",
+  "24d18b9255dd3a99": "Workspace name",
   "4a60f865b23293c1": ["Sök filer i ", ["projectName"]],
   "2a318dcf1e4415f9": [["error"], " Klicka för att försöka igen."],
   "2610f6db57c5e312": ["Filer i ", ["projectName"]],
@@ -12896,6 +12942,22 @@
     " öppnar inloggningssidan väljer du vad den får göra och godkänner med ditt T3 Connect-konto."
   ],
   "c9891dc3d7c338f5": "URL",
+  "2e1a11dafe84597f": "Used in fide.work links. Changing it makes links using the old URL stop working.",
+  "acc59cfe08056871": "Workspace URL",
+  "e61518735f27f8b6": "Only a workspace owner can change its settings.",
+  "db6f39dedafb0f4e": "Use a PNG, JPEG, WebP, GIF, or AVIF image.",
+  "0ec68554e6a2a409": "Workspace image must be 2 MB or smaller.",
+  "959bd44a36be2e4b": "Could not upload image. Check your connection.",
+  "b647f53a6b1b9128": "Icon",
+  "699650f50f5ef6e5": "Update icon",
+  "247268b9a94fcd32": "Upload image",
+  "49befe3b8416ce60": "Could not remove the icon. Check your connection.",
+  "908656813038aaad": "Remove icon",
+  "dbf6ec70e7a794f4": "Choose workspace icon",
+  "634e0ca486e10a28": "Could not save the icon. Check your connection.",
+  "cc8a176ac84ee5a3": "Could not save. Check your connection.",
+  "be53fcb88a74fd09": "Edit",
+  "f154b96ebb221f5e": "Could not send the invite email. Check your connection.",
   "1f2cb8dd96ddd135": "Meddelande",
   "0ecdc77e7853ea0b": ["Hjälp för ", ["app"]],
   "381072ded9878d44": "Tillbaka till kommandon",
@@ -13038,6 +13100,7 @@
   "baeff3aad0343559": "Visa kommando",
   "173661b658bcef5b": ["Logga in på ", ["agent"]],
   "80a8c489bfe923f6": "Det gick inte att logga in.",
+  "43b16dd9b3f99c00": "Signed out locally. Could not confirm revocation with Fide.",
   "da3538849237eff4": "Kontrollerar inloggningen…",
   "30e0e6c6c14637ab": "Inloggningen stoppades.",
   "1dc0940634d324a9": "Förbereder inloggningssidan…",
@@ -13549,7 +13612,17 @@
   "ec4bf0bce12d6b9c": "Länkar...",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " vill merga in i ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vill merga in i ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0132728080519974": [
     "Kunde inte kopiera länken till ",
@@ -15207,7 +15280,14 @@
   "90084d8fffa782d8": "Länkad av dig",
   "d7ed527e069220cf": "Skapad från den här tråden",
   "8f6d43742110dd63": "Länkad av agenten",
-  "a3d03da7c8b9912e": ["länkad", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Hittad i stacken",
   "edd5611a96a67013": "Avfärdad",
   "3d6039f3e56f6448": "Väntar på värdens status",
@@ -15239,10 +15319,24 @@
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " länkad"], "other": [["count"], " länkade"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " öppen"], "other": [["count"], " öppna"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
@@ -15861,6 +15955,38 @@
   "b9a29a7513949379": "Terminalkommandon kan läsa eller ändra filer inom serverkontots behörigheter.",
   "cd904b1454c70227": "Den här klienten kan ändra vem som får utfärda parkopplingsuppgifter.",
   "83415d81aad5dbb9": "Skapar…",
+  "045103ced165f7a8": "Shared workspaces",
+  "db1fac633a1824c8": "Workspaces",
+  "7ec0efd4559beb17": "Create workspace…",
+  "8bd7fdc62d736714": "Join workspace…",
+  "954cff59fc178e8c": "Application settings",
+  "94981899eeca6216": "Sign in with Fide",
+  "ffbea3a2c806a809": "Approve in your browser only if the codes match.",
+  "dc411333f2549259": "Open browser again",
+  "c433cc9d19a0f3de": "Create a shared Fide workspace for your team.",
+  "681780c82a42673e": "Could not reach Fide. Try again.",
+  "98071bc300d2ce4a": "This request expired, was answered or the account changed. Start again in the desktop app.",
+  "4d2e4a608511d99b": "Approved. Return to the desktop app.",
+  "9d4703925dfb6afd": "Sign-in denied.",
+  "cd825d6cb779c50f": "Could not sign out. Try again.",
+  "dac230503fc7eceb": "Could not send the code.",
+  "9d118c6b0ab76810": "Invalid code. Try again.",
+  "37598438bde99508": ["Enter the code sent to ", ["sentTo"]],
+  "08be0f75d9362a94": "Fide account email",
+  "b90a8b5b91f7245a": "Verify code",
+  "6fa4865e2de33193": "Email me a code",
+  "84372927d13f6c05": "Sign in to the Fide frontend",
+  "e34b5bc781fb0176": "Invalid request. Start again from the desktop app.",
+  "7ba79c817727cae3": "Checking your account…",
+  "c401af829af08fe4": "Could not load your Fide account. Reload to try again.",
+  "60072343117c0146": "Only approve if you started sign-in and the desktop shows this code. Approval grants access to your Fide account and workspaces for one hour or until the window reloads.",
+  "5e5d36d56ee847ad": [
+    "Continue as ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "d15bc134303f23f2": "Standard",
   "814f90c6276141ed": "Konfigurera",
   "deac3ea8d60804a3": "Inaktivera",
@@ -15921,7 +16047,16 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "sekund",
+        "other": "sekunder"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",
@@ -16357,6 +16492,30 @@
     ". Godkänn bara om enheten framför dig visar den här koden."
   ],
   "7c5eb60743d53f71": "Neka",
+  "eb08ab1f1902931f": "Use another Fide account",
+  "e66fed33257d5698": "Change email or resend",
+  "da823ee9ea58fea6": "Could not load the Fide session.",
+  "c208f73f6766fbab": "Set VITE_HOSTED_APP_URL to the Fide HTTPS origin to sign in.",
+  "4f3c49cb65c70d45": "My account",
+  "7e065e2af9b7197a": "Workspace details",
+  "7cbb077c92b90863": "Members",
+  "a0a912c2929bfb8e": "Retry T3 Connect",
+  "061ea76790023cd6": "Add workspace",
+  "063404cd5a667474": "Profile",
+  "3c5f5e578db75d62": "Switch workspace",
+  "3078f5b7463550d6": "Signed in as",
+  "bb9021786111d858": "Connected accounts",
+  "4898677c232c0767": "No social accounts linked",
+  "a15c8f29a1e5fb63": "Fide",
+  "be136cca9ce55d14": "Manage your account and workspaces.",
+  "f1a1d5bbe0c78854": "Code",
+  "07178b54d6e7ece2": "Could not load account settings. Check your access and reopen settings.",
+  "afb8431b3f0bd58a": "Fide settings require VITE_CONVEX_URL.",
+  "d1365ea705f3cfbd": "Connecting to Fide…",
+  "9d4a318187e1289b": "Could not connect to Fide. Check your connection and sign in again.",
+  "3ee2cc5708fdc612": "Loading workspaces…",
+  "62d108a1c0910cf0": "Apps",
+  "99dc2bc33b72657d": "Accounts",
   "4fc92c62a4361578": [
     "Betrodd sedan",
     " ",
@@ -17430,6 +17589,14 @@
   "d4345c90894a3220": "Öppna keybindings.json",
   "e56a8d51219efaa0": "Inga kortkommandon matchar sökningen.",
   "30744965b7824336": "Av",
+  "04975d298a6af508": "Could not create workspace.",
+  "953a39483d2b1317": "Create workspace",
+  "327681699b706e04": "Workspaces",
+  "7358fc924eb75c35": "Manage account",
+  "557ead7700d4205f": "Signing in…",
+  "9cdbcde8346dae47": "Sign in with Fide",
+  "943fff47aeeb4d7a": "Restart dev server for VITE_CONVEX_URL",
+  "a2530dd7a58a8165": "No workspaces yet",
   "67b629d0f2dcabdb": "När jag ber om det",
   "7649181bd2173f19": "Automatisk",
   "a0027242afc82925": "Agenter skickar ingen återkoppling till T3-teamet.",
@@ -21063,6 +21230,27 @@
   "aba29d437ae25c42": "Inställningar",
   "6eefc4a4a2fea182": "Kod",
   "b35682794f0edef1": "Anslutningar",
+  "a2facd1f4f8dfd32": ["Could not load ", ["tab"], ". Reopen Settings to retry."],
+  "88868e81675da7ec": ["Loading ", ["tab"], "…"],
+  "d11beda88dc3fc1a": "MCP servers",
+  "0fae1d14d439e85f": ["Paste the full workspace invitation link from ", ["origin"], "."],
+  "7b024c59f1bf942c": "Could not send a verification code.",
+  "c7ccdb671a1ea2d0": "Could not join this workspace.",
+  "fdc3ce54e78b14e6": [
+    "Verify ",
+    ["email"],
+    " to join ",
+    ["workspace"],
+    " with your current Fide account."
+  ],
+  "db674e0fd7f4b60d": "Paste the invitation link from your email to join with your current Fide account.",
+  "e585c0364645952d": "Invitation link",
+  "d2aba1476290f043": "Verification code",
+  "5b4e6af3b2350857": "Six-digit code",
+  "1aeb08d0bf9bcace": "Send code",
+  "8aef3104022be307": "Join workspace",
+  "7f38bdb43a0ee2a9": "Resend code",
+  "ba9f4dde57daa8a5": "Security",
   "b9ffed6cd6a28aed": [["label"], "-konton och token"],
   "867dca6444e71536": ["Autentiseringsuppgifter för ", ["label"]],
   "02c2801b9dccd002": "alla lokala filer ocommittade ändringar redigerade spårade filer ignorerade env byggutdata rensning uncommitted cleanup",
@@ -22701,6 +22889,362 @@
   "eeb1387135b7fac1": "Tidsgränsen överskreds i väntan på en autentiserad session efter uppstart.",
   "aee0d3fc14ca731a": "Ange en parkopplingstoken för att fortsätta.",
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
+  "4007b3be2aaafce6": ["Connected ", ["value1"]],
+  "39508a4e0d2a64fd": "Could not open the provider sign-in page.",
+  "681bdb3063682ddb": ["Connect ", ["value1"]],
+  "1ed8a36fdf046029": "Connect account",
+  "fe150cfcf9bcdb5d": [
+    "Shared account for ",
+    ["value1"],
+    " (",
+    ["value2"],
+    "). Everyone who can use this app will use these credentials."
+  ],
+  "f304f19aa6ac2eaa": [
+    "Personal account for ",
+    ["value1"],
+    ". Only you can use these credentials."
+  ],
+  "234dd2c902823bf3": "Choose an app account requirement to connect with an API key or OAuth.",
+  "cc059f86f0920d11": "Shared",
+  "5d5363af13d2bfd0": ["OAuth (", ["activeMethodName"], ")"],
+  "525ff40bc0be581a": ["OAuth (", ["name"], ")"],
+  "f150859add14a506": ["Select ", ["value1"]],
+  "e826d63df82d897e": ["Continue with ", ["value1"]],
+  "2339210fc7e4cf28": "Save account",
+  "5d04b7e1e20d610f": "Could not disconnect account",
+  "7e11cfc11135f3a9": ["Disconnected ", ["value1"]],
+  "0f24e8dd00dc2844": "Loading workspace accounts…",
+  "8f309240cf14c655": "Refreshing accounts",
+  "b99e4e010ea3bb07": "Refresh accounts",
+  "f92b5f64d33fa607": "No accounts connected yet. Connect an API key or OAuth account to use with workspace apps.",
+  "0c514db5cb65eaeb": "Choose an installed app requirement to add a personal or shared account.",
+  "f1ef82485f69c068": "Some installed apps need access before you can connect your own personal account.",
+  "b157c298e1877bb7": [
+    "Install an app from the Apps tab (",
+    ["value1"],
+    " catalog apps available) to connect an account."
+  ],
+  "b810825146e572cc": "Install an app from the Apps tab to connect an account.",
+  "cc3ca0c6619d8bc9": "Personal accounts",
+  "416e30c6982d34a1": "Only you can use these credentials.",
+  "56d23c81d89611d5": "No personal accounts",
+  "b86ee8d173369aa8": "Connect a personal API key or OAuth account for apps that use your own credentials.",
+  "a0c74557d6066b47": "Shared app accounts",
+  "699220e6aa013dab": "Bound to an app and shared with everyone who can use it.",
+  "30ce61c40c590a40": "No shared app accounts",
+  "dedb9d89bb3ecd64": "Shared accounts bound to workspace apps appear here.",
+  "66e97c4ae088374e": "Disconnecting…",
+  "c692c133fd042255": "Disconnect",
+  "031212437f5bc617": "No installed workspace apps with account requirements are available to connect yet. Install an app from the Apps tab first.",
+  "53aa9d1471a982c5": "Personal",
+  "075f23e84bc903e6": "You can manage this app, but need access to connect your own account. Share it with Everyone or a group you're in.",
+  "98e813cfbd42963c": "Manage access",
+  "4640bf776c6458f5": "Authentication method",
+  "dff097a29e53daeb": "Account label (optional)",
+  "3913b07d3bc9425e": "This authentication method does not declare any editable credential fields.",
+  "5bb84bad35d3e9e1": "Credentials are stored securely in the workspace gateway and are never shown again after saving.",
+  "0b78f98e73812aaa": "Finish signing in with the same Fide account in your browser, then refresh accounts here.",
+  "65b16b9c9d1cbdf9": "Done, refresh accounts",
+  "aa2210dfffc00b87": "Reopen sign-in",
+  "4e02052fbf5f7361": "No supported authentication methods are available for this provider.",
+  "d0448e047cd2436d": "Refresh accounts",
+  "54da37184bf23a4a": "Connect account",
+  "d5fc1a05b5569b26": [
+    "Disconnect ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "531378ece5a35375": [
+    "This removes the saved ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " credentials from",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Apps or connections using this account will stop working until another account is linked."
+  ],
+  "8de69706faaf7514": "Reconnect needed",
+  "1ca38950b16d95c0": "Could not bind account",
+  "2f04048376c4583c": ["Bound ", ["value1"], " to ", ["value2"]],
+  "2ce2adc074273c30": "Could not unlink account",
+  "e279e7b48ade7711": ["Unlinked ", ["label"], " from ", ["value2"]],
+  "575afc15d2ec36b8": "Multiple accounts",
+  "3fb57c05ca09d3cb": "Single account",
+  "60331aa979946a6f": "Switch bound account",
+  "3d8b3dfce1f60303": "Bind workspace account",
+  "f6bde9886c7fa4e7": ["Choose a ", ["value1"], " account"],
+  "c58e5c11c816f63e": "Enter a name for this app.",
+  "041e40177286f9a2": ["Installed ", ["value1"]],
+  "d50fa163281e70fb": ["Install ", ["value1"]],
+  "087e85eff7fc2b53": "Install app from catalog",
+  "e06dec5fb08264af": "Choose a unique workspace name for this app. You can connect accounts after installing.",
+  "823f76fbfd26cc7f": "Search hosted integrations available for your workspace.",
+  "c1a1c2e7a00a02e0": "Search catalog apps…",
+  "b1ff59ab0cf1bd30": "Search catalog apps",
+  "ca05c14be16ef820": "OAuth",
+  "35b1ede90b842ed6": "Install app",
+  "111f81c4bf3b5a1e": ["Added ", ["value1"]],
+  "675d3165362a768b": "Linear MCP",
+  "6b5aadecca829d02": "Add MCP server",
+  "672af04a4546be30": "1 selected group no longer exists or you are no longer in it.",
+  "3620deccfebd11d3": [
+    ["unavailable"],
+    " selected groups no longer exist or you are no longer in them."
+  ],
+  "f943a7cd13b1d669": "This app is also shared with 1 group you are not in, ",
+  "4ed62499782fc601": ["This app is also shared with ", ["hidden"], " groups you are not in, "],
+  "1606eddb12e49a58": "Save groups",
+  "470588671582b773": ["Could not update access for ", ["value1"]],
+  "28990d480bab0ccd": ["Updated ", ["value1"], " access"],
+  "d819ad05b7de5f9f": ["Could not activate ", ["value1"]],
+  "7e41c4b008637c42": ["Activated ", ["value1"]],
+  "907c3edab70b6848": "Could not uninstall app",
+  "de4e1bce5466d8e2": ["Uninstalled ", ["value1"]],
+  "9b9cef2ffb4a138c": "Loading workspace apps…",
+  "949daf4655540993": "Refreshing apps",
+  "eec647dc47976650": "Refresh apps",
+  "f44c45763b0ad4b6": "No workspace apps installed yet. Install an app from the catalog or add a remote MCP server URL.",
+  "76b60e437199e244": [["value1"], " catalog apps are available for ", ["value2"], "."],
+  "0b0db610466d973e": ["Hosted apps installed in ", ["value1"], " appear here."],
+  "da3900977cc13961": "Workspace apps",
+  "35d35c353293d357": ["Hosted integrations and remote MCP servers in ", ["value1"], "."],
+  "4743844c517c9317": ["Access for ", ["value1"]],
+  "f0069d727b1ab87a": "Activating…",
+  "ef834a9102077629": "Activate",
+  "fd75e79dc12ef8db": "Uninstalling…",
+  "07b773573e17e28a": "Uninstall",
+  "07e599b204c2e085": [
+    "Bound accounts · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5651f944c49b652a": "Shared app-level accounts used by everyone who runs this app in the workspace.",
+  "7f5c3ab724d36154": "Loading bound accounts…",
+  "7ce55e31dd65d4ed": "This app does not declare any shared app-level account requirements.",
+  "7bb37d44b766f7b5": "No account bound yet.",
+  "688971ce4d6d6d75": [
+    "No eligible ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " accounts available. Connect one in the Accounts tab first."
+  ],
+  "c046c1fd115d4322": "Add workspace account",
+  "23a899df3d776ed6": "Link",
+  "b46f0904da724b78": "Other bound accounts",
+  "046a8851a498fb57": "No catalog apps are available from the gateway right now.",
+  "b84fc637a108355b": "No catalog apps match “",
+  "dce8704a06e55d17": "”.",
+  "b848773fd942cc02": "Install",
+  "a469185d35c8af1a": "App name",
+  "01a2d0ed7c7e31ff": "Add remote MCP server",
+  "0e7902e0a8fe4097": "Import a remote MCP server by URL as a workspace app. Servers that use OAuth or no sign-in can be added directly.",
+  "e5488a0b908ed876": "Server URL",
+  "de9e544b2780554d": "Loading groups…",
+  "36415985708ae7db": "Could not load groups. Refresh apps and try again.",
+  "118fcccce994f3b4": "This workspace has no groups yet.",
+  "fea6ba21e299098d": "Ask a workspace owner or admin to add you to a group.",
+  "7a7051754cc9836e": "Groups that can use this app",
+  "ce4058d8728caa0f": "Remove from selection",
+  "5f356d5d94cf1e6a": "so only a workspace owner or admin can change its groups.",
+  "46ef75d745c7575e": "Refresh apps",
+  "4d1f0b040f8a407e": "Add MCP URL",
+  "e0bf52e470762397": "Install from catalog",
+  "41ff69bbd8722b0e": "Can manage, can't use",
+  "59b51f2ece04d11c": "Edit groups",
+  "01fc9f76f59fca54": "Accounts",
+  "cc0e82d6578ff61e": "Uninstall",
+  "e4184f786b0dc223": [
+    "Uninstall ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "a13acaed7e28f9f6": [
+    "This removes ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " from ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Any MCP connections using this app will stop working until it is reinstalled."
+  ],
+  "0b71fb05954eb500": "Could not load connected clients",
+  "e7fc503ad6c9596f": "Loading connected clients…",
+  "0cce0830f139dc22": "No clients connected. Environments and MCP clients that sign in with a connection's URL appear here.",
+  "f98314f81baabaea": "Not used yet",
+  "277578c7e99841ea": " · Connected ",
+  "34c69a1196a6cb7a": "Connected clients",
+  "78ab098a3dcbb0bc": "Each sign-in from an environment or MCP client. Revoke one without affecting the connection it uses.",
+  "54d6b90c057683fc": "Revoke client",
+  "308ea52156ddce1a": "Last used",
+  "9aa551b76a49e66f": "Revoke client",
+  "b182d5accbb75ce6": [
+    "Revoke ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "b3669a04594157d3": "loses access on its next call and must sign in again to reconnect. The connection itself and its other clients keep working.",
+  "178a59696e6a8008": "Filter tools…",
+  "e0921603cf14da18": " · linked",
+  "11b906cd11bd1e93": "All tools",
+  "cbcd412542f06a25": "Read-only tools",
+  "12f5fbf6a09fd887": "Selected tools",
+  "808b1b3288cce8ec": ["Updated connection \"", ["trimmedName"], "\""],
+  "70f163b7909d0968": ["Created connection \"", ["trimmedName"], "\""],
+  "d71829d16700e4fd": ["Revoked \"", ["value1"], "\""],
+  "33f226ba91086d43": "Edit connection",
+  "ca23a46cb63acf0b": "New connection",
+  "67f49b8197f35413": "Update which apps, accounts, and tools this MCP connection can reach.",
+  "4c2c84cca988adf8": "Choose which apps, accounts, and tools this MCP connection can reach.",
+  "28d90199018037fd": "e.g. Read-only GitHub",
+  "371a14acd78a83ee": "Everyone",
+  "dc3ab4983546d1e7": "Shared with groups",
+  "af4c8d786e76f11e": "Only you",
+  "93f75eff0063ff87": "Create connection",
+  "a788431b0f69e0f0": "Revoke connection",
+  "89a8f22d46d3801c": ["Copy MCP URL for ", ["label"]],
+  "bb19a1548b4ceb53": "No apps you can use yet.",
+  "e12f1dade8bfaa08": ["Every app you can use: ", ["value1"], "."],
+  "39f466304ee39e55": ["Edit ", ["value1"]],
+  "4fd98f36bedaecc5": ["Copied the MCP URL for ", ["value1"]],
+  "03a0a0f94882467a": "Loading workspace connections…",
+  "217590c203feb551": "Refreshing connections",
+  "2e011e532fb5d299": "Refresh connections",
+  "b60267b2f2a3e98a": "Install an app from the Apps tab first so you can include it in a connection.",
+  "a6c0fe2009df4dde": "Each connection has its own MCP URL and limits which apps, accounts, and tools a client can reach.",
+  "a9b32590b4170efa": "Loading app tools…",
+  "1987b4fe059c61dd": "This app does not expose any individual tools to select.",
+  "a65ad03dda72be9a": "All",
+  "4f113bb0bc732b3d": "Clear",
+  "7e78dd52c01cd582": "No tools match \"",
+  "296d6cae95fa45c1": "Runs as",
+  "852777728b36ccf0": [
+    "Connect a ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " account in the Accounts tab first."
+  ],
+  "f2a98e3f21905754": "All tools",
+  "36b72b1af18dd74a": "Read-only tools",
+  "9647e1288084bb03": "Selected tools",
+  "5aa1f5f279a9fc37": "MCP URL",
+  "929b6281dfcdc5a7": "Name *",
+  "b7f4b8248de6d309": "Tool mode",
+  "58bd53673434bd5b": "Apps",
+  "13c8801de1e143a0": "Unavailable app (",
+  "1d20ddf439c55b39": "No accessible apps are installed yet. Install an app from the Apps tab first.",
+  "2f72958e1ebc6cb4": "Revoke connection",
+  "69fb6a28ad3cda6e": "Every MCP client using this connection loses access on its next call. To cut off one client only, revoke it under Connected clients.",
+  "affaa9baf4210546": "Default",
+  "d19f692007a24b05": "Connect with Full access?",
+  "7789ee88cd91ce65": [
+    "Full access includes every app you can use in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", including apps shared with you later. Choose this workspace when signing in."
+  ],
+  "cd4f30fae2193296": "Refresh connections",
+  "fe7f7c508537a3cb": "New connection",
+  "60778c6f2479496e": "Session expired",
+  "3df267b53a45d254": [
+    "Your Fide session expired. Sign in again to manage ",
+    ["unauthenticatedNoun"],
+    "."
+  ],
+  "5968f1bfef69748f": "Workspace tools unavailable",
+  "e2564071fd4217cc": "Healthy",
+  "1e5db93df3b09feb": "Selected groups",
+  "ca37ff238680e082": "Only creator",
+  "dad60b0931b366cd": ["Only ", ["creatorName"]],
+  "9fb8b051701ec15e": "No groups",
+  "52b23d67f1f02b12": ["Groups: ", ["value1"], ["hiddenLabel"]],
+  "4ec5e30bc2c35490": [
+    "You and ",
+    ["creatorName"],
+    " are not in the selected groups and will lose access to this app."
+  ],
+  "2e2127c86846730f": "You are not in the selected groups and will lose access to this app.",
+  "dc950b0455164756": "Select at least one group.",
+  "4a9e62c72931cd8d": ["Select at most ", ["AUDIENCE_GROUP_MAX_COUNT"], " groups."],
+  "0587dd2f31ab1483": "Access for this app changed while you were editing. Review it and save again.",
+  "f7a9d90312148569": "A selected group was removed. Review the groups and save again.",
+  "0325345a208bc875": "Active",
+  "5c38d867a92d1716": "Inactive",
+  "403854ff7df0940a": "Not active",
+  "ada028cc96f2b1db": ["Catalog · ", ["value1"]],
+  "cead6d1eaad564ff": "Catalog",
+  "2acbf0d50ebec40e": "Custom app",
+  "2d040653a692d2b8": "Enter a remote MCP server URL.",
+  "5c42f2cc44f22f35": "Enter a valid URL starting with https:// or http://.",
+  "eafaa41544f96af6": "MCP server URL must use https:// or http://.",
+  "a98fba9091586baa": "No active workspace is selected.",
+  "1e7b7b5c380e798e": "Could not reach the workspace tools gateway.",
+  "85af11d25879acb9": "Sign in to Fide to access workspace tools.",
+  "6f510e054a4b119c": "Your workspace role does not allow this action.",
+  "e7b92abb988f3f60": [
+    "Workspace tools gateway is temporarily unavailable (HTTP ",
+    ["value1"],
+    ")."
+  ],
+  "50caa9688e0f60de": "Workspace tools gateway is unavailable on this host.",
+  "31e729e552740105": ["Gateway request failed (HTTP ", ["value1"], ")."],
+  "712d155259a366c7": ["Gateway returned malformed JSON for ", ["value1"], "."],
+  "df9d85dac22dd938": [
+    "Gateway response for ",
+    ["value1"],
+    " did not match the expected contract: ",
+    ["value2"]
+  ],
+  "4d3ba3fae742c147": [
+    "Gateway proxy response for ",
+    ["value1"],
+    " has no valid ",
+    ["GATEWAY_ORIGIN_HEADER"],
+    " header."
+  ],
+  "05bf4de5e89c992e": ["Selected tools in ", ["value1"], " ", ["value2"]],
+  "cc6c2d747f592188": ["Connection: ", ["value1"]],
+  "1b803813c01d0952": "Gateway API",
+  "e858607391823dae": "Desktop sign-in",
+  "cf605d663a4901e3": "Unnamed MCP client",
+  "9cacb9497c0d4549": "Optimized",
+  "1bae14b28b24024b": "Adapts tool layout to your agent for automatic discovery and low context use.",
+  "81ca7ddd2a700779": "One tool per app",
+  "b9b9fb953880c99e": "Exposes one top-level tool for each connected app, plus search and execute.",
+  "6cf95c99dd94d1f7": "Exposes every app tool directly. Best for small, scoped connections or plugin views.",
+  "16dc23b38286d7a8": "Legacy",
+  "17355319a148e84c": "Hides app tools behind generic search, call, and execute tools.",
+  "7b0c57d9d6e6af69": "No tools selected",
+  "b3e83e4db71bc99b": ["App account (", ["names"], ")"],
+  "31ba06c4ebe03107": "App account",
+  "3d3251bf3b5afbf9": "App account (no credentials required)",
+  "b684f5bd7dd504c7": "No apps selected",
   "79183ccad52902e4": "Terminalinmatning",
   "44d5235a44eca3e1": "Terminalens rullningshistorik",
   "b10c32722fb81062": ["Bild ", ["number"]],
@@ -23525,8 +24069,21 @@
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
   "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",

@@ -1,4 +1,4 @@
-export const LAST_WORKSPACE_STORAGE_KEY = "fide:lastWorkspaceId";
+const LAST_WORKSPACE_STORAGE_KEY = "fide:lastWorkspaceId";
 
 export function readLastWorkspaceId(): string | null {
   try {

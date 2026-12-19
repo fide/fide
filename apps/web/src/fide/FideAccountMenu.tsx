@@ -1,16 +1,10 @@
+import type { ManagementEntry } from "./accountPage";
+import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import {
-  ChevronDownIcon,
-  UserPlusIcon,
-  LayersIcon,
-  LogInIcon,
-  LogOutIcon,
-  PlusIcon,
-  SettingsIcon,
-} from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { ChevronDownIcon, LayersIcon, LogInIcon, LogOutIcon, SettingsIcon } from "lucide-react";
+import { useState } from "react";
 
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import { useCloudLinkState } from "~/cloud/cloudLinkState";
@@ -25,7 +19,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Input } from "~/components/ui/input";
 import {
   Menu,
   MenuGroup,
@@ -40,11 +33,14 @@ import { cn } from "~/lib/utils";
 
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useFideCloud } from "./FideCloudProvider";
-import { useFideActiveWorkspace } from "./useFideActiveWorkspace";
 import { useFideDesktopSignIn } from "./useFideDesktopSignIn";
 import { WorkspaceAvatar } from "./WorkspaceAvatar";
-import { FideLogo, FideManagementDialog, WorkspaceMenuItems } from "./FideManagementDialog";
-import { JoinWorkspace } from "./JoinWorkspace";
+import {
+  FideLogo,
+  FideManagementDialog,
+  WorkspaceMenuItems,
+  AddWorkspaceMenu,
+} from "./FideManagementDialog";
 
 const POPUP_CLASS = "w-60 [--popover:var(--background)]";
 
@@ -57,13 +53,14 @@ export function FideWorkspaceSelector({ onBackdrop }: { readonly onBackdrop: boo
 function WorkspaceSelectorInner({ onBackdrop }: { readonly onBackdrop: boolean }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const { origin, convexConfigured, session, isAuthenticated } = useFideCloud();
   const {
+    convexConfigured,
+    session,
+    isAuthenticated,
     workspaces,
     workspace: activeWorkspace,
     selectWorkspace,
-    createWorkspace,
-  } = useFideActiveWorkspace();
+  } = useFideCloud();
   const signIn = useFideDesktopSignIn();
 
   const t3RelaySession = useAtomValue(managedRelaySessionAtom);
@@ -76,30 +73,7 @@ function WorkspaceSelectorInner({ onBackdrop }: { readonly onBackdrop: boolean }
       ? gt`Signed in`
       : gt`Off`;
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [createBusy, setCreateBusy] = useState(false);
-  const [createError, setCreateError] = useState("");
-
-  const [managing, setManaging] = useState(false);
-  const [joinOpen, setJoinOpen] = useState(false);
-
-  async function handleCreateWorkspace(event: FormEvent) {
-    event.preventDefault();
-    const trimmed = newName.trim();
-    if (!trimmed || createBusy) return;
-    setCreateBusy(true);
-    setCreateError("");
-    try {
-      await createWorkspace(trimmed);
-      setNewName("");
-      setCreateOpen(false);
-    } catch (cause) {
-      setCreateError(cause instanceof Error ? cause.message : gt`Could not create workspace.`);
-    } finally {
-      setCreateBusy(false);
-    }
-  }
+  const [managing, setManaging] = useState<ManagementEntry | null>(null);
 
   const triggerLabel = activeWorkspace?.name ?? gt`Workspaces`;
 
@@ -133,22 +107,31 @@ function WorkspaceSelectorInner({ onBackdrop }: { readonly onBackdrop: boolean }
         </MenuTrigger>
         <MenuPopup align="start" side="bottom" className={POPUP_CLASS}>
           <MenuGroup>
-            <MenuGroupLabel>
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-xs font-semibold text-foreground">
-                  <FideLogo />
+            <div className="flex items-center justify-between pe-1">
+              <MenuGroupLabel>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex items-center text-base text-foreground">
+                    <FideLogo />
+                  </span>
+                  {!session.user ? (
+                    <span className="font-normal text-muted-foreground">
+                      <T>Shared workspaces</T>
+                    </span>
+                  ) : null}
                 </span>
-                {session.user ? (
-                  <span className="truncate font-normal text-muted-foreground">
-                    {session.user.email}
-                  </span>
-                ) : (
-                  <span className="font-normal text-muted-foreground">
-                    <T>Shared workspaces</T>
-                  </span>
-                )}
-              </span>
-            </MenuGroupLabel>
+              </MenuGroupLabel>
+              {session.user ? (
+                <MenuPrimitive.Item
+                  nativeButton
+                  render={<Button variant="ghost-muted" size="icon-xs" />}
+                  aria-label={gt`Manage account`}
+                  title={gt`Manage account`}
+                  onClick={() => setManaging("account")}
+                >
+                  <SettingsIcon className="size-3.5" />
+                </MenuPrimitive.Item>
+              ) : null}
+            </div>
             {!session.user ? (
               <MenuItem
                 disabled={signIn.busy || session.isPending}
@@ -164,9 +147,16 @@ function WorkspaceSelectorInner({ onBackdrop }: { readonly onBackdrop: boolean }
             <>
               <MenuSeparator />
               <MenuGroup>
-                <MenuGroupLabel>
-                  <T>Workspaces</T>
-                </MenuGroupLabel>
+                <div className="flex items-center justify-between pe-1">
+                  <MenuGroupLabel>
+                    <T>Workspaces</T>
+                  </MenuGroupLabel>
+                  <AddWorkspaceMenu
+                    submenu
+                    disabled={signIn.busy || !isAuthenticated || !workspaces}
+                    onSelect={setManaging}
+                  />
+                </div>
                 {workspaces && workspaces.length > 0 ? (
                   <WorkspaceMenuItems
                     workspaces={workspaces}
@@ -185,28 +175,7 @@ function WorkspaceSelectorInner({ onBackdrop }: { readonly onBackdrop: boolean }
                     </span>
                   </MenuItem>
                 )}
-                <MenuItem
-                  disabled={signIn.busy || !isAuthenticated}
-                  onClick={() => {
-                    setCreateError("");
-                    setNewName("");
-                    setCreateOpen(true);
-                  }}
-                >
-                  <PlusIcon />
-                  <T>Create workspace…</T>
-                </MenuItem>
               </MenuGroup>
-
-              <MenuItem disabled={!isAuthenticated} onClick={() => setJoinOpen(true)}>
-                <UserPlusIcon />
-                <T>Join workspace…</T>
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem onClick={() => setManaging(true)}>
-                <SettingsIcon />
-                <T>Manage Fide</T>
-              </MenuItem>
             </>
           ) : null}
 
@@ -278,64 +247,11 @@ function WorkspaceSelectorInner({ onBackdrop }: { readonly onBackdrop: boolean }
         </DialogPopup>
       </Dialog>
 
-      <FideManagementDialog open={managing} onClose={() => setManaging(false)} />
-      {origin && isAuthenticated && joinOpen ? (
-        <JoinWorkspace
-          origin={origin}
-          onClose={() => setJoinOpen(false)}
-          onJoined={selectWorkspace}
-        />
-      ) : null}
-
-      <Dialog
-        open={createOpen}
-        onOpenChange={(open) => {
-          if (!createBusy) setCreateOpen(open);
-        }}
-      >
-        <DialogPopup className="max-w-sm">
-          <form onSubmit={(event) => void handleCreateWorkspace(event)}>
-            <DialogHeader>
-              <DialogTitle>
-                <T>Create workspace</T>
-              </DialogTitle>
-              <DialogDescription>
-                <T>Create a shared Fide workspace for your team.</T>
-              </DialogDescription>
-            </DialogHeader>
-            <DialogPanel>
-              <div className="grid gap-2">
-                <Input
-                  autoFocus
-                  placeholder={gt`Workspace name`}
-                  value={newName}
-                  onChange={(event) => setNewName(event.currentTarget.value)}
-                  disabled={createBusy}
-                  maxLength={80}
-                />
-                {createError ? (
-                  <p role="alert" className="text-xs text-destructive">
-                    {createError}
-                  </p>
-                ) : null}
-              </div>
-            </DialogPanel>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={createBusy}
-                onClick={() => setCreateOpen(false)}
-              >
-                <T>Cancel</T>
-              </Button>
-              <Button type="submit" disabled={createBusy || !newName.trim()}>
-                {createBusy ? gt`Creating…` : gt`Create`}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogPopup>
-      </Dialog>
+      <FideManagementDialog
+        open={managing !== null}
+        initialPage={managing ?? "account"}
+        onClose={() => setManaging(null)}
+      />
     </>
   );
 }

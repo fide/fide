@@ -6,8 +6,10 @@ import {
   useQuery,
 } from "convex/react";
 
-import { createContext, type ReactNode, use, useEffect, useState } from "react";
+import { createContext, Suspense, type ReactNode, use, useEffect, useState } from "react";
 
+import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
+import { GatewayTools } from "./gateway/lazyGatewayTools";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { createDesktopAuth } from "./desktopAuth";
 import { fideApi, type FideWorkspace } from "./workspaceApi";
@@ -15,7 +17,7 @@ import { readLastWorkspaceId, resolveActiveWorkspace, writeLastWorkspaceId } fro
 
 type DesktopAuthClient = ReturnType<typeof createDesktopAuth>;
 
-export function isFideDesktopRuntime(): boolean {
+function isFideDesktopRuntime(): boolean {
   return (
     typeof window !== "undefined" &&
     Boolean(window.desktopBridge) &&
@@ -30,7 +32,7 @@ function parseHttpsUrl(raw: string | undefined): string | null {
   return parsed.protocol === "https:" ? parsed.origin : null;
 }
 
-const fideOrigin = parseHttpsUrl(import.meta.env.VITE_HOSTED_APP_URL);
+export const fideOrigin = parseHttpsUrl(import.meta.env.VITE_HOSTED_APP_URL);
 const fideConvexUrl = parseHttpsUrl(import.meta.env.VITE_CONVEX_URL);
 
 const singletonAuth: DesktopAuthClient | null = fideOrigin ? createDesktopAuth(fideOrigin) : null;
@@ -45,6 +47,7 @@ export interface FideSessionUser {
 }
 
 export interface FideSessionState {
+  readonly id: string | null;
   readonly user: FideSessionUser | null;
   readonly expiresAt: string | Date | null;
   readonly isPending: boolean;
@@ -69,6 +72,7 @@ export interface FideCloudContextValue {
 }
 
 const EMPTY_SESSION: FideSessionState = {
+  id: null,
   user: null,
   expiresAt: null,
   isPending: false,
@@ -191,6 +195,7 @@ function FideWorkspaceBridgeInner({
   };
 
   const session: FideSessionState = {
+    id: rawSession.data?.session.id ?? null,
     user: rawSession.data?.user
       ? {
           id: rawSession.data.user.id,
@@ -219,7 +224,18 @@ function FideWorkspaceBridgeInner({
     signOut,
   };
 
-  return <FideCloudContext value={value}>{children}</FideCloudContext>;
+  return (
+    <FideCloudContext value={value}>
+      {children}
+      {session.id && workspace ? (
+        <RenderErrorBoundary resetKeys={[session.id, workspace.publicId]} fallback={null}>
+          <Suspense fallback={null}>
+            <GatewayTools workspace={workspace} />
+          </Suspense>
+        </RenderErrorBoundary>
+      ) : null}
+    </FideCloudContext>
+  );
 }
 
 function FideConvexWorkspaceBridge({
@@ -273,6 +289,9 @@ function FideAuthOnlyBridge({
   );
 }
 
+// Convex accepts a hook as a stable provider option.
+const convexAuth = { useAuth: useFideBetterAuthForConvex };
+
 /** Provides Fide authentication and workspace memberships independently of T3 Connect. */
 export function FideCloudProvider({ children }: { readonly children: ReactNode }) {
   if (!isFideDesktopRuntime() || !singletonAuth || !fideOrigin) {
@@ -282,8 +301,7 @@ export function FideCloudProvider({ children }: { readonly children: ReactNode }
     return <FideAuthOnlyBridge origin={fideOrigin}>{children}</FideAuthOnlyBridge>;
   }
   return (
-    // oxlint-disable-next-line react/hooks -- ConvexProviderWithAuth requires a hook function prop
-    <ConvexProviderWithAuth client={singletonConvex} useAuth={useFideBetterAuthForConvex}>
+    <ConvexProviderWithAuth client={singletonConvex} {...convexAuth}>
       <FideConvexWorkspaceBridge origin={fideOrigin}>{children}</FideConvexWorkspaceBridge>
     </ConvexProviderWithAuth>
   );
