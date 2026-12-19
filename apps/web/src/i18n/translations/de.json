@@ -24313,5 +24313,22 @@
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "215ec8bfe5df602c": "Die Skill-Anweisungen werden noch in diese Nachricht eingefügt.",
-  "3f03e263cdc77407": "Sende erneut, sobald sie im Entwurf erscheinen."
+  "3f03e263cdc77407": "Sende erneut, sobald sie im Entwurf erscheinen.",
+  "9202658afc17a39b": "Keine Skills gefunden.",
+  "de88cb3f900fc872": "Wähle eine verbundene Umgebung oder einen Checkout aus, um Skills zu verwalten.",
+  "56b74515b80d312a": "Skills suchen",
+  "307e489907572000": "Vorschau gekürzt",
+  "b35f3e01cce70c76": "Zurücksetzen",
+  "4ebad3a0708124a9": "Skills",
+  "2d5ab12c1abba813": [["count"], " installiert"],
+  "a82abe0054a3c83b": [["personal"], " persönlich · ", ["shared"], " gemeinsam genutzt"],
+  "0f8bf9c96f5dc5c4": [["count"], " aktiv"],
+  "312c1987622828e4": [
+    "Verwalte Apps, Konten und Verbindungen für ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " unter Einstellungen → Tools."
+  ]
 }

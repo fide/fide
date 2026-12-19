@@ -1,6 +1,5 @@
 import { useAtomMount } from "@effect/atom-react";
-import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
-import type { GatewayTab } from "./lazyGatewayTools";
+import type { GatewayTab } from "./gatewayTabs";
 import type { FideWorkspace } from "../workspaceApi";
 import { GatewayAccountsTab } from "./GatewayAccountsTab";
 import { GatewayAppsTab } from "./GatewayAppsTab";
@@ -26,20 +25,9 @@ export default function GatewayTools(
 ) {
   if (!props.active) return <GatewayPrefetch workspace={props.workspace} />;
   const { active, workspace, onOpenAppsTab } = props;
-  return (
-    <div
-      className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
-      data-settings-page-scroll
-    >
-      <WorkspacePageContainer>
-        {active === "Apps" ? (
-          <GatewayAppsTab workspace={workspace} />
-        ) : active === "Accounts" ? (
-          <GatewayAccountsTab workspace={workspace} onOpenAppsTab={onOpenAppsTab} />
-        ) : (
-          <GatewayConnectionsTab workspace={workspace} />
-        )}
-      </WorkspacePageContainer>
-    </div>
-  );
+  if (active === "Apps") return <GatewayAppsTab workspace={workspace} />;
+  if (active === "Accounts") {
+    return <GatewayAccountsTab workspace={workspace} onOpenAppsTab={onOpenAppsTab} />;
+  }
+  return <GatewayConnectionsTab workspace={workspace} />;
 }

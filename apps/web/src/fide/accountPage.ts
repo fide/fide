@@ -2,7 +2,7 @@ import type { T3Page } from "./T3Account";
 
 export type AddWorkspacePage = "create" | "join";
 export type ManagementEntry = "account" | AddWorkspacePage | T3Page;
-export type AccountPage = ManagementEntry | "details" | "members";
+export type AccountPage = ManagementEntry | "details" | "members" | "tools";
 
 // Reset drafts when their owning account or workspace changes, independently of the other account.
 export function accountPageScope(
@@ -14,6 +14,7 @@ export function accountPageScope(
   switch (page) {
     case "details":
     case "members":
+    case "tools":
       return { fide: true, key: JSON.stringify([page, fideSession, workspace]) };
     case "account":
     case "create":

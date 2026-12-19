@@ -227,6 +227,14 @@ function FideWorkspaceBridgeInner({
   return (
     <FideCloudContext value={value}>
       {children}
+      {queryActive && session.id ? (
+        <RenderErrorBoundary
+          resetKeys={[session.id, workspace?.publicId, workspace?.role]}
+          fallback={null}
+        >
+          <FideManagementPrefetch workspace={workspace} />
+        </RenderErrorBoundary>
+      ) : null}
       {session.id && workspace ? (
         <RenderErrorBoundary resetKeys={[session.id, workspace.publicId]} fallback={null}>
           <Suspense fallback={null}>
@@ -236,6 +244,17 @@ function FideWorkspaceBridgeInner({
       ) : null}
     </FideCloudContext>
   );
+}
+
+// Keep the dialog's Convex subscriptions live without rerendering the app on each update.
+function FideManagementPrefetch({ workspace }: { readonly workspace: FideWorkspace | null }) {
+  useQuery(fideApi.auth.linkedSocialProviders, {});
+  useQuery(fideApi.members.list, workspace ? { workspaceId: workspace.publicId } : "skip");
+  useQuery(
+    fideApi.invites.list,
+    workspace && workspace.role !== "member" ? { workspaceId: workspace.publicId } : "skip",
+  );
+  return null;
 }
 
 function FideConvexWorkspaceBridge({

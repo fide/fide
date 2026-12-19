@@ -1,3 +1,4 @@
+import { toolsScopeHash } from "../fide/gateway/gatewayTabs";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
@@ -207,7 +208,7 @@ function SettingsRouteLayout() {
             machine: next.machine,
             checkout: next.checkout,
           }),
-          hash: "",
+          hash: toolsScopeHash(router.state.location),
           resetScroll: false,
         });
       }}

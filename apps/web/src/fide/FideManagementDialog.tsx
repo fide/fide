@@ -8,6 +8,7 @@ import {
   PlusIcon,
   UserPlusIcon,
   UsersIcon,
+  WrenchIcon,
 } from "lucide-react";
 import { useQuery } from "convex/react";
 import { AppleIcon, GitHubIcon, GoogleIcon } from "~/components/Icons";
@@ -87,6 +88,14 @@ export function FideIcon({ className }: { className?: string }) {
   );
 }
 
+export function T3CodeLogo() {
+  return (
+    <span className="inline-flex items-center gap-1 text-base font-bold tracking-tight">
+      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto" /> <T>Code</T>
+    </span>
+  );
+}
+
 export function FideLogo() {
   return (
     <span className="inline-flex items-center gap-2 font-bold leading-none tracking-tight">
@@ -96,6 +105,7 @@ export function FideLogo() {
   );
 }
 
+const WorkspaceTools = lazy(() => import("./gateway/WorkspaceTools"));
 const T3Account = lazy(() => import("./T3Account"));
 const FideDesktopAccount = lazy(() => import("./FideDesktopAccount"));
 
@@ -214,6 +224,7 @@ function FideManagement({
     { id: "account", label: gt`Profile`, icon: <CircleUserIcon /> },
     { id: "details", label: gt`Workspace details`, icon: <LayersIcon /> },
     { id: "members", label: gt`Members`, icon: <UsersIcon /> },
+    { id: "tools", label: gt`Tools`, icon: <WrenchIcon /> },
   ] as const;
   const [page, setPage] = useState<AccountPage>(initialPage);
   const scope = accountPageScope(page, session.id, workspace?.publicId, t3?.userId);
@@ -255,19 +266,21 @@ function FideManagement({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background text-sm md:flex-row">
-      <div className="flex shrink-0 flex-col gap-3 bg-foreground/[0.025] px-3 py-4 md:w-[220px] md:gap-6 md:overflow-y-auto md:pt-7">
-        <div className="px-3 pe-8 md:pe-3">
+      <div className="shrink-0 bg-foreground/[0.025] px-3 py-4 md:w-[220px] md:overflow-y-auto md:pt-7">
+        <div className="sr-only">
           <DialogTitle>
             <T>Account</T>
           </DialogTitle>
-          <DialogDescription className="sr-only">
+          <DialogDescription>
             <T>Manage your account and workspaces.</T>
           </DialogDescription>
         </div>
         <nav inert={busy} aria-label={gt`Manage account`} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <div className="px-3 pb-1">
-              <FideLogo />
+            <div className="px-3 pb-2 pe-8 md:pe-3">
+              <h3 className="flex items-center text-base">
+                <FideLogo />
+              </h3>
             </div>
             {session.user ? (
               <>
@@ -326,9 +339,11 @@ function FideManagement({
             )}
           </div>
           {t3 ? (
-            <div className="flex flex-col gap-0.5 border-t pt-4">
-              <div className="flex items-center gap-1 px-3 pb-2 font-bold tracking-tight">
-                <T3Wordmark aria-label="T3" className="h-[1cap] w-auto" /> <T>Code</T>
+            <div className="flex flex-col gap-1 border-t pt-4">
+              <div className="px-3 pb-2">
+                <h3 className="flex items-center">
+                  <T3CodeLogo />
+                </h3>
               </div>
               <div className="flex flex-wrap gap-0.5 md:flex-col">
                 {t3.pages.length ? t3.pages.map(navigationItem) : signInT3}
@@ -399,6 +414,8 @@ function FideManagement({
                 onClose={() => setPage("account")}
                 onCreated={() => setPage("details")}
               />
+            ) : page === "tools" ? (
+              <WorkspaceTools workspace={workspace} onClose={onClose} />
             ) : page === "members" ? (
               <WorkspaceMembers workspace={workspace} />
             ) : (

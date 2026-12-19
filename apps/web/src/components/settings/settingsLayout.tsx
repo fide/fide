@@ -738,6 +738,7 @@ export function SettingResetButton({
 
 export function SettingsPageContainer({
   children,
+  showScope = true,
   className,
   width = "readable",
   searchTargetFallbacks,
@@ -745,6 +746,7 @@ export function SettingsPageContainer({
   children: ReactNode;
   className?: string;
   width?: WorkspacePageWidth;
+  showScope?: boolean;
   searchTargetFallbacks?: Readonly<Record<string, string | undefined>>;
 }) {
   const navigate = useNavigate();
@@ -774,7 +776,7 @@ export function SettingsPageContainer({
         data-settings-page-scroll
       >
         <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
-          <SettingsScopeSentence />
+          {showScope ? <SettingsScopeSentence /> : null}
           {children}
         </WorkspacePageContainer>
       </div>

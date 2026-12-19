@@ -24259,5 +24259,22 @@
   ],
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
   "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",
-  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho."
+  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho.",
+  "9202658afc17a39b": "Nenhuma habilidade encontrada.",
+  "de88cb3f900fc872": "Selecione um ambiente conectado ou uma cópia de trabalho para gerenciar habilidades.",
+  "56b74515b80d312a": "Buscar habilidades",
+  "307e489907572000": "Prévia truncada",
+  "b35f3e01cce70c76": "Redefinir",
+  "4ebad3a0708124a9": "Skills",
+  "2d5ab12c1abba813": ["Instalados: ", ["count"]],
+  "a82abe0054a3c83b": ["Pessoais: ", ["personal"], " · Compartilhadas: ", ["shared"]],
+  "0f8bf9c96f5dc5c4": ["Ativas: ", ["count"]],
+  "312c1987622828e4": [
+    "Gerencie apps, contas e conexões de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " em Configurações → Ferramentas."
+  ]
 }

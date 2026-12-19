@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { collectBlockedConnectTargets, collectConnectTargets } from "./gatewayAccounts.logic";
+import {
+  classifyGatewayAccounts,
+  collectBlockedConnectTargets,
+  collectConnectTargets,
+} from "./gatewayAccounts.logic";
 import type { GatewayResourceApp } from "./gatewaySchemas";
 
 function makeResourceApp(
@@ -54,6 +58,17 @@ function makeResourceApp(
 }
 
 describe("gatewayAccounts.logic", () => {
+  it("counts a shared account once across multiple installed apps", () => {
+    const apps = ["first", "second"].map((id) => ({
+      ...makeResourceApp(id, id, "app", { canManage: true, canUse: true }),
+      appLinks: [{ requirement: "default", account: "shared", provider: "github", label: "Team" }],
+    }));
+    const accounts = classifyGatewayAccounts({ pendingApp: false, apps, accounts: [] });
+    expect(accounts.personal).toHaveLength(0);
+    expect(accounts.appLinked).toHaveLength(1);
+    expect(accounts.appLinked[0]?.linkedApps).toHaveLength(2);
+  });
+
   it("separates connectable targets from manage-only personal account targets", () => {
     const apps: GatewayResourceApp[] = [
       makeResourceApp("github", "GitHub", "user", { canManage: true, canUse: false }),

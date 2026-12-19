@@ -24358,5 +24358,22 @@
   ],
   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
   "215ec8bfe5df602c": "Insertion des instructions de la compétence dans ce message en cours.",
-  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon."
+  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon.",
+  "9202658afc17a39b": "Aucune compétence trouvée.",
+  "de88cb3f900fc872": "Sélectionnez un environnement connecté ou une copie de travail pour gérer les compétences.",
+  "56b74515b80d312a": "Rechercher des compétences",
+  "307e489907572000": "Aperçu tronqué",
+  "b35f3e01cce70c76": "Réinitialiser",
+  "4ebad3a0708124a9": "Skills",
+  "2d5ab12c1abba813": ["Installées : ", ["count"]],
+  "a82abe0054a3c83b": ["Personnels : ", ["personal"], " · Partagés : ", ["shared"]],
+  "0f8bf9c96f5dc5c4": ["Actives : ", ["count"]],
+  "312c1987622828e4": [
+    "Gérez les applications, comptes et connexions de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans Paramètres → Outils."
+  ]
 }

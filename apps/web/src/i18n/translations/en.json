@@ -23948,5 +23948,22 @@
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "215ec8bfe5df602c": "Still inserting skill instructions into this message.",
-  "3f03e263cdc77407": "Send again once they appear in the draft."
+  "3f03e263cdc77407": "Send again once they appear in the draft.",
+  "9202658afc17a39b": "No skills found.",
+  "de88cb3f900fc872": "Select one connected environment or checkout to manage skills.",
+  "56b74515b80d312a": "Search skills",
+  "307e489907572000": "Preview truncated",
+  "b35f3e01cce70c76": "Reset",
+  "4ebad3a0708124a9": "Skills",
+  "2d5ab12c1abba813": [["count"], " installed"],
+  "a82abe0054a3c83b": [["personal"], " personal · ", ["shared"], " shared"],
+  "0f8bf9c96f5dc5c4": [["count"], " active"],
+  "312c1987622828e4": [
+    "Manage apps, accounts and connections for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in Settings → Tools."
+  ]
 }
