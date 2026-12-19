@@ -1,0 +1,72 @@
+import { expect, it, vi } from "vite-plus/test";
+import { approvalUrl, confirmationCode } from "./approval";
+import { desktopClerkNavigation } from "./clerkNavigation";
+import { createDesktopAuth } from "./desktopAuth";
+
+const origin = "https://fide.example";
+
+it("sends only the public request identifier to browser approval", () => {
+  const id = "0123abcd".repeat(8);
+  expect(approvalUrl(origin, id)).toBe(origin + "/connect/device?frontend=" + id);
+  expect(confirmationCode(id)).toBe("0123-ABCD");
+  expect(confirmationCode("a".repeat(48))).toBeNull();
+  expect(() => approvalUrl(origin, "invalid")).toThrow();
+  expect(() => approvalUrl("http://fide.example", id)).toThrow();
+});
+
+it("uses HttpOnly cookies with the desktop header and never writes localStorage", async () => {
+  const storage = { getItem: vi.fn(), setItem: vi.fn() };
+  const calls: {
+    url: string;
+    credentials: RequestCredentials | undefined;
+    header: string | null;
+  }[] = [];
+  vi.stubGlobal("localStorage", storage);
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    expect(headers.has("better-auth-cookie")).toBe(false);
+    calls.push({
+      url: String(url),
+      credentials: init.credentials,
+      header: headers.get("x-fide-client"),
+    });
+    return Response.json({});
+  });
+  try {
+    const client = createDesktopAuth(origin);
+    await client.$fetch("/frontend/poll", { method: "POST", body: {} });
+    await client.$fetch("/get-session");
+    await client.signOut();
+    expect(calls).toEqual([
+      {
+        url: "https://fide.example/fide/api/auth/t3/frontend/poll",
+        credentials: "include",
+        header: "t3-desktop",
+      },
+      {
+        url: "https://fide.example/fide/api/auth/t3/get-session",
+        credentials: "include",
+        header: "t3-desktop",
+      },
+      {
+        url: "https://fide.example/fide/api/auth/t3/sign-out",
+        credentials: "include",
+        header: "t3-desktop",
+      },
+    ]);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps T3 sign-out in the renderer while forwarding other Clerk navigations", () => {
+  const windowNavigate = vi.fn();
+  const { routerPush, routerReplace, afterSignOutUrl, afterMultiSessionSingleSignOutUrl } =
+    desktopClerkNavigation;
+  routerPush(afterSignOutUrl, { windowNavigate });
+  routerReplace(afterMultiSessionSingleSignOutUrl, { windowNavigate });
+  expect(windowNavigate).not.toHaveBeenCalled();
+  routerPush("/approve-agent", { windowNavigate });
+  expect(windowNavigate).toHaveBeenCalledExactlyOnceWith("/approve-agent");
+});

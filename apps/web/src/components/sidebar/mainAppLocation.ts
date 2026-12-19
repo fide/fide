@@ -26,6 +26,7 @@ export function isSidebarUtilityPage(pathname: string) {
 const SHELL_LESS_PATHS = new Set([
   "/pair",
   "/connect",
+  "/connect/device",
   "/connect-agent",
   "/approve-agent",
   GUEST_PAGE_PATH,
