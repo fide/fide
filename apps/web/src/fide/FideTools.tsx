@@ -6,6 +6,7 @@ import { SettingsScopeSentence } from "~/components/settings/SettingsScopeSenten
 import { Button } from "~/components/ui/button";
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
 import { useFideCloud } from "./useFideCloud";
+import { SkillsPanel } from "./SkillsPanel";
 import { FideWorkspaceSelector } from "./FideAccountMenu";
 import { GatewayTools } from "./gateway/lazyGatewayTools";
 import { gatewayTabs, gatewayTabHash, type GatewayTab } from "./gateway/gatewayTabs";
@@ -21,10 +22,11 @@ export function FideTools() {
       </SettingsPageContainer>
     );
   const labels = { Apps: "Apps", Accounts: "Accounts", Connections: "Connections" };
+  const skills = hash === "skills";
   const active = gatewayTabs.find((tab) => gatewayTabHash(tab) === hash);
-  const show = (tab?: GatewayTab) =>
+  const show = (tab?: GatewayTab | "Skills") =>
     void navigate({
-      hash: tab ? gatewayTabHash(tab) : "",
+      hash: tab === "Skills" ? "skills" : tab ? gatewayTabHash(tab) : "",
       replace: true,
       resetScroll: false,
       hashScrollIntoView: false,
@@ -34,11 +36,19 @@ export function FideTools() {
       <div className="flex flex-wrap items-center gap-2 border-b pb-3">
         <Button
           size="sm"
-          variant={active ? "ghost" : "secondary"}
-          aria-pressed={!active}
+          variant={active || skills ? "ghost" : "secondary"}
+          aria-pressed={!active && !skills}
           onClick={() => show()}
         >
           MCP servers
+        </Button>
+        <Button
+          size="sm"
+          variant={skills ? "secondary" : "ghost"}
+          aria-pressed={skills}
+          onClick={() => show("Skills")}
+        >
+          Skills
         </Button>
         <div className="flex flex-wrap items-center gap-1 border-s ps-2 [--workspace-titlebar-content-left:0px]">
           <FideWorkspaceSelector onBackdrop={false} />
@@ -58,7 +68,7 @@ export function FideTools() {
       {!active ? (
         <>
           <SettingsScopeSentence />
-          <ToolsSettingsPanel />
+          {skills ? <SkillsPanel /> : <ToolsSettingsPanel />}
         </>
       ) : (
         <RenderErrorBoundary

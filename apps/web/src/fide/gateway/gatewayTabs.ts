@@ -8,7 +8,7 @@ export function gatewayTabHash(tab: GatewayTab) {
 // Tab hashes persist across scope changes. One-time settings search targets do not.
 export function toolsScopeHash({ pathname, hash }: { pathname: string; hash: string }) {
   return pathname === "/settings/tools" &&
-    gatewayTabs.some((tab) => gatewayTabHash(tab) === hash)
+    (hash === "skills" || gatewayTabs.some((tab) => gatewayTabHash(tab) === hash))
     ? hash
     : "";
 }
