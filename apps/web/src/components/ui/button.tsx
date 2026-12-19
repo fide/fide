@@ -122,6 +122,7 @@ const inlineButtonVariants = cva(
       },
       tone: {
         default: "text-foreground",
+        info: "text-info",
         muted: "text-muted-foreground hover:text-foreground",
         destructive: "text-destructive/80 hover:text-destructive",
         picker:

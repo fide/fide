@@ -56,6 +56,7 @@ import {
   SidebarMenuItem,
   SidebarInput,
 } from "../ui/sidebar";
+import { useFideCloud } from "../../fide/useFideCloud";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
@@ -86,6 +87,8 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
   ["rect", { width: "10", height: "8", x: "7", y: "8", rx: "2", key: "window" }],
   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
 ]);
+
+const FideDesktopAccount = lazy(() => import("../../fide/FideDesktopAccount"));
 
 const T3ConnectSidebarSignIn = lazy(() =>
   import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
@@ -564,13 +567,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="max-md:hidden">
-        <Suspense fallback={null}>
-          <T3ConnectSidebarSignIn />
-        </Suspense>
-        <Suspense fallback={null}>
-          <T3ConnectSidebarAvatar />
-        </Suspense>
+        <SettingsAccountControls />
       </SidebarFooter>
     </nav>
+  );
+}
+
+function SettingsAccountControls() {
+  const { configured } = useFideCloud();
+  return (
+    <>
+      {configured || (window.desktopBridge && window.location.protocol === "t3code:") ? (
+        <Suspense fallback={null}>
+          <FideDesktopAccount />
+        </Suspense>
+      ) : null}
+      {!configured ? (
+        <>
+          <Suspense fallback={null}>
+            <T3ConnectSidebarSignIn />
+          </Suspense>
+          <Suspense fallback={null}>
+            <T3ConnectSidebarAvatar />
+          </Suspense>
+        </>
+      ) : null}
+    </>
   );
 }
