@@ -2,7 +2,7 @@ import { useAuth, useClerk } from "@clerk/react";
 import { MessageSquareIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
-import { useFideCloud } from "~/fide/FideCloudProvider";
+import { useFideCloud } from "~/fide/useFideCloud";
 import { FideManagementDialog } from "~/fide/FideManagementDialog";
 import { createPortal } from "react-dom";
 

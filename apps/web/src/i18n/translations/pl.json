@@ -9717,7 +9717,8 @@
   "95f022c48452dc26": "Nieznany błąd usuwania IndexedDB",
   "209af684ae725118": "Nieznany błąd kursora IndexedDB",
   "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
-  "f5416717675d12c3": "Linked",
+  "d0c7c1c98bb325b1": "Manage Fide account",
+  "ba78bf2ec43ec91b": "Manage T3 account",
   "fc37d0dc21caa8aa": [
     "Dokończono ",
     [
@@ -10200,6 +10201,7 @@
     " wyłączyła zbieranie danych o użytkowaniu produktu."
   ],
   "004b2b37fbbf025e": ["Zarządzane przez ", ["organization"], "."],
+  "9202658afc17a39b": "Nie znaleziono umiejętności.",
   "32fc030f2962f0cf": "Połącz się z tym serwerem, aby sprawdzić wydania.",
   "14cba9a2080ebbc9": "Ten serwer nie obsługuje sprawdzania rejestru. Zaktualizuj go przed przełączeniem torów.",
   "5d381e48fec89417": "Nie udało się sprawdzić rejestru npm tego środowiska. Sprawdź połączenie i ustawienia rejestru.",
@@ -10616,6 +10618,8 @@
   "f7801b67d901b54d": "Pliki i foldery",
   "a1959ad320a84f28": "Polecenia",
   "3625049ca3119da9": "Umiejętności",
+  "de88cb3f900fc872": "Wybierz jedno połączone środowisko lub kopię roboczą, aby zarządzać umiejętnościami.",
+  "56b74515b80d312a": "Szukaj umiejętności",
   "8f8e68974908693e": "Aplikacja",
   "1d6a28301430f480": "Umiejętność aplikacji",
   "5dbdd54325665f31": "Repo",
@@ -11360,6 +11364,7 @@
   "05815aeb9e23e98e": ["Odśwież status dostawcy ", ["provider"]],
   "c275e5918cdc607e": "Odświeżanie...",
   "91d4bb5c268624f3": "Odśwież",
+  "307e489907572000": "Podgląd skrócony",
   "26138075430fb558": ["Zamknij błąd dostawcy ", ["provider"]],
   "03535c54a4d73230": ["Zamknij ostrzeżenie dostawcy ", ["provider"]],
   "b929b38be4ab615e": ["Zamknij informację o gotowości dostawcy ", ["provider"]],
@@ -13532,8 +13537,11 @@
   "b0e67819483ba238": "Nie udało się skopiować wzmianki",
   "95acc5776c80a51d": "Otwórz czat dla tego projektu i spróbuj ponownie.",
   "da538f16f19de0d3": "Wczytywanie…",
-  "197cea22cd1da496": "Signing out…",
   "a64225fa71e01941": "Sign out of Fide",
+  "08536b215c9be29a": "Sign out of T3 Code",
+  "c06a71a77f4674d4": "Sign out of Fide?",
+  "ac761f7826a17332": "Sign out of T3 Code?",
+  "86a99c2fdac34df7": "Manage",
   "24d18b9255dd3a99": "Workspace name",
   "4a60f865b23293c1": ["Szukaj plików ", ["projectName"]],
   "2a318dcf1e4415f9": [["error"], " Kliknij, aby ponowić próbę."],
@@ -17410,11 +17418,9 @@
   "b9a29a7513949379": "Polecenia terminala mogą odczytywać lub zmieniać pliki w ramach uprawnień konta serwera.",
   "cd904b1454c70227": "Ten klient może zmieniać, kto może wystawiać dane parowania.",
   "83415d81aad5dbb9": "Tworzenie…",
-  "045103ced165f7a8": "Shared workspaces",
   "db1fac633a1824c8": "Workspaces",
   "7ec0efd4559beb17": "Create workspace…",
   "8bd7fdc62d736714": "Join workspace…",
-  "954cff59fc178e8c": "Application settings",
   "94981899eeca6216": "Sign in with Fide",
   "ffbea3a2c806a809": "Approve in your browser only if the codes match.",
   "dc411333f2549259": "Open browser again",
@@ -22851,6 +22857,7 @@
   "3e5dfaef8d5cc08a": "Nadpisane dla tego projektu",
   "d8e7674da43f3186": "Dziedziczone z pliku t3.json repozytorium",
   "c4477849dc0359c1": "Dziedziczone ze środowiska",
+  "b35f3e01cce70c76": "Resetuj",
   "84fa83b8efce4497": ["Dziedziczone z ", ["environment"]],
   "c57cf74f4032f4ac": "Ustawione w środowisku",
   "ddc3377ea8cd893d": "Wbudowane domyślne",
@@ -22881,6 +22888,7 @@
   "a2facd1f4f8dfd32": ["Could not load ", ["tab"], ". Reopen Settings to retry."],
   "88868e81675da7ec": ["Loading ", ["tab"], "…"],
   "d11beda88dc3fc1a": "MCP servers",
+  "4ebad3a0708124a9": "Umiejętności",
   "0fae1d14d439e85f": ["Paste the full workspace invitation link from ", ["origin"], "."],
   "7b024c59f1bf942c": "Could not send a verification code.",
   "c7ccdb671a1ea2d0": "Could not join this workspace.",
@@ -22899,6 +22907,7 @@
   "8aef3104022be307": "Join workspace",
   "7f38bdb43a0ee2a9": "Resend code",
   "ba9f4dde57daa8a5": "Security",
+  "6456392ed09480d8": "Could not sign out of T3 Code. Try again.",
   "b9ffed6cd6a28aed": ["Konta i token ", ["label"]],
   "867dca6444e71536": ["Dane logowania ", ["label"]],
   "02c2801b9dccd002": "każde lokalne pliki niezacommitowane zmiany edytowane pliki śledzone pliki ignorowane środowisko wyniki kompilacji czyszczenie",
@@ -24999,6 +25008,17 @@
     "."
   ],
   "5968f1bfef69748f": "Workspace tools unavailable",
+  "2d5ab12c1abba813": ["Zainstalowane: ", ["count"]],
+  "a82abe0054a3c83b": ["Osobiste: ", ["personal"], " · Współdzielone: ", ["shared"]],
+  "0f8bf9c96f5dc5c4": ["Aktywne: ", ["count"]],
+  "312c1987622828e4": [
+    "Zarządzaj aplikacjami, kontami i połączeniami w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " w sekcji Ustawienia → Narzędzia."
+  ],
   "e2564071fd4217cc": "Healthy",
   "1e5db93df3b09feb": "Selected groups",
   "ca37ff238680e082": "Only creator",
@@ -25943,22 +25963,5 @@
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
-  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
-  "9202658afc17a39b": "Nie znaleziono umiejętności.",
-  "de88cb3f900fc872": "Wybierz jedno połączone środowisko lub kopię roboczą, aby zarządzać umiejętnościami.",
-  "56b74515b80d312a": "Szukaj umiejętności",
-  "307e489907572000": "Podgląd skrócony",
-  "b35f3e01cce70c76": "Resetuj",
-  "4ebad3a0708124a9": "Umiejętności",
-  "2d5ab12c1abba813": ["Zainstalowane: ", ["count"]],
-  "a82abe0054a3c83b": ["Osobiste: ", ["personal"], " · Współdzielone: ", ["shared"]],
-  "0f8bf9c96f5dc5c4": ["Aktywne: ", ["count"]],
-  "312c1987622828e4": [
-    "Zarządzaj aplikacjami, kontami i połączeniami w ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " w sekcji Ustawienia → Narzędzia."
-  ]
+  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej."
 }

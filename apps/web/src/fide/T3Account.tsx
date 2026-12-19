@@ -1,15 +1,15 @@
 import { useAuth } from "@clerk/react";
 import { useGT, useMessages } from "gt-react";
 import { CircleUserIcon, ShieldIcon } from "lucide-react";
-import { lazy, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   T3_CONNECT_ACCOUNT_PAGES,
   type T3ConnectAccountPageUrl,
 } from "~/components/clerk/T3ConnectAccountPages";
 import { useT3ConnectAuthPrompt } from "~/components/clerk/useT3ConnectAuthPrompt";
 import { useClerkLoadFailed } from "~/components/clerk/clerkLoadFailure";
+import { ClerkProfile } from "./managementComponents";
 
-const ClerkProfile = lazy(() => import("./ClerkProfile"));
 export type T3Page = "t3-profile" | "t3-security" | T3ConnectAccountPageUrl;
 
 export interface T3AccountState {

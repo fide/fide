@@ -23,7 +23,7 @@ import {
   MenuSubPopup,
 } from "~/components/ui/menu";
 import { SettingsRow, SettingsSection } from "./WorkspaceLayout";
-import { useFideCloud } from "./FideCloudProvider";
+import { useFideCloud } from "./useFideCloud";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { T3Wordmark } from "~/components/T3Wordmark";
@@ -33,6 +33,7 @@ import {
   type AddWorkspacePage,
   type AccountPage,
 } from "./accountPage";
+import { T3Account, WorkspaceTools } from "./managementComponents";
 import type { T3AccountState } from "./T3Account";
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
 import { Dialog, DialogPopup, DialogDescription, DialogTitle } from "~/components/ui/dialog";
@@ -105,9 +106,9 @@ export function FideLogo() {
   );
 }
 
-const WorkspaceTools = lazy(() => import("./gateway/WorkspaceTools"));
-const T3Account = lazy(() => import("./T3Account"));
-const FideDesktopAccount = lazy(() => import("./FideDesktopAccount"));
+const FideAccountSignIn = lazy(() =>
+  import("./FideDesktopAccount").then((m) => ({ default: m.FideAccountSignIn })),
+);
 
 export function AddWorkspaceMenu({
   submenu = false,
@@ -373,7 +374,7 @@ function FideManagement({
             {!scope.fide ? (
               (selectedT3?.content ?? signInT3)
             ) : !session.user ? (
-              <FideDesktopAccount />
+              <FideAccountSignIn />
             ) : !origin ? (
               <p role="alert">
                 <T>Set VITE_HOSTED_APP_URL to the Fide HTTPS origin to sign in.</T>

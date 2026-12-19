@@ -8823,7 +8823,8 @@
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
   "3d972ff4e82a7a4a": "Le stockage sécurisé de l’app desktop n’est pas disponible dans ce contexte système.",
-  "f5416717675d12c3": "Linked",
+  "d0c7c1c98bb325b1": "Manage Fide account",
+  "ba78bf2ec43ec91b": "Manage T3 account",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -9276,6 +9277,7 @@
   "857a246a038cdef7": "Le projet n’est pas apparu dans l’app desktop.",
   "408c27891222a45e": [["organization"], " a désactivé les données d’utilisation du produit."],
   "004b2b37fbbf025e": ["Géré par ", ["organization"], "."],
+  "9202658afc17a39b": "Aucune compétence trouvée.",
   "32fc030f2962f0cf": "Connectez-vous à ce serveur pour vérifier les versions.",
   "14cba9a2080ebbc9": "Ce serveur ne prend pas en charge les recherches dans le registre. Mettez-le à jour avant de changer de canal.",
   "5d381e48fec89417": "Impossible de vérifier le registre npm de cet environnement. Vérifiez la connexion et les paramètres du registre.",
@@ -9686,6 +9688,8 @@
   "f7801b67d901b54d": "Fichiers et dossiers",
   "a1959ad320a84f28": "Commandes",
   "3625049ca3119da9": "Skills",
+  "de88cb3f900fc872": "Sélectionnez un environnement connecté ou une copie de travail pour gérer les compétences.",
+  "56b74515b80d312a": "Rechercher des compétences",
   "8f8e68974908693e": "App",
   "1d6a28301430f480": "Skill de l’app",
   "5dbdd54325665f31": "Dépôt",
@@ -10413,6 +10417,7 @@
   "05815aeb9e23e98e": ["Actualiser le statut du fournisseur ", ["provider"]],
   "c275e5918cdc607e": "Actualisation...",
   "91d4bb5c268624f3": "Actualiser",
+  "307e489907572000": "Aperçu tronqué",
   "26138075430fb558": ["Ignorer l’erreur du fournisseur ", ["provider"]],
   "03535c54a4d73230": ["Ignorer l’avertissement du fournisseur ", ["provider"]],
   "b929b38be4ab615e": ["Ignorer l’avis « fournisseur ", ["provider"], " prêt »"],
@@ -12527,8 +12532,11 @@
   "b0e67819483ba238": "Échec de la copie de la mention",
   "95acc5776c80a51d": "Ouvrez une discussion pour ce projet et réessayez.",
   "da538f16f19de0d3": "Chargement…",
-  "197cea22cd1da496": "Signing out…",
   "a64225fa71e01941": "Sign out of Fide",
+  "08536b215c9be29a": "Sign out of T3 Code",
+  "c06a71a77f4674d4": "Sign out of Fide?",
+  "ac761f7826a17332": "Sign out of T3 Code?",
+  "86a99c2fdac34df7": "Manage",
   "24d18b9255dd3a99": "Workspace name",
   "4a60f865b23293c1": ["Rechercher dans les fichiers de ", ["projectName"]],
   "2a318dcf1e4415f9": [["error"], " Cliquez pour réessayer."],
@@ -16107,11 +16115,9 @@
   "b9a29a7513949379": "Les commandes du terminal peuvent lire ou modifier des fichiers selon les autorisations du compte serveur.",
   "cd904b1454c70227": "Ce client peut modifier les personnes autorisées à émettre des identifiants d’appairage.",
   "83415d81aad5dbb9": "Création…",
-  "045103ced165f7a8": "Shared workspaces",
   "db1fac633a1824c8": "Workspaces",
   "7ec0efd4559beb17": "Create workspace…",
   "8bd7fdc62d736714": "Join workspace…",
-  "954cff59fc178e8c": "Application settings",
   "94981899eeca6216": "Sign in with Fide",
   "ffbea3a2c806a809": "Approve in your browser only if the codes match.",
   "dc411333f2549259": "Open browser again",
@@ -21429,6 +21435,7 @@
   "3e5dfaef8d5cc08a": "Remplacé pour ce projet",
   "d8e7674da43f3186": "Hérité du t3.json du dépôt",
   "c4477849dc0359c1": "Hérité de l’environnement",
+  "b35f3e01cce70c76": "Réinitialiser",
   "84fa83b8efce4497": ["Hérité de ", ["environment"]],
   "c57cf74f4032f4ac": "Défini sur l’environnement",
   "ddc3377ea8cd893d": "Valeur intégrée par défaut",
@@ -21459,6 +21466,7 @@
   "a2facd1f4f8dfd32": ["Could not load ", ["tab"], ". Reopen Settings to retry."],
   "88868e81675da7ec": ["Loading ", ["tab"], "…"],
   "d11beda88dc3fc1a": "MCP servers",
+  "4ebad3a0708124a9": "Skills",
   "0fae1d14d439e85f": ["Paste the full workspace invitation link from ", ["origin"], "."],
   "7b024c59f1bf942c": "Could not send a verification code.",
   "c7ccdb671a1ea2d0": "Could not join this workspace.",
@@ -21477,6 +21485,7 @@
   "8aef3104022be307": "Join workspace",
   "7f38bdb43a0ee2a9": "Resend code",
   "ba9f4dde57daa8a5": "Security",
+  "6456392ed09480d8": "Could not sign out of T3 Code. Try again.",
   "b9ffed6cd6a28aed": ["Comptes et jeton ", ["label"]],
   "867dca6444e71536": ["Identifiants ", ["label"]],
   "02c2801b9dccd002": "tous fichiers locaux modifications non commitées fichiers suivis modifiés ignorés env sortie de build nettoyage",
@@ -23440,6 +23449,17 @@
     "."
   ],
   "5968f1bfef69748f": "Workspace tools unavailable",
+  "2d5ab12c1abba813": ["Installées : ", ["count"]],
+  "a82abe0054a3c83b": ["Personnels : ", ["personal"], " · Partagés : ", ["shared"]],
+  "0f8bf9c96f5dc5c4": ["Actives : ", ["count"]],
+  "312c1987622828e4": [
+    "Gérez les applications, comptes et connexions de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans Paramètres → Outils."
+  ],
   "e2564071fd4217cc": "Healthy",
   "1e5db93df3b09feb": "Selected groups",
   "ca37ff238680e082": "Only creator",
@@ -24358,22 +24378,5 @@
   ],
   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
   "215ec8bfe5df602c": "Insertion des instructions de la compétence dans ce message en cours.",
-  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon.",
-  "9202658afc17a39b": "Aucune compétence trouvée.",
-  "de88cb3f900fc872": "Sélectionnez un environnement connecté ou une copie de travail pour gérer les compétences.",
-  "56b74515b80d312a": "Rechercher des compétences",
-  "307e489907572000": "Aperçu tronqué",
-  "b35f3e01cce70c76": "Réinitialiser",
-  "4ebad3a0708124a9": "Skills",
-  "2d5ab12c1abba813": ["Installées : ", ["count"]],
-  "a82abe0054a3c83b": ["Personnels : ", ["personal"], " · Partagés : ", ["shared"]],
-  "0f8bf9c96f5dc5c4": ["Actives : ", ["count"]],
-  "312c1987622828e4": [
-    "Gérez les applications, comptes et connexions de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " dans Paramètres → Outils."
-  ]
+  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon."
 }

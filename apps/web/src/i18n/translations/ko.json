@@ -8193,7 +8193,8 @@
   "95f022c48452dc26": "알 수 없는 IndexedDB 제거 오류",
   "209af684ae725118": "알 수 없는 IndexedDB 커서 오류",
   "3d972ff4e82a7a4a": "이 시스템 컨텍스트에서는 데스크톱 보안 저장소를 사용할 수 없습니다.",
-  "f5416717675d12c3": "Linked",
+  "d0c7c1c98bb325b1": "Manage Fide account",
+  "ba78bf2ec43ec91b": "Manage T3 account",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -8615,6 +8616,7 @@
   "857a246a038cdef7": "데스크톱 앱에 프로젝트가 나타나지 않았습니다.",
   "408c27891222a45e": [["organization"], "에서 제품 사용 데이터를 껐습니다."],
   "004b2b37fbbf025e": [["organization"], "에서 관리합니다."],
+  "9202658afc17a39b": "스킬을 찾을 수 없습니다.",
   "32fc030f2962f0cf": "릴리스를 확인하려면 이 서버에 연결하세요.",
   "14cba9a2080ebbc9": "이 서버는 레지스트리 조회를 지원하지 않습니다. 트랙을 전환하기 전에 업데이트하세요.",
   "5d381e48fec89417": "이 환경의 npm 레지스트리를 확인할 수 없습니다. 연결 및 레지스트리 설정을 확인하세요.",
@@ -9019,6 +9021,8 @@
   "f7801b67d901b54d": "파일 및 폴더",
   "a1959ad320a84f28": "명령",
   "3625049ca3119da9": "스킬",
+  "de88cb3f900fc872": "스킬을 관리하려면 연결된 환경 또는 체크아웃 하나를 선택하세요.",
+  "56b74515b80d312a": "스킬 검색",
   "8f8e68974908693e": "앱",
   "1d6a28301430f480": "앱 스킬",
   "5dbdd54325665f31": "저장소",
@@ -9715,6 +9719,7 @@
   "05815aeb9e23e98e": [["provider"], " 제공자 상태 새로 고침"],
   "c275e5918cdc607e": "새로 고치는 중...",
   "91d4bb5c268624f3": "새로 고침",
+  "307e489907572000": "미리보기 일부만 표시됨",
   "26138075430fb558": [["provider"], " 제공자 오류 닫기"],
   "03535c54a4d73230": [["provider"], " 제공자 경고 닫기"],
   "b929b38be4ab615e": [["provider"], " 제공자 준비 알림 닫기"],
@@ -11756,8 +11761,11 @@
   "b0e67819483ba238": "멘션을 복사하지 못했습니다",
   "95acc5776c80a51d": "이 프로젝트의 채팅을 연 후 다시 시도하세요.",
   "da538f16f19de0d3": "불러오는 중…",
-  "197cea22cd1da496": "Signing out…",
   "a64225fa71e01941": "Sign out of Fide",
+  "08536b215c9be29a": "Sign out of T3 Code",
+  "c06a71a77f4674d4": "Sign out of Fide?",
+  "ac761f7826a17332": "Sign out of T3 Code?",
+  "86a99c2fdac34df7": "Manage",
   "24d18b9255dd3a99": "Workspace name",
   "4a60f865b23293c1": [["projectName"], " 파일 검색"],
   "2a318dcf1e4415f9": [["error"], " 클릭하여 다시 시도하세요."],
@@ -15135,11 +15143,9 @@
   "b9a29a7513949379": "터미널 명령은 서버 계정에 부여된 권한 범위에서 파일을 읽거나 변경할 수 있습니다.",
   "cd904b1454c70227": "이 클라이언트는 페어링 자격 증명을 발급할 수 있는 주체를 변경할 수 있습니다.",
   "83415d81aad5dbb9": "만드는 중…",
-  "045103ced165f7a8": "Shared workspaces",
   "db1fac633a1824c8": "Workspaces",
   "7ec0efd4559beb17": "Create workspace…",
   "8bd7fdc62d736714": "Join workspace…",
-  "954cff59fc178e8c": "Application settings",
   "94981899eeca6216": "Sign in with Fide",
   "ffbea3a2c806a809": "Approve in your browser only if the codes match.",
   "dc411333f2549259": "Open browser again",
@@ -20260,6 +20266,7 @@
   "3e5dfaef8d5cc08a": "이 프로젝트에서 재정의됨",
   "d8e7674da43f3186": "저장소의 t3.json에서 상속됨",
   "c4477849dc0359c1": "환경에서 상속됨",
+  "b35f3e01cce70c76": "재설정",
   "84fa83b8efce4497": [["environment"], "에서 상속됨"],
   "c57cf74f4032f4ac": "환경에서 설정됨",
   "ddc3377ea8cd893d": "기본 제공 기본값",
@@ -20290,6 +20297,7 @@
   "a2facd1f4f8dfd32": ["Could not load ", ["tab"], ". Reopen Settings to retry."],
   "88868e81675da7ec": ["Loading ", ["tab"], "…"],
   "d11beda88dc3fc1a": "MCP servers",
+  "4ebad3a0708124a9": "스킬",
   "0fae1d14d439e85f": ["Paste the full workspace invitation link from ", ["origin"], "."],
   "7b024c59f1bf942c": "Could not send a verification code.",
   "c7ccdb671a1ea2d0": "Could not join this workspace.",
@@ -20308,6 +20316,7 @@
   "8aef3104022be307": "Join workspace",
   "7f38bdb43a0ee2a9": "Resend code",
   "ba9f4dde57daa8a5": "Security",
+  "6456392ed09480d8": "Could not sign out of T3 Code. Try again.",
   "b9ffed6cd6a28aed": [["label"], " 계정 및 토큰"],
   "867dca6444e71536": [["label"], " 자격 증명"],
   "02c2801b9dccd002": "모든 로컬 파일 커밋하지 않은 변경 사항 편집된 추적 파일 무시된 env 빌드 출력 정리",
@@ -22159,6 +22168,17 @@
     "."
   ],
   "5968f1bfef69748f": "Workspace tools unavailable",
+  "2d5ab12c1abba813": ["설치됨 ", ["count"], "개"],
+  "a82abe0054a3c83b": ["개인 ", ["personal"], "개 · 공유 ", ["shared"], "개"],
+  "0f8bf9c96f5dc5c4": ["활성 ", ["count"], "개"],
+  "312c1987622828e4": [
+    "설정 → 도구에서 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "의 앱, 계정 및 연결을 관리하세요."
+  ],
   "e2564071fd4217cc": "Healthy",
   "1e5db93df3b09feb": "Selected groups",
   "ca37ff238680e082": "Only creator",
@@ -23024,22 +23044,5 @@
   ],
   "1d39176684bf17b3": "스킬 지침을 삽입하지 못했습니다. 완전하고 읽을 수 있는 로컬 스킬 파일을 선택하세요.",
   "215ec8bfe5df602c": "스킬 지침을 아직 이 메시지에 삽입하는 중입니다.",
-  "3f03e263cdc77407": "초안에 표시되면 다시 보내세요.",
-  "9202658afc17a39b": "스킬을 찾을 수 없습니다.",
-  "de88cb3f900fc872": "스킬을 관리하려면 연결된 환경 또는 체크아웃 하나를 선택하세요.",
-  "56b74515b80d312a": "스킬 검색",
-  "307e489907572000": "미리보기 일부만 표시됨",
-  "b35f3e01cce70c76": "재설정",
-  "4ebad3a0708124a9": "스킬",
-  "2d5ab12c1abba813": ["설치됨 ", ["count"], "개"],
-  "a82abe0054a3c83b": ["개인 ", ["personal"], "개 · 공유 ", ["shared"], "개"],
-  "0f8bf9c96f5dc5c4": ["활성 ", ["count"], "개"],
-  "312c1987622828e4": [
-    "설정 → 도구에서 ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "의 앱, 계정 및 연결을 관리하세요."
-  ]
+  "3f03e263cdc77407": "초안에 표시되면 다시 보내세요."
 }

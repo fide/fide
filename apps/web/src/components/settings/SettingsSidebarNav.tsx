@@ -56,6 +56,7 @@ import {
   SidebarMenuItem,
   SidebarInput,
 } from "../ui/sidebar";
+import { useFideCloud } from "../../fide/useFideCloud";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
@@ -566,18 +567,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="max-md:hidden">
-        {window.desktopBridge && window.location.protocol === "t3code:" ? (
-          <Suspense fallback={null}>
-            <FideDesktopAccount />
-          </Suspense>
-        ) : null}
-        <Suspense fallback={null}>
-          <T3ConnectSidebarSignIn />
-        </Suspense>
-        <Suspense fallback={null}>
-          <T3ConnectSidebarAvatar />
-        </Suspense>
+        <SettingsAccountControls />
       </SidebarFooter>
     </nav>
+  );
+}
+
+function SettingsAccountControls() {
+  const { configured } = useFideCloud();
+  return (
+    <>
+      {configured || (window.desktopBridge && window.location.protocol === "t3code:") ? (
+        <Suspense fallback={null}>
+          <FideDesktopAccount />
+        </Suspense>
+      ) : null}
+      {!configured ? (
+        <>
+          <Suspense fallback={null}>
+            <T3ConnectSidebarSignIn />
+          </Suspense>
+          <Suspense fallback={null}>
+            <T3ConnectSidebarAvatar />
+          </Suspense>
+        </>
+      ) : null}
+    </>
   );
 }

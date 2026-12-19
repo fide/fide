@@ -10,7 +10,7 @@ import {
   fideApi,
   fideErrorMessage,
 } from "./workspaceApi";
-import { useFideCloud } from "./FideCloudProvider";
+import { useFideCloud } from "./useFideCloud";
 import { SettingsRow, SettingsSection, WorkspaceAction } from "./WorkspaceLayout";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";

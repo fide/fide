@@ -1,5 +1,5 @@
 import { msg, getMessages } from "gt-react";
-import { fideOrigin } from "../FideCloudProvider";
+import { fideOrigin } from "../fideConfig";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 

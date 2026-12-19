@@ -1,7 +1,7 @@
 import { Var, useMessages, msg, mSource, useGT, T } from "gt-react";
 import { useGatewayAtoms } from "./gatewayQueries";
 import type { FideWorkspace } from "../workspaceApi";
-import { useFideCloud } from "../FideCloudProvider";
+import { useFideCloud } from "../useFideCloud";
 
 import { GlobeIcon, KeyRoundIcon, PlayIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";

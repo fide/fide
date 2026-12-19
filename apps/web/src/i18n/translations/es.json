@@ -8773,7 +8773,8 @@
   "95f022c48452dc26": "Error de eliminación desconocido de IndexedDB",
   "209af684ae725118": "Error de cursor desconocido de IndexedDB",
   "3d972ff4e82a7a4a": "El almacenamiento seguro del escritorio no está disponible en este contexto del sistema.",
-  "f5416717675d12c3": "Linked",
+  "d0c7c1c98bb325b1": "Manage Fide account",
+  "ba78bf2ec43ec91b": "Manage T3 account",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -9214,6 +9215,7 @@
   "857a246a038cdef7": "El proyecto no apareció en la app de escritorio.",
   "408c27891222a45e": [["organization"], " desactivó los datos de uso del producto."],
   "004b2b37fbbf025e": ["Gestionado por ", ["organization"], "."],
+  "9202658afc17a39b": "No se encontraron habilidades.",
   "32fc030f2962f0cf": "Conéctate a este servidor para comprobar las versiones.",
   "14cba9a2080ebbc9": "Este servidor no permite consultas al registro. Actualízalo antes de cambiar de canal.",
   "5d381e48fec89417": "No se pudo comprobar el registro npm de este entorno. Revisa la conexión y los ajustes del registro.",
@@ -9624,6 +9626,8 @@
   "f7801b67d901b54d": "Archivos y carpetas",
   "a1959ad320a84f28": "Comandos",
   "3625049ca3119da9": "Skills",
+  "de88cb3f900fc872": "Selecciona un entorno conectado o una copia de trabajo para gestionar las habilidades.",
+  "56b74515b80d312a": "Buscar habilidades",
   "8f8e68974908693e": "App",
   "1d6a28301430f480": "Skill de la app",
   "5dbdd54325665f31": "Repo",
@@ -10342,6 +10346,7 @@
   "05815aeb9e23e98e": ["Actualizar el estado del proveedor ", ["provider"]],
   "c275e5918cdc607e": "Actualizando...",
   "91d4bb5c268624f3": "Actualizar",
+  "307e489907572000": "Vista previa truncada",
   "26138075430fb558": ["Descartar el error del proveedor ", ["provider"]],
   "03535c54a4d73230": ["Descartar la advertencia del proveedor ", ["provider"]],
   "b929b38be4ab615e": ["Descartar el aviso de ", ["provider"], " listo"],
@@ -12447,8 +12452,11 @@
   "b0e67819483ba238": "No se pudo copiar la mención",
   "95acc5776c80a51d": "Abre un chat para este proyecto y vuelve a intentarlo.",
   "da538f16f19de0d3": "Cargando…",
-  "197cea22cd1da496": "Signing out…",
   "a64225fa71e01941": "Sign out of Fide",
+  "08536b215c9be29a": "Sign out of T3 Code",
+  "c06a71a77f4674d4": "Sign out of Fide?",
+  "ac761f7826a17332": "Sign out of T3 Code?",
+  "86a99c2fdac34df7": "Manage",
   "24d18b9255dd3a99": "Workspace name",
   "4a60f865b23293c1": ["Buscar archivos de ", ["projectName"]],
   "2a318dcf1e4415f9": [["error"], " Haz clic para reintentarlo."],
@@ -16030,11 +16038,9 @@
   "b9a29a7513949379": "Los comandos de terminal pueden leer o modificar archivos según los permisos de la cuenta del servidor.",
   "cd904b1454c70227": "Este cliente puede cambiar quién puede emitir credenciales de emparejamiento.",
   "83415d81aad5dbb9": "Creando…",
-  "045103ced165f7a8": "Shared workspaces",
   "db1fac633a1824c8": "Workspaces",
   "7ec0efd4559beb17": "Create workspace…",
   "8bd7fdc62d736714": "Join workspace…",
-  "954cff59fc178e8c": "Application settings",
   "94981899eeca6216": "Sign in with Fide",
   "ffbea3a2c806a809": "Approve in your browser only if the codes match.",
   "dc411333f2549259": "Open browser again",
@@ -21298,6 +21304,7 @@
   "3e5dfaef8d5cc08a": "Anulado para este proyecto",
   "d8e7674da43f3186": "Heredado del t3.json del repositorio",
   "c4477849dc0359c1": "Heredado del entorno",
+  "b35f3e01cce70c76": "Restablecer",
   "84fa83b8efce4497": ["Heredado de ", ["environment"]],
   "c57cf74f4032f4ac": "Definido en el entorno",
   "ddc3377ea8cd893d": "Valor predeterminado integrado",
@@ -21328,6 +21335,7 @@
   "a2facd1f4f8dfd32": ["Could not load ", ["tab"], ". Reopen Settings to retry."],
   "88868e81675da7ec": ["Loading ", ["tab"], "…"],
   "d11beda88dc3fc1a": "MCP servers",
+  "4ebad3a0708124a9": "Skills",
   "0fae1d14d439e85f": ["Paste the full workspace invitation link from ", ["origin"], "."],
   "7b024c59f1bf942c": "Could not send a verification code.",
   "c7ccdb671a1ea2d0": "Could not join this workspace.",
@@ -21346,6 +21354,7 @@
   "8aef3104022be307": "Join workspace",
   "7f38bdb43a0ee2a9": "Resend code",
   "ba9f4dde57daa8a5": "Security",
+  "6456392ed09480d8": "Could not sign out of T3 Code. Try again.",
   "b9ffed6cd6a28aed": ["Cuentas y token de ", ["label"]],
   "867dca6444e71536": ["Credenciales de ", ["label"]],
   "02c2801b9dccd002": "cualquier archivos locales cambios sin commit archivos con seguimiento editados ignorados env salida de compilación limpieza",
@@ -23322,6 +23331,17 @@
     "."
   ],
   "5968f1bfef69748f": "Workspace tools unavailable",
+  "2d5ab12c1abba813": [["count"], " instaladas"],
+  "a82abe0054a3c83b": [["personal"], " personales · ", ["shared"], " compartidas"],
+  "0f8bf9c96f5dc5c4": [["count"], " activas"],
+  "312c1987622828e4": [
+    "Gestiona las aplicaciones, cuentas y conexiones de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en Configuración → Herramientas."
+  ],
   "e2564071fd4217cc": "Healthy",
   "1e5db93df3b09feb": "Selected groups",
   "ca37ff238680e082": "Only creator",
@@ -24250,22 +24270,5 @@
   ],
   "1d39176684bf17b3": "No se pudieron insertar las instrucciones de la habilidad. Elige un archivo de habilidad local completo y legible.",
   "215ec8bfe5df602c": "Aún se están insertando las instrucciones de la habilidad en este mensaje.",
-  "3f03e263cdc77407": "Vuelve a enviar cuando aparezcan en el borrador.",
-  "9202658afc17a39b": "No se encontraron habilidades.",
-  "de88cb3f900fc872": "Selecciona un entorno conectado o una copia de trabajo para gestionar las habilidades.",
-  "56b74515b80d312a": "Buscar habilidades",
-  "307e489907572000": "Vista previa truncada",
-  "b35f3e01cce70c76": "Restablecer",
-  "4ebad3a0708124a9": "Skills",
-  "2d5ab12c1abba813": [["count"], " instaladas"],
-  "a82abe0054a3c83b": [["personal"], " personales · ", ["shared"], " compartidas"],
-  "0f8bf9c96f5dc5c4": [["count"], " activas"],
-  "312c1987622828e4": [
-    "Gestiona las aplicaciones, cuentas y conexiones de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " en Configuración → Herramientas."
-  ]
+  "3f03e263cdc77407": "Vuelve a enviar cuando aparezcan en el borrador."
 }

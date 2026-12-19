@@ -6,7 +6,7 @@ import { SettingsPageContainer } from "~/components/settings/settingsLayout";
 import { SettingsScopeSentence } from "~/components/settings/SettingsScopeSentence";
 import { Button } from "~/components/ui/button";
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
-import { useFideCloud } from "./FideCloudProvider";
+import { useFideCloud } from "./useFideCloud";
 import { SkillsPanel } from "./SkillsPanel";
 import { FideWorkspaceSelector } from "./FideAccountMenu";
 

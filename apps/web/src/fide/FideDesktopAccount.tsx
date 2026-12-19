@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { Button } from "~/components/ui/button";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { FideWorkspaceSelector } from "./FideAccountMenu";
-import { useFideCloud } from "./FideCloudProvider";
+import { useFideCloud } from "./useFideCloud";
 import { useFideDesktopSignIn } from "./useFideDesktopSignIn";
 
 export default function FideDesktopAccount() {
@@ -23,7 +23,6 @@ export default function FideDesktopAccount() {
 function Account() {
   const gt = useGT();
   const { session } = useFideCloud();
-  const { approval, busy, error, start, cancel, openBrowser } = useFideDesktopSignIn();
 
   const { refetch, expiresAt } = session;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh the account indicator when the session reaches its expiry
@@ -36,12 +35,22 @@ function Account() {
   }, [expiresAt, refetch]);
 
   return (
-    <div className="grid gap-1 text-xs">
-      {session.user ? (
-        <div className="min-w-0 [--workspace-titlebar-content-left:0px]">
-          <FideWorkspaceSelector onBackdrop={false} />
-        </div>
-      ) : approval ? (
+    <div className="grid grid-cols-1 gap-1 text-xs">
+      <FideWorkspaceSelector onBackdrop={false} fullWidth />
+      {session.error ? (
+        <p className="px-2 text-destructive" role="alert">{gt`Could not load the Fide session.`}</p>
+      ) : null}
+    </div>
+  );
+}
+
+export function FideAccountSignIn() {
+  const gt = useGT();
+  const { session } = useFideCloud();
+  const { approval, busy, error, start, cancel, openBrowser } = useFideDesktopSignIn();
+  return (
+    <div className="grid grid-cols-1 gap-1 text-xs">
+      {approval ? (
         <div className="grid gap-2 p-2 text-center">
           <p role="status">
             <T>Approve in your browser only if the codes match.</T>

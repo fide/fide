@@ -1,21 +1,21 @@
-import {
-  ConvexProviderWithAuth,
-  ConvexReactClient,
-  useConvexAuth,
-  useMutation,
-  useQuery,
-} from "convex/react";
+import { ConvexProviderWithAuth, useConvexAuth, useMutation, useQuery } from "convex/react";
 
-import { createContext, Suspense, type ReactNode, use, useEffect, useState } from "react";
+import { Suspense, type ReactNode, useEffect, useState } from "react";
 
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
+import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { ClerkProfile, T3Account, T3AccountMenu, WorkspaceTools } from "./managementComponents";
 import { GatewayTools } from "./gateway/lazyGatewayTools";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { createDesktopAuth } from "./desktopAuth";
+import { singletonAuth, singletonConvex, type DesktopAuthClient } from "./fideClients";
+import { fideOrigin } from "./fideConfig";
+import {
+  FideCloudContext,
+  type FideCloudContextValue,
+  type FideSessionState,
+} from "./useFideCloud";
 import { fideApi, type FideWorkspace } from "./workspaceApi";
 import { readLastWorkspaceId, resolveActiveWorkspace, writeLastWorkspaceId } from "./workspaceUrl";
-
-type DesktopAuthClient = ReturnType<typeof createDesktopAuth>;
 
 function isFideDesktopRuntime(): boolean {
   return (
@@ -23,84 +23,6 @@ function isFideDesktopRuntime(): boolean {
     Boolean(window.desktopBridge) &&
     (window.location.protocol === "t3code:" || window.location.protocol === "t3code-dev:")
   );
-}
-
-function parseHttpsUrl(raw: string | undefined): string | null {
-  const trimmed = raw?.trim();
-  if (!trimmed || !URL.canParse(trimmed)) return null;
-  const parsed = new URL(trimmed);
-  return parsed.protocol === "https:" ? parsed.origin : null;
-}
-
-export const fideOrigin = parseHttpsUrl(import.meta.env.VITE_HOSTED_APP_URL);
-const fideConvexUrl = parseHttpsUrl(import.meta.env.VITE_CONVEX_URL);
-
-const singletonAuth: DesktopAuthClient | null = fideOrigin ? createDesktopAuth(fideOrigin) : null;
-const singletonConvex: ConvexReactClient | null = fideConvexUrl
-  ? new ConvexReactClient(fideConvexUrl)
-  : null;
-
-export interface FideSessionUser {
-  readonly id: string;
-  readonly email: string;
-  readonly name: string;
-}
-
-export interface FideSessionState {
-  readonly id: string | null;
-  readonly user: FideSessionUser | null;
-  readonly expiresAt: string | Date | null;
-  readonly isPending: boolean;
-  readonly error: unknown;
-  readonly refetch: () => Promise<unknown>;
-}
-
-export interface FideCloudContextValue {
-  readonly configured: boolean;
-  readonly convexConfigured: boolean;
-  readonly origin: string | null;
-  readonly auth: DesktopAuthClient | null;
-  readonly session: FideSessionState;
-  readonly isAuthenticated: boolean;
-  readonly isAuthLoading: boolean;
-  /** Undefined while loading or signed out; array once signed in and loaded. */
-  readonly workspaces: readonly FideWorkspace[] | undefined;
-  readonly workspace: FideWorkspace | null;
-  readonly selectWorkspace: (publicId: string) => void;
-  readonly createWorkspace: (name: string) => Promise<{ publicId: string; slug: string }>;
-  readonly signOut: () => Promise<{ error?: unknown }>;
-}
-
-const EMPTY_SESSION: FideSessionState = {
-  id: null,
-  user: null,
-  expiresAt: null,
-  isPending: false,
-  error: null,
-  refetch: async () => undefined,
-};
-
-const DEFAULT_CONTEXT: FideCloudContextValue = {
-  configured: false,
-  convexConfigured: false,
-  origin: null,
-  auth: null,
-  session: EMPTY_SESSION,
-  isAuthenticated: false,
-  isAuthLoading: false,
-  workspaces: undefined,
-  workspace: null,
-  selectWorkspace: () => {},
-  createWorkspace: async () => {
-    throw new Error("Fide Cloud is not configured.");
-  },
-  signOut: async () => ({}),
-};
-
-const FideCloudContext = createContext<FideCloudContextValue>(DEFAULT_CONTEXT);
-
-export function useFideCloud(): FideCloudContextValue {
-  return use(FideCloudContext);
 }
 
 function useFideBetterAuthForConvex() {
@@ -208,6 +130,23 @@ function FideWorkspaceBridgeInner({
     error: rawSession.error,
     refetch: rawSession.refetch,
   };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Warm the menu immediately and schedule the heavier account modules outside startup.
+  useEffect(() => {
+    if (!hasCloudPublicConfig()) return;
+    void T3AccountMenu.preload?.();
+    const idle = window.requestIdleCallback(() => {
+      void T3Account.preload?.();
+      void ClerkProfile.preload?.();
+    });
+    return () => window.cancelIdleCallback(idle);
+  }, []);
+
+  const hasWorkspace = Boolean(session.id && workspace);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load the tools summary alongside the gateway subscriptions.
+  useEffect(() => {
+    if (hasWorkspace) void WorkspaceTools.preload?.();
+  }, [hasWorkspace]);
 
   const value: FideCloudContextValue = {
     configured: true,

@@ -1,4 +1,4 @@
-import { useFideCloud } from "../FideCloudProvider";
+import { useFideCloud } from "../useFideCloud";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

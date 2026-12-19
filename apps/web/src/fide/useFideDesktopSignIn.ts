@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ensureLocalApi } from "~/localApi";
 import { approvalUrl, confirmationCode } from "./approval";
-import { useFideCloud } from "./FideCloudProvider";
+import { useFideCloud } from "./useFideCloud";
 
 export interface FideApprovalState {
   readonly code: string;

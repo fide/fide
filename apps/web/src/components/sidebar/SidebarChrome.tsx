@@ -45,7 +45,7 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { FideWorkspaceSelector } from "~/fide/FideAccountMenu";
-import { useFideCloud } from "~/fide/FideCloudProvider";
+import { useFideCloud } from "~/fide/useFideCloud";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
