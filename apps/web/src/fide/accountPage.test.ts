@@ -12,7 +12,7 @@ it.each(["t3-profile", "t3-security", "t3-connect", "t3-chat", "mobile-clients"]
 );
 
 it("clears workspace edits on switch without resetting the Fide profile", () => {
-  for (const page of ["members", "details"] as const) {
+  for (const page of ["members", "details", "tools"] as const) {
     const original = accountPageScope(page, "session", "alpha", "user");
     expect(original.fide).toBe(true);
     expect(accountPageScope(page, "session", "alpha", null)).toEqual(original);

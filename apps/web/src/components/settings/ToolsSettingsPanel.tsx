@@ -53,7 +53,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { useMcpServerDialog } from "./McpServerDialog";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
   classifyMcpServerGroup,
@@ -90,11 +90,9 @@ export function ToolsSettingsPanel() {
   const { environment } = useSettingsScope();
   if (environment === null) {
     return (
-      <SettingsPageContainer>
-        <SettingsSection id="mcp-servers" title={gt`MCP servers`}>
-          {null}
-        </SettingsSection>
-      </SettingsPageContainer>
+      <SettingsSection id="mcp-servers" title={gt`MCP servers`}>
+        {null}
+      </SettingsSection>
     );
   }
   return (
@@ -181,7 +179,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
 
   return (
-    <SettingsPageContainer>
+    <>
       {canManage && settings && failures.length > 0 ? (
         <SettingsSection id="mcp-failures" title={gt`Needs attention`}>
           {failures.map(
@@ -396,7 +394,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         </FoldedSettingsSection>
       ) : null}
       {servers.dialog}
-    </SettingsPageContainer>
+    </>
   );
 }
 

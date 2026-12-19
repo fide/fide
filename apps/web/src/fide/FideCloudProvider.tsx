@@ -1,10 +1,11 @@
 import { ConvexProviderWithAuth, useConvexAuth, useMutation, useQuery } from "convex/react";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { Suspense, type ReactNode, useEffect, useState } from "react";
 
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { ClerkProfile, T3Account, T3AccountMenu } from "./managementComponents";
+import { ClerkProfile, T3Account, T3AccountMenu, WorkspaceTools } from "./managementComponents";
+import { GatewayTools } from "./gateway/lazyGatewayTools";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { singletonAuth, singletonConvex, type DesktopAuthClient } from "./fideClients";
 import { fideOrigin } from "./fideConfig";
@@ -141,6 +142,12 @@ function FideWorkspaceBridgeInner({
     return () => window.cancelIdleCallback(idle);
   }, []);
 
+  const hasWorkspace = Boolean(session.id && workspace);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load the tools summary alongside the gateway subscriptions.
+  useEffect(() => {
+    if (hasWorkspace) void WorkspaceTools.preload?.();
+  }, [hasWorkspace]);
+
   const value: FideCloudContextValue = {
     configured: true,
     convexConfigured,
@@ -165,6 +172,13 @@ function FideWorkspaceBridgeInner({
           fallback={null}
         >
           <FideManagementPrefetch workspace={workspace} />
+        </RenderErrorBoundary>
+      ) : null}
+      {session.id && workspace ? (
+        <RenderErrorBoundary resetKeys={[session.id, workspace.publicId]} fallback={null}>
+          <Suspense fallback={null}>
+            <GatewayTools workspace={workspace} />
+          </Suspense>
         </RenderErrorBoundary>
       ) : null}
     </FideCloudContext>

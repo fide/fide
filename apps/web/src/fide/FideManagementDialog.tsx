@@ -7,6 +7,7 @@ import {
   PlusIcon,
   UserPlusIcon,
   UsersIcon,
+  WrenchIcon,
 } from "lucide-react";
 import { useQuery } from "convex/react";
 import { AppleIcon, GitHubIcon, GoogleIcon } from "~/components/Icons";
@@ -31,7 +32,7 @@ import {
   type AddWorkspacePage,
   type AccountPage,
 } from "./accountPage";
-import { T3Account } from "./managementComponents";
+import { T3Account, WorkspaceTools } from "./managementComponents";
 import type { T3AccountState } from "./T3Account";
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
 import { Dialog, DialogPopup, DialogDescription, DialogTitle } from "~/components/ui/dialog";
@@ -222,6 +223,7 @@ function FideManagement({
     { id: "account", label: "Profile", icon: <CircleUserIcon /> },
     { id: "details", label: "Workspace details", icon: <LayersIcon /> },
     { id: "members", label: "Members", icon: <UsersIcon /> },
+    { id: "tools", label: "Tools", icon: <WrenchIcon /> },
   ] as const;
   const [page, setPage] = useState<AccountPage>(initialPage);
   const scope = accountPageScope(page, session.id, workspace?.publicId, t3?.userId);
@@ -391,6 +393,8 @@ function FideManagement({
                 onClose={() => setPage("account")}
                 onCreated={() => setPage("details")}
               />
+            ) : page === "tools" ? (
+              <WorkspaceTools workspace={workspace} onClose={onClose} />
             ) : page === "members" ? (
               <WorkspaceMembers workspace={workspace} />
             ) : (
