@@ -1005,7 +1005,8 @@ interface EditableFileSurfaceProps {
   projectId?: ProjectId | undefined;
   cwd: string;
   relativePath: string;
-  composerDraftTarget: ScopedThreadRef | DraftId;
+  /** Outside a chat, the editor has no review comments or quote destination. */
+  composerDraftTarget: ScopedThreadRef | DraftId | null;
   contents: string;
   resolvedTheme: "light" | "dark";
   revealRequestId: number;
@@ -1020,7 +1021,7 @@ interface FileSelectionOverride {
   range: SelectedLineRange | null;
 }
 
-function EditableFileSurface({
+export function EditableFileSurface({
   environmentId,
   projectId,
   cwd,
@@ -1040,9 +1041,10 @@ function EditableFileSurface({
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
   const promptCommentIds = new Set(
-    useComposerDraftStore(
-      (store) =>
-        store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
+    useComposerDraftStore((store) =>
+      composerDraftTarget === null
+        ? EMPTY_REVIEW_COMMENTS
+        : (store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS),
     ).map((comment) => comment.id),
   );
   const [lineAnnotations, setLineAnnotations] = useState<FileCommentLineAnnotation[]>([]);
@@ -1118,7 +1120,7 @@ function EditableFileSurface({
     setEditedContents(nextContents);
     setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
     changeFileSaveSession(saveTarget, nextContents);
-    if (!nextLineAnnotations) return;
+    if (!nextLineAnnotations || composerDraftTarget === null) return;
     const remapped = remapFileCommentAnnotations(nextLineAnnotations);
     // The editor hands back the array it was given until an edit moves an annotation.
     setLineAnnotations((current) => (current === nextLineAnnotations ? current : remapped));
@@ -1141,6 +1143,7 @@ function EditableFileSurface({
   };
 
   const removeAnnotationEntry = (entryId: string) => {
+    if (composerDraftTarget === null) return;
     setSelectedRange(null);
     removeReviewComment(composerDraftTarget, entryId);
     setLineAnnotations((current) => {
@@ -1155,6 +1158,7 @@ function EditableFileSurface({
     editorRef.current?.getText() ?? editedContents ?? externalFile.contents;
 
   const submitAnnotationEntry = (entryId: string, text: string) => {
+    if (composerDraftTarget === null) return;
     setSelectedRange(null);
     const entry = lineAnnotations
       .flatMap((annotation) => annotation.metadata.entries)
@@ -1187,6 +1191,7 @@ function EditableFileSurface({
   };
 
   const quoteAnnotationEntry = (entryId: string, text: string) => {
+    if (composerDraftTarget === null) return;
     if (text.trim().length > 0) {
       submitAnnotationEntry(entryId, text);
       return;
@@ -1219,6 +1224,7 @@ function EditableFileSurface({
   };
 
   const beginComment = (range: SelectedLineRange) => {
+    if (composerDraftTarget === null) return;
     editorRef.current?.setSelections([]);
     editorRef.current?.blur();
     clearFileEditorNativeSelection(surfaceRef.current);
@@ -1303,6 +1309,7 @@ function EditableFileSurface({
     return placement ? { range, placement } : null;
   };
   const quoteSelectedRange = ({ startLine, endLine }: FileLineSelectionRange) => {
+    if (composerDraftTarget === null) return;
     addReviewComment(
       composerDraftTarget,
       buildFileReviewComment({
@@ -1363,8 +1370,8 @@ function EditableFileSurface({
             onEditChange={handleEditChange}
             options={{
               disableFileHeader: true,
-              enableGutterUtility: !hasOpenCommentForm,
-              enableLineSelection: !hasOpenCommentForm,
+              enableGutterUtility: composerDraftTarget !== null && !hasOpenCommentForm,
+              enableLineSelection: composerDraftTarget !== null && !hasOpenCommentForm,
               onGutterUtilityClick: setSelectedRange,
               onLineSelectionChange: setSelectedRange,
               onLineSelectionEnd: handleLineSelectionEnd,
@@ -1423,16 +1430,18 @@ function EditableFileSurface({
             className="min-h-full"
           />
         </Virtualizer>
-        <FileSelectionToolbar
-          container={scrollContainer}
-          disabled={hasOpenCommentForm}
-          resetKey={`${externalFile.cacheKey}:${selectionDismissRevision}`}
-          watchKeyboard
-          toolbarElementRef={toolbarElementRef}
-          resolveSelection={resolveEditorSelection}
-          onQuote={quoteSelectedRange}
-          onComment={commentSelectedRange}
-        />
+        {composerDraftTarget !== null && (
+          <FileSelectionToolbar
+            container={scrollContainer}
+            disabled={hasOpenCommentForm}
+            resetKey={`${externalFile.cacheKey}:${selectionDismissRevision}`}
+            watchKeyboard
+            toolbarElementRef={toolbarElementRef}
+            resolveSelection={resolveEditorSelection}
+            onQuote={quoteSelectedRange}
+            onComment={commentSelectedRange}
+          />
+        )}
       </div>
     </EditProvider>
   );

@@ -133,7 +133,14 @@ describe("file save sessions", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(h.reportFailure).toHaveBeenCalledTimes(2);
     expect(h.reportFailure).toHaveBeenLastCalledWith(target, failure, expect.any(Function));
-    expect(h.onPendingChange).toHaveBeenLastCalledWith("file.txt", true);
+    expect(h.onPendingChange).toHaveBeenLastCalledWith("file.txt", true, true);
+    const second = vi.fn();
+    h.sessions.acquire(target, second);
+    expect(second).toHaveBeenLastCalledWith("file.txt", true, true);
+    h.sessions.change(target, "abc");
+    expect(second).toHaveBeenLastCalledWith("file.txt", true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(second).toHaveBeenLastCalledWith("file.txt", false);
   });
 
   it("keeps edits pending while unwritable and resumes them when access returns", async () => {
