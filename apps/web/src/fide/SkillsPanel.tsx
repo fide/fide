@@ -1,15 +1,12 @@
 import { useToolsFilter } from "./ToolsFilters";
 import { ToolsLoading } from "./ToolsLoading";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthSettingsWriteScope,
-  resolveEnvironmentMachineKind,
-  isManagedSettingPath,
-  type EnvironmentId,
-  type AgentToolsSkill,
-  type ProjectId,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import type { AgentToolsSkill } from "@t3tools/contracts/agentTools";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { useMessages } from "gt-react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { skillHash } from "./gateway/gatewayTabs";

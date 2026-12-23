@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderIcon } from "lucide-react";
-import type { EnvironmentId, ProjectId, ServerSettings } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { useSettingsScope } from "~/components/settings/SettingsScopeContext";
 import { settingsScopeEnvironmentLabel } from "~/components/settings/settingsScopeAxis";
@@ -71,14 +72,7 @@ export function ProjectAccess({ clients, clientsRefreshing, ...props }: Props) {
   const current = inspectAssignment(config.settings, name, url);
   if (current === null) return <span>Custom settings</span>;
   if (current === "disabled") return <span>Off · Enable it below</span>;
-  if (current === "all")
-    return (
-      <OnForAll
-        name={name}
-        environmentId={environment.environmentId}
-        gatewayEnabled={config.settings.mcpGatewayEnabled}
-      />
-    );
+  if (current === "all") return <OnForAll name={name} environmentId={environment.environmentId} />;
   return (
     <ProjectSwitch
       key={JSON.stringify([environment.environmentId, ids])}
@@ -105,18 +99,8 @@ export function statusProblem(stateLabel: string) {
   return stateLabel === "Signed out" ? "Sign in needed" : stateLabel;
 }
 
-export function OnForAll({
-  name,
-  environmentId,
-  gatewayEnabled,
-}: {
-  name: string;
-  environmentId: EnvironmentId;
-  gatewayEnabled: boolean;
-}) {
-  const problem = statusProblem(
-    useServerStatus(name, environmentId, "all", gatewayEnabled).stateLabel,
-  );
+export function OnForAll({ name, environmentId }: { name: string; environmentId: EnvironmentId }) {
+  const problem = statusProblem(useServerStatus(name, environmentId, "all").stateLabel);
   return (
     <span className="flex flex-col gap-1">
       <span>On for all projects</span>
@@ -150,7 +134,7 @@ export function ProjectSwitch({
   /** Unmounting mid-change cancels it, so a dialog can hold its own actions until it ends. */
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { connection, current, environmentId, label } = target;
+  const { connection, current, environmentId } = target;
   const [draft, setDraft] = useState<AssignmentDraft>();
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -207,17 +191,13 @@ export function ProjectSwitch({
     return run(next);
   });
   const toggle = async (enabled: boolean) => {
-    const warnings = [
-      enabled && connection === "full"
-        ? `Give agents in ${projectName} Full access? They can use every app you can use, including apps you add later.`
-        : "",
-      resolve(change(enabled), false).gatewayOff
-        ? `This also turns on T3’s MCP gateway for all projects on ${label}.`
-        : "",
-    ].filter(Boolean);
     if (
-      warnings.length &&
-      !(await ensureLocalApi().dialogs.confirm(warnings.join("\n"), { initialFocus: "cancel" }))
+      enabled &&
+      connection === "full" &&
+      !(await ensureLocalApi().dialogs.confirm(
+        `Give agents in ${projectName} Full access? They can use every app you can use, including apps you add later.`,
+        { initialFocus: "cancel" },
+      ))
     )
       return;
     await apply(enabled);
@@ -321,12 +301,7 @@ function AssignedProjects(props: Omit<Props, "clients" | "clientsRefreshing">) {
     ];
   });
   const here = active.find(({ env }) => env.environmentId === environment?.environmentId);
-  const { stateLabel } = useServerStatus(
-    name,
-    here?.env.environmentId,
-    here?.selection,
-    here?.env.serverConfig?.settings.mcpGatewayEnabled === true,
-  );
+  const { stateLabel } = useServerStatus(name, here?.env.environmentId, here?.selection);
   const [shown, ...more] = assignedProjects(
     active,
     groups,

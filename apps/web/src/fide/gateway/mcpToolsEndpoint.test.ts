@@ -1,4 +1,4 @@
-import type { McpHttpTransport } from "@t3tools/contracts";
+import type { McpHttpTransport } from "@t3tools/contracts/agentTools";
 import { expect, it } from "vite-plus/test";
 import { mcpAppUrl, mcpToolsEndpoint } from "./mcpToolsEndpoint";
 

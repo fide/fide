@@ -1,11 +1,10 @@
-import {
-  AuthSettingsWriteScope,
-  isManagedSettingPath,
-  type EnvironmentId,
-  type ServerSettings,
-} from "@t3tools/contracts";
-import { Effect, Schedule } from "effect";
-import { AtomRegistry } from "effect/reactivity";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react";
 import { useContext } from "react";
@@ -49,7 +48,6 @@ export function useServerStatus(
   name: string,
   environmentId: EnvironmentId | undefined,
   before: Selection | undefined,
-  gatewayEnabled: boolean,
 ) {
   const hasAssignment = before === "all" || !!before?.length;
   const first = before === "all" ? undefined : before?.[0];
@@ -64,8 +62,9 @@ export function useServerStatus(
   );
   const server = status.data?.servers.find((server) => server.name === name);
   const signIn = server?.signIn;
+  const gatewayEnabled = status.data?.enabled ?? true;
   const stateLabel = assignmentStatus(hasAssignment, gatewayEnabled, server, status.isPending);
-  return { status, signIn, stateLabel, first };
+  return { status, signIn, stateLabel, first, gatewayEnabled };
 }
 
 /** Saves one server's projects on one environment and signs it in. Shared by the dialog and the row switch. */
@@ -108,19 +107,13 @@ export function useEnvironmentAssignment({
   const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
 
   const hasAssignment = before === "all" || before.length > 0;
-  const { status, signIn, stateLabel, first } = useServerStatus(
-    name,
-    environmentId,
-    before,
-    settings.mcpGatewayEnabled,
-  );
+  const { status, signIn, stateLabel, first } = useServerStatus(name, environmentId, before);
   function resolve(draft: AssignmentDraft | undefined, busy: boolean) {
     const selection = draft?.selection ?? current;
     const saved = draft?.saved ?? false;
     const all = selection === "all";
     const projectIds = all ? [] : selection;
     const removing = !all && !projectIds.length;
-    const gatewayOff = !settings.mcpGatewayEnabled && !removing;
     const changed = !sameAssignment(before, selection);
     const needsApproval = !removing && (!hasAssignment || signIn === "signed-out" || saved);
     const patch = assignmentPatch(settings, name, url, before, selection);
@@ -128,7 +121,6 @@ export function useEnvironmentAssignment({
       (id) => `projectSettingsOverrides.${id}.mcpServers.${name}`,
     );
     if (patch.mcpServers) paths.push(`mcpServers.${name}`);
-    if (gatewayOff) paths.push("mcpGatewayEnabled");
     const blocked =
       !canSignIn || !canWrite
         ? "You need permission to manage servers and settings on this environment."
@@ -155,7 +147,6 @@ export function useEnvironmentAssignment({
       all,
       projectIds,
       removing,
-      gatewayOff,
       changed,
       needsApproval,
       patch,
@@ -176,7 +167,6 @@ export function useEnvironmentAssignment({
       saved,
       projectIds,
       removing,
-      gatewayOff,
       changed,
       needsApproval,
       patch,
@@ -190,7 +180,7 @@ export function useEnvironmentAssignment({
     async function persistSettings() {
       const result = await save({
         environmentId,
-        input: { patch: gatewayOff ? { ...patch, mcpGatewayEnabled: true } : patch },
+        input: { patch },
       });
       if (result._tag === "Failure") {
         throw new Error(formatEnvironmentQueryError(result.cause, m));
@@ -227,7 +217,7 @@ export function useEnvironmentAssignment({
         },
       });
     }
-    if (!saved && (changed || gatewayOff)) await persistSettings();
+    if (!saved && changed) await persistSettings();
     if (!needsApproval) return;
     const pending = { before: selection, selection, confirmed: draft.confirmed, saved: true };
     update(pending);

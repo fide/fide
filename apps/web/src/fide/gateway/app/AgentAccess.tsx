@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProjectId, ServerConfig } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { useState } from "react";
 import type { FideWorkspace } from "../../workspaceApi";
 import type { GatewayConnectedClient, GatewayMcpConnection, GatewayApp } from "../gatewaySchemas";
@@ -41,14 +42,7 @@ export function AgentAccess(props: Props) {
           apps: props.apps,
         }),
   );
-  if (covering)
-    return (
-      <Covered
-        {...covering}
-        environmentId={environmentId}
-        gatewayEnabled={config.settings.mcpGatewayEnabled}
-      />
-    );
+  if (covering) return <Covered {...covering} environmentId={environmentId} />;
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border p-3 text-sm">
       <div className="min-w-0 flex-1 basis-64">
@@ -64,11 +58,7 @@ export function AgentAccess(props: Props) {
         ) : current === "disabled" ? (
           "Turned off. Enable it under MCP servers."
         ) : current === "all" ? (
-          <OnForAll
-            name={name}
-            environmentId={environmentId}
-            gatewayEnabled={config.settings.mcpGatewayEnabled}
-          />
+          <OnForAll name={name} environmentId={environmentId} />
         ) : (
           <ProjectSwitch
             workspace={workspace}
@@ -97,14 +87,10 @@ function Covered({
   label,
   assigned,
   environmentId,
-  gatewayEnabled,
 }: NonNullable<ReturnType<typeof findFideAppServer>> & {
   environmentId: EnvironmentId;
-  gatewayEnabled: boolean;
 }) {
-  const problem = statusProblem(
-    useServerStatus(name, environmentId, assigned, gatewayEnabled).stateLabel,
-  );
+  const problem = statusProblem(useServerStatus(name, environmentId, assigned).stateLabel);
   return problem ? (
     <p role="status" className="text-sm text-warning-foreground">
       Agents here create apps through {label}, but it isn’t ready: {problem}. Review it under MCP

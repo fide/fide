@@ -1,5 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
-import type { AgentMcpServer, McpServerConfig, McpServerTransport } from "@t3tools/contracts";
+import type {
+  AgentMcpServer,
+  McpServerConfig,
+  McpServerTransport,
+} from "@t3tools/contracts/agentTools";
 import { ChevronRightIcon } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { AppRouteModalClose } from "~/components/AppRouteModal";

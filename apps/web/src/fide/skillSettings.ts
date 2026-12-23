@@ -1,19 +1,15 @@
 import { resolveProviderSkillSourceKind } from "@t3tools/client-runtime/providerSkills";
-import type { ServerProviderSkill, ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
 import {
   isHostPath,
   normalizeProjectPathForComparison,
   resolveWorkspaceFilePath,
   workspaceRelativeFilePath,
 } from "@t3tools/shared/path";
-import type {
-  AgentToolsSkill,
-  ProjectId,
-  ProviderDriverKind,
-  ServerProvider,
-  ServerSettings,
-  ServerSettingsPatch,
-} from "@t3tools/contracts";
+import type { AgentToolsSkill } from "@t3tools/contracts/agentTools";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
 
 export function skillPatch(

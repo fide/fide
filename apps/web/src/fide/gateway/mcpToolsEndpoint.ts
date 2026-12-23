@@ -1,4 +1,4 @@
-import type { McpServerTransport } from "@t3tools/contracts";
+import type { McpServerTransport } from "@t3tools/contracts/agentTools";
 import { maskSecrets } from "./maskSecrets";
 
 export interface McpToolsEndpoint {

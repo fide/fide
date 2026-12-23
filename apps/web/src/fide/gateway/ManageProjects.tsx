@@ -1,11 +1,8 @@
 import { useToolsFilter } from "../ToolsFilters";
-import {
-  AuthSettingsWriteScope,
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type ProjectId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { FolderIcon } from "lucide-react";
 import { useEffect, useState, useRef, useImperativeHandle, type Ref } from "react";
@@ -520,18 +517,8 @@ function EnvironmentProjects({
     current,
     before: draft?.before ?? current,
   });
-  const {
-    before,
-    selection,
-    hasAssignment,
-    saved,
-    all,
-    removing,
-    gatewayOff,
-    changed,
-    blocked,
-    confirmAll,
-  } = resolve(draft, busy);
+  const { before, selection, hasAssignment, saved, all, removing, changed, blocked, confirmAll } =
+    resolve(draft, busy);
   useImperativeHandle(ref, () => ({
     save: async (signal) => {
       if (!draft) throw new Error("No pending changes.");
@@ -542,7 +529,7 @@ function EnvironmentProjects({
   const needsAttention = hasAssignment && stateLabel !== "Signed in" && stateLabel !== "Checking…";
   const narrowing = before === "all" && !all && !removing;
   const showControls = draft
-    ? error || blocked || gatewayOff || !changed || narrowing || saved
+    ? error || blocked || !changed || narrowing || saved
     : all || (inScope && (needsAttention || !projectOverrides || blocked));
   if (!showControls || (busy && saved)) return null;
   return (
@@ -551,9 +538,7 @@ function EnvironmentProjects({
         <span className="font-medium">{label}</span>
         {all && <span>Applies to all current and future projects.</span>}
         {narrowing && <span>Future projects won’t get access automatically.</span>}
-        {draft && !changed && !saved && !busy && !error && !gatewayOff && (
-          <span>Save to reconnect.</span>
-        )}
+        {draft && !changed && !saved && !busy && !error && <span>Save to reconnect.</span>}
         {!draft && needsAttention && <span>{stateLabel}</span>}
         {all && !draft && (
           <Button
@@ -565,14 +550,14 @@ function EnvironmentProjects({
             {projectOverrides && ids.size ? "Limit to current projects" : "Remove access"}
           </Button>
         )}
-        {!draft && hasAssignment && (gatewayOff || signIn === "signed-out") && (
+        {!draft && hasAssignment && signIn === "signed-out" && (
           <Button
             disabled={busy || !!blocked}
             variant="outline"
             size="sm"
             onClick={() => update({ before, selection, confirmed: false, saved: false })}
           >
-            {gatewayOff ? "Enable gateway" : "Reconnect"}
+            Reconnect
           </Button>
         )}
       </div>
@@ -586,9 +571,6 @@ function EnvironmentProjects({
           />
           Give Full access to every current and future project on {label}.
         </label>
-      )}
-      {draft && gatewayOff && (
-        <p>Saving also turns on T3’s MCP gateway for all projects on {label}.</p>
       )}
       {!busy && blocked && <p role="status">{blocked}</p>}
       {!busy && error && error !== blocked && (

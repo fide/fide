@@ -1,15 +1,13 @@
 import { signInsFor } from "./gatewayClients.logic";
 import type { GatewayConnectedClient } from "./gatewaySchemas";
-import { Cause, Schema } from "effect";
+import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
 import { ConnectionTransientError } from "@t3tools/client-runtime/connection";
 import { EnvironmentRpcUnavailableError, isLostTransportCause } from "@t3tools/client-runtime/rpc";
-import {
-  type McpGatewayServer,
-  type McpServerConfig,
-  ProjectId,
-  type ServerSettings,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+import type { McpServerConfig } from "@t3tools/contracts/agentTools";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { McpGatewayServer } from "@t3tools/contracts/provider";
+import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 

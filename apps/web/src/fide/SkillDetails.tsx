@@ -17,13 +17,11 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthFilesystemWriteScope,
-  type AgentToolsSkill,
-  type EditorId,
-  type EnvironmentId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import type { AgentToolsSkill } from "@t3tools/contracts/agentTools";
+import { AuthFilesystemWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useProjects } from "~/state/entities";
 import {
   groupSkillFiles,

@@ -123,15 +123,14 @@ function useAccessMissing(
           apps: directory.resources.apps.map((entry) => entry.app),
         })
       : null;
-  const { signIn } = useServerStatus(
+  const { signIn, gatewayEnabled } = useServerStatus(
     covering?.name ?? fullName,
     target?.project.environmentId,
     covering?.assigned ?? (fullOn && full ? full : undefined),
-    settings?.mcpGatewayEnabled === true,
   );
   if (!settings || !url || !directory) return false;
   if (!fullOn && !covering) return full !== null;
-  return !settings.mcpGatewayEnabled || signIn === "signed-out";
+  return !gatewayEnabled || signIn === "signed-out";
 }
 
 function WithAgent({

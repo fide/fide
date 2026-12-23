@@ -1,5 +1,6 @@
-import { Cause } from "effect";
-import { ProjectId, McpServerName } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { McpServerName } from "@t3tools/contracts/agentTools";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 import {

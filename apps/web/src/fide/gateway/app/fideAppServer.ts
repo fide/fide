@@ -1,4 +1,5 @@
-import type { ProjectId, ServerSettings } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { isBuiltInFideApp } from "../gatewayAppIcon.logic";
 import type { GatewayApp, GatewayMcpConnection } from "../gatewaySchemas";
 import { connectionServerName, readAssignment } from "../manageProjects.logic";

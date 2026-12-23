@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { ToolFilter } from "./gateway/gatewayConnections.logic";
 
