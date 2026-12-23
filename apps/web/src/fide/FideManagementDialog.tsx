@@ -1,6 +1,8 @@
+import { DialogNavItem } from "./DialogNavItem";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import {
   CheckIcon,
+  ChevronLeftIcon,
   ChevronsUpDownIcon,
   CircleUserIcon,
   LayersIcon,
@@ -46,20 +48,29 @@ import { WorkspaceMembers } from "./WorkspaceMembers";
 export function WorkspaceMenuItems({
   workspaces,
   activeId,
+  showBackChevron = false,
   disabled,
   selectWorkspace,
 }: {
   readonly workspaces: readonly FideWorkspace[];
   readonly activeId: string | undefined;
+  readonly showBackChevron?: boolean;
   readonly disabled?: boolean;
   readonly selectWorkspace: (id: string) => void;
 }) {
   return workspaces.map((workspace) => (
     <MenuItem
       key={workspace.publicId}
+      className="group/workspace"
       disabled={disabled}
       onClick={() => selectWorkspace(workspace.publicId)}
     >
+      {showBackChevron && workspace.publicId !== activeId ? (
+        <span className="-me-2 flex w-0 shrink-0 items-center overflow-hidden opacity-0 transition-[width,opacity] duration-150 ease-out group-hover/workspace:w-5 group-hover/workspace:opacity-100 motion-reduce:transition-none">
+          <span className="sr-only">Switch workspace and close dialog</span>
+          <ChevronLeftIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        </span>
+      ) : null}
       <WorkspaceAvatar
         seed={workspace.publicId}
         icon={workspace.icon}
@@ -251,16 +262,13 @@ function FideManagement({
     icon: ReactNode;
   }) {
     return (
-      <button
-        type="button"
+      <DialogNavItem
         key={id}
-        aria-current={page === id ? "page" : undefined}
-        className="flex min-h-8 cursor-pointer items-center gap-3 rounded-lg px-3 text-start font-medium text-muted-foreground outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-foreground/[0.07] aria-[current=page]:text-info"
-        onClick={() => setPage(id)}
-      >
-        <span className="shrink-0 [&>svg]:size-3.5">{icon}</span>
-        {label}
-      </button>
+        active={page === id}
+        icon={icon}
+        label={label}
+        onSelect={() => setPage(id)}
+      />
     );
   }
   return (

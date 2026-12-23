@@ -2,6 +2,8 @@
 
 This branch adds Fide workspaces to the custom frontend loaded by T3 Code Desktop. Keep it usable with the stock desktop and server. Keep the diff against T3 small enough to review at each upstream sync.
 
+**Fide owns the workspace experience. T3 owns the coding experience.** Workspace context can reach into coding workflows. Fide can manage what context is shared, who can access it and what enters a thread through T3’s existing interfaces. Keep agent execution and session behavior with T3.
+
 ## Working in this branch
 
 - Put Fide web features in `apps/web/src/fide/`. Keep changes elsewhere to the smallest integration points. Reuse T3 components and conventions. Preserve existing behavior when Fide is unavailable or signed out.

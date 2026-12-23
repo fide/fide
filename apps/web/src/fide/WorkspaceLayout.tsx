@@ -1,8 +1,12 @@
 import type { ComponentProps, ReactNode } from "react";
 import { InlineButton } from "~/components/ui/button";
 
-export function WorkspaceAction(props: ComponentProps<typeof InlineButton>) {
-  return <InlineButton tone="info" touchTarget="padded" {...props} />;
+export function WorkspaceAction({ children, ...props }: ComponentProps<typeof InlineButton>) {
+  return (
+    <InlineButton touchTarget="padded" {...props}>
+      <span className="text-info">{children}</span>
+    </InlineButton>
+  );
 }
 
 export function SettingsSection({
