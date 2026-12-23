@@ -33,7 +33,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from "react";
-import { ToolsSettingsPanel } from "~/components/settings/ToolsSettingsPanel";
+import { FideToolsSettingsPanel } from "../FideToolsSettingsPanel";
 
 import { SettingsSection } from "~/components/settings/settingsLayout";
 import {
@@ -1370,7 +1370,7 @@ function WorkspaceConnections({ workspace }: { readonly workspace: FideWorkspace
             <ToolsLoading label="Loading workspace servers" />
           </SettingsSection>
         )}
-        <ToolsSettingsPanel key="local" />
+        <FideToolsSettingsPanel key="local" />
       </>
     );
   const { connections, resources, catalog } = query.data;
@@ -1474,7 +1474,7 @@ function WorkspaceConnections({ workspace }: { readonly workspace: FideWorkspace
         query={clients}
         target={{ kind: "other", ids: new Set(connections.map((c) => c.id)) }}
       />
-      <ToolsSettingsPanel
+      <FideToolsSettingsPanel
         key="local"
         workspaceServers={
           gatewayOrigin

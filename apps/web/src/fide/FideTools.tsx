@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { ToolsSettingsPanel } from "~/components/settings/ToolsSettingsPanel";
+import { FideToolsSettingsPanel } from "./FideToolsSettingsPanel";
 import { SettingsPageContainer } from "~/components/settings/settingsLayout";
 import { SettingsScopeSentence } from "~/components/settings/SettingsScopeSentence";
 import { Button } from "~/components/ui/button";
@@ -27,12 +28,7 @@ function ToolsContent() {
   const { workspace, session } = useFideCloud();
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
-  if (!workspace || !session.id)
-    return (
-      <SettingsPageContainer>
-        <ToolsSettingsPanel />
-      </SettingsPageContainer>
-    );
+  if (!workspace || !session.id) return <ToolsSettingsPanel />;
   const labels = { Apps: "Apps", Accounts: "Accounts", Servers: "Workspace servers" };
   const skill = skillDetail(hash);
   const skills = hash === "skills" || skill !== null;
@@ -57,7 +53,7 @@ function ToolsContent() {
               <div className="flex">
                 <FideWorkspaceSelector />
               </div>
-              <ToolsSettingsPanel />
+              <FideToolsSettingsPanel />
             </>
           )}
         </>
