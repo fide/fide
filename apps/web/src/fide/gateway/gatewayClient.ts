@@ -1,8 +1,22 @@
+import { approvalView, toolRun, toolAnswer, type ElicitationResponse } from "./app/tools/contracts";
+import {
+  sections,
+  revision,
+  workflowRun,
+  schedule,
+  hook,
+  type SourceEntry,
+  skillDocument,
+  sourceFile,
+  toolDefinition,
+  versionSource,
+} from "./app/appSchemas";
 import { fideOrigin } from "../fideConfig";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
   GatewayAccount,
+  GatewayAccountHealth,
   GatewayAccountDetail,
   type GatewayAccountScope,
   GatewayActivatedApp,
@@ -404,6 +418,238 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
   }
 
   return {
+    frameworkRelease: (workspace: string) =>
+      requestJson(
+        workspace,
+        "/framework/release",
+        Schema.Struct({ version: Schema.NonEmptyString }),
+        { method: "GET" },
+      ),
+    createApp: (workspace: string, name: string, files: readonly SourceEntry[]) =>
+      requestJson(workspace, "/apps", GatewayApp, { method: "POST", body: { name, files } }),
+    copyApp: (workspace: string, app: string, name: string) =>
+      requestJson(workspace, "/apps/copies", GatewayApp, {
+        method: "POST",
+        body: { name, from: { app } },
+      }),
+    commitSource: (
+      workspace: string,
+      app: string,
+      expected: string,
+      files: readonly SourceEntry[],
+      message: string,
+    ) =>
+      requestJson(workspace, `/apps/${encodeURIComponent(app)}/commits`, revision, {
+        method: "POST",
+        body: { expected, files, message },
+      }),
+    deploySource: (workspace: string, app: string, commit: string) =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/deploy`,
+        Schema.Struct({ app: GatewayApp }),
+        { method: "POST", body: { commit } },
+      ),
+    installCommunityApp: (
+      workspace: string,
+      name: string,
+      listing: { name: string; commit: string },
+    ) =>
+      requestJson(workspace, "/apps/copies", GatewayApp, {
+        method: "POST",
+        body: { name, from: { package: listing.name, commit: listing.commit } },
+      }),
+    startWorkflow: (
+      workspace: string,
+      app: string,
+      body: { workflow: string; input: Schema.Json; key: string; version: string },
+    ) =>
+      requestJson(workspace, `/apps/${encodeURIComponent(app)}/workflow-runs`, workflowRun, {
+        method: "POST",
+        body,
+      }),
+    stopWorkflow: (workspace: string, app: string, id: string) =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/workflow-runs/${encodeURIComponent(id)}/terminate`,
+        workflowRun,
+        { method: "POST" },
+      ),
+    scheduleAction: (
+      workspace: string,
+      app: string,
+      name: string,
+      action:
+        | { enabled: boolean; approvalMode: "automatic" | "browser"; scope: "user" | "app" }
+        | { id: string; operation: "run" | "delete" }
+        | { id: string; enabled: boolean; approvalMode: "automatic" | "browser" },
+    ) => {
+      const base = `/apps/${encodeURIComponent(app)}/schedules/${encodeURIComponent(name)}`;
+      if (!("id" in action))
+        return requestJson(workspace, base, schedule, { method: "PATCH", body: action });
+      const copy = `${base}/copies/${encodeURIComponent(action.id)}`;
+      if ("operation" in action)
+        return action.operation === "run"
+          ? requestJson(workspace, copy + "/run", schedule, { method: "POST" })
+          : requestJson(workspace, copy, schedule, { method: "DELETE" });
+      return requestJson(workspace, copy, schedule, {
+        method: "PATCH",
+        body: { enabled: action.enabled, approvalMode: action.approvalMode },
+      });
+    },
+    configureWebhookSource: (
+      workspace: string,
+      app: string,
+      account: string,
+      config: Schema.JsonObject,
+    ) =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/webhook-sources/${encodeURIComponent(account)}/config`,
+        Schema.Struct({ id: Schema.String }),
+        { method: "PUT", body: { config } },
+      ),
+    createWebhook: (
+      workspace: string,
+      app: string,
+      body: { name: string; sourceAccount: string; config: Schema.Json; key: string },
+    ) =>
+      requestJson(workspace, `/apps/${encodeURIComponent(app)}/webhooks`, hook, {
+        method: "POST",
+        body,
+      }),
+    webhookSetup: (workspace: string, app: string, id: string) =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/webhooks/${encodeURIComponent(id)}/setup-link`,
+        Schema.Struct({ url: Schema.String }),
+        { method: "GET" },
+      ),
+    webhookAction: (workspace: string, app: string, id: string, action: "reconcile" | "remove") =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/webhooks/${encodeURIComponent(id)}${action === "remove" ? "" : "/reconcile"}`,
+        hook,
+        { method: action === "remove" ? "DELETE" : "POST" },
+      ),
+    runAction: (workspace: string, app: string, id: string, action: "cancel" | "rerun") =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/runs/${encodeURIComponent(id)}/${action}`,
+        Schema.Struct({ note: Schema.String }),
+        { method: "POST" },
+      ),
+    recordDetails: (
+      workspace: string,
+      app: string,
+      kind: "runs" | "records/traces",
+      id: string,
+      signal: AbortSignal,
+    ) =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/${kind}/${encodeURIComponent(id)}`,
+        Schema.Json,
+        { method: "GET", signal },
+      ),
+    appSection: <K extends keyof typeof sections>(
+      workspace: string,
+      app: string,
+      section: K,
+      signal: AbortSignal,
+      cursor?: string,
+    ): Promise<GatewayResult<(typeof sections)[K]["Type"]>> =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/${section}${cursor ? `?${section === "workflow-runs" ? "cursor" : "before"}=${encodeURIComponent(cursor)}` : ""}`,
+        sections[section],
+        {
+          method: "GET",
+          signal,
+        },
+      ),
+    appSkill: (
+      workspace: string,
+      app: string,
+      name: string,
+      version: string,
+      file: string | undefined,
+      signal: AbortSignal,
+    ) =>
+      requestJson(
+        workspace,
+        withQuery(`/apps/${encodeURIComponent(app)}/skills/${encodeURIComponent(name)}`, {
+          version,
+          file,
+        }),
+        skillDocument,
+        { method: "GET", signal },
+      ),
+    runTool: (
+      workspace: string,
+      app: string,
+      body: { tool: string; version: string; kind: "query" | "mutation"; input: Schema.Json },
+    ) =>
+      requestJson(workspace, `/apps/${encodeURIComponent(app)}/tools/run`, toolRun, {
+        method: "POST",
+        body,
+      }),
+    toolApproval: (workspace: string, app: string, id: string, signal: AbortSignal) =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/tools/approvals/${encodeURIComponent(id)}`,
+        approvalView,
+        { method: "GET", signal },
+      ),
+    answerToolApproval: (
+      workspace: string,
+      app: string,
+      id: string,
+      response: ElicitationResponse,
+    ) =>
+      requestJson(
+        workspace,
+        `/apps/${encodeURIComponent(app)}/tools/approvals/${encodeURIComponent(id)}`,
+        toolAnswer,
+        { method: "POST", body: { response } },
+      ),
+    appTool: (workspace: string, app: string, name: string, version: string, signal: AbortSignal) =>
+      requestJson(
+        workspace,
+        withQuery(`/apps/${encodeURIComponent(app)}/tools/${encodeURIComponent(name)}`, {
+          version,
+        }),
+        toolDefinition,
+        { method: "GET", signal },
+      ),
+    appSource: (workspace: string, app: string, version: string, signal: AbortSignal) =>
+      requestJson(
+        workspace,
+        withQuery(`/apps/${encodeURIComponent(app)}/source/display`, { version }),
+        versionSource,
+        { method: "GET", signal },
+      ),
+    appSourceFile: (
+      workspace: string,
+      app: string,
+      version: string,
+      path: string,
+      signal: AbortSignal,
+    ) =>
+      requestJson(
+        workspace,
+        withQuery(
+          `/apps/${encodeURIComponent(app)}/versions/${encodeURIComponent(version)}/display/file`,
+          { path },
+        ),
+        sourceFile,
+        { method: "GET", signal },
+      ),
+    renameApp: (workspace: string, app: string, name: string) =>
+      requestJson(workspace, `/apps/${encodeURIComponent(app)}/name`, GatewayApp, {
+        method: "PATCH",
+        body: { name },
+      }),
     listResources: (
       workspacePublicId: string,
       options?: GatewayRequestOptions & { readonly view?: "available" | "managed" },
@@ -504,6 +750,20 @@ export function createGatewayClient(clientOptions: GatewayClientOptions = {}) {
         GatewayAccountDetail,
         { method: "GET", ...(options?.signal === undefined ? {} : { signal: options.signal }) },
       ),
+
+    checkAccount: (workspace: string, id: string) =>
+      requestJson(workspace, `/accounts/${encodeURIComponent(id)}/health`, GatewayAccountHealth, {
+        method: "POST",
+      }),
+    updateAccount: (
+      workspace: string,
+      accountId: string,
+      changes: { readonly label?: string; readonly description?: string | null },
+    ) =>
+      requestJson(workspace, `/accounts/${encodeURIComponent(accountId)}`, GatewayAccount, {
+        method: "PATCH",
+        body: changes,
+      }),
 
     disconnectAccount: (
       workspacePublicId: string,
@@ -773,24 +1033,57 @@ export const gatewayClient = createGatewayClient({
 
 const isApproval = Schema.is(Schema.Struct({ callbackUrl: Schema.NonEmptyString }));
 
-export async function approveGatewayConnection(
-  workspace: string,
-  connection: string,
-  authorizationUrl: string,
-) {
+type ProjectApproval = {
+  workspace: string;
+  access: { connection: string } | { fullAccess: true };
+  authorizationUrl: string;
+  environmentId: string;
+  environmentLabel: string;
+};
+
+export function projectApprovalRequest(origin: string, { access, ...request }: ProjectApproval) {
+  return desktopGatewayRequest(origin, FIDE_GATEWAY_PATH + "/t3/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...request, ...access }),
+  });
+}
+
+export async function approveGatewayConnection(request: ProjectApproval) {
   if (!fideOrigin) return 503;
   try {
-    const response = await fetch(
-      desktopGatewayRequest(fideOrigin, FIDE_GATEWAY_PATH + "/t3/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspace, connection, authorizationUrl }),
-      }),
-    );
+    const response = await fetch(projectApprovalRequest(fideOrigin, request));
     if (!response.ok) return response.status;
     const result: unknown = await response.json();
     return isApproval(result) ? result.callbackUrl : 502;
   } catch {
     return 502;
+  }
+}
+
+export async function revokeProjectGrants(
+  removal: {
+    workspace: string;
+    environmentId: string;
+    connection: string | null;
+    grantIds: readonly string[];
+  },
+  signal: AbortSignal,
+) {
+  if (!fideOrigin) throw new Error("Fide is not configured.");
+  const response = await fetch(
+    desktopGatewayRequest(fideOrigin, FIDE_GATEWAY_PATH + "/t3/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(removal),
+      signal,
+    }),
+  );
+  if (response.status !== 204) {
+    throw new Error(
+      response.status === 409
+        ? "Access changed. Review Authorizations before retrying."
+        : "Couldn’t confirm revocation. Retry or review Authorizations.",
+    );
   }
 }

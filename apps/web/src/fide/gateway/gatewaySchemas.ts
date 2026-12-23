@@ -381,14 +381,30 @@ export const GatewayToolSummary = Schema.Struct({
   router: Schema.optionalKey(Schema.NonEmptyString),
   tags: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   readOnly: Schema.optionalKey(Schema.Boolean),
+  annotations: Schema.optionalKey(
+    Schema.Struct({
+      title: Schema.optionalKey(Schema.String),
+      readOnlyHint: Schema.optionalKey(Schema.Boolean),
+      destructiveHint: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
   kindConfirmed: Schema.optionalKey(Schema.Boolean),
   title: Schema.optionalKey(Schema.String),
 });
 export type GatewayToolSummary = typeof GatewayToolSummary.Type;
 
+const toolAccounts = Schema.Record(Schema.NonEmptyString, Schema.Array(Schema.NonEmptyString));
 export const GatewayToolIndex = Schema.Struct({
+  accounts: Schema.Struct({ app: toolAccounts, user: Schema.optionalKey(toolAccounts) }),
   version: Schema.NonEmptyString,
   items: Schema.Array(GatewayToolSummary),
+  routers: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      title: Schema.optionalKey(Schema.String),
+      description: Schema.optionalKey(Schema.String),
+    }),
+  ),
 });
 export type GatewayToolIndex = typeof GatewayToolIndex.Type;
 
@@ -471,6 +487,9 @@ export const GatewayConnectedClient = Schema.Struct({
   connectedAt: Schema.NonEmptyString,
   lastActiveAt: Schema.NullOr(Schema.NonEmptyString),
   access: GatewayConnectedClientAccess,
+  environment: Schema.optionalKey(
+    Schema.Struct({ id: Schema.NonEmptyString, label: Schema.NonEmptyString }),
+  ),
   mode: Schema.optionalKey(Schema.Literals(["model", "native", "browser", "automatic"])),
   toolMode: Schema.optionalKey(GatewayToolMode),
 });

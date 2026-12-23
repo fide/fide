@@ -1,3 +1,4 @@
+import { FIDE_APP_PACKAGE, isBuiltInFideApp } from "./gatewayAppIcon.logic";
 import type { GatewayError } from "./gatewayClient";
 import {
   AUDIENCE_GROUP_MAX_COUNT,
@@ -9,6 +10,7 @@ import {
   type GatewayGroup,
   type GatewayGroupMember,
   type GatewayProviderDefinition,
+  type GatewayResourceAccount,
   type GatewayResourceApp,
   type GatewayResourceDirectory,
 } from "./gatewaySchemas";
@@ -19,7 +21,7 @@ export const GATEWAY_APP_AUDIENCE_OPTIONS: readonly {
   readonly kind: GatewayAppAudienceKind;
   readonly label: string;
 }[] = [
-  { kind: "private", label: "Only you" },
+  { kind: "private", label: "Only me" },
   { kind: "everyone", label: "Everyone" },
   { kind: "groups", label: "Selected groups" },
 ];
@@ -56,15 +58,6 @@ export interface GatewayAppAudienceSaveFailure {
   readonly message: string;
   /** The cached access or groups are stale: reload them and rebuild an open group draft. */
   readonly refresh: boolean;
-}
-
-type GatewayAppStatusTone = "success" | "warning" | "neutral";
-
-export interface GatewayAppStatus {
-  readonly label: string;
-  readonly tone: GatewayAppStatusTone;
-  readonly active: boolean;
-  readonly activatableVersion: string | null;
 }
 
 interface GatewayAppRequirementItem {
@@ -104,15 +97,15 @@ export function resolveAppCreatorName(
 }
 
 function privateAudienceLabel(context?: AppAudienceDisplayContext): string {
-  if (!context || context.creatorUserId === undefined) return "Only you";
+  if (!context || context.creatorUserId === undefined) return "Only me";
   if (context.creatorUserId === null) return "Only creator";
   if (context.currentUserId && context.creatorUserId === context.currentUserId) {
-    return "Only you";
+    return "Only me";
   }
   const creatorName = resolveAppCreatorName(context.creatorUserId, context.members);
   if (creatorName !== null) return `Only ${creatorName}`;
   if (context.currentUserId) return "Only creator";
-  return "Only you";
+  return "Only me";
 }
 
 export function audienceKindLabel(
@@ -435,29 +428,49 @@ export function describeAudienceSaveFailure(error: GatewayError): GatewayAppAudi
   return { message: formatGatewayErrorSummary(error), refresh: false };
 }
 
-export function deriveAppStatus(app: GatewayApp): GatewayAppStatus {
-  if (app.activeVersion !== null) {
-    return {
-      label: "Active",
-      tone: "success",
-      active: true,
-      activatableVersion: null,
-    };
-  }
-  if (app.hostDeployment && app.hostDeployment.trim().length > 0) {
-    return {
-      label: "Inactive",
-      tone: "warning",
-      active: false,
-      activatableVersion: app.hostDeployment,
-    };
-  }
-  return {
-    label: "Not active",
-    tone: "neutral",
-    active: false,
-    activatableVersion: null,
-  };
+/** The deployed version a manager can switch on, when none is running. */
+export function activatableVersion(app: GatewayApp): string | null {
+  return app.activeVersion === null ? app.hostDeployment?.trim() || null : null;
+}
+
+/** Required single accounts with nothing linked. Links are only listed for apps the caller can use. */
+export function missingAppAccounts(
+  entry: GatewayResourceApp,
+  accounts: readonly GatewayResourceAccount[],
+): readonly GatewayAppRequirementItem[] {
+  if (!entry.access.canUse) return [];
+  const linkedProviders = new Set(
+    accounts
+      .filter(({ account }) => entry.linkedAccounts.includes(account.id))
+      .map(({ account }) => account.provider),
+  );
+  return listAppAccountRequirements(entry.app).filter(
+    (req) =>
+      req.cardinality === "one" &&
+      (req.scope === "app"
+        ? !entry.appLinks.some((link) => link.requirement === req.requirement)
+        : !linkedProviders.has(req.providerId)),
+  );
+}
+
+/** What stops an app from working, or null. Sign-ins count only when a current check rejected them. */
+export function appIssue(
+  entry: GatewayResourceApp,
+  accounts: readonly GatewayResourceAccount[],
+): "No version" | "Not activated" | "Needs account" | "Sign in again" | null {
+  const { app } = entry;
+  if (app.activeVersion === null) return activatableVersion(app) ? "Not activated" : "No version";
+  if (missingAppAccounts(entry, accounts).length > 0) return "Needs account";
+  const linked = new Set([...entry.linkedAccounts, ...entry.appLinks.map((link) => link.account)]);
+  const rejected = accounts.some(
+    ({ account, health }) =>
+      linked.has(account.id) &&
+      health?.apps.some(
+        ({ app: id, check }) =>
+          id === app.id && check?.current && check.status === "credentials_rejected",
+      ),
+  );
+  return rejected ? "Sign in again" : null;
 }
 
 /**
@@ -504,7 +517,39 @@ export function listAppAccountRequirements(app: GatewayApp): readonly GatewayApp
   );
 }
 
+const fideDescription = "Manage your apps and connected accounts in Fide.";
+
+export function displayDirectory(
+  resources: GatewayResourceDirectory,
+  catalog: readonly GatewayCatalogEntry[],
+) {
+  return {
+    resources: {
+      ...resources,
+      apps: resources.apps.map((entry) => {
+        const { app } = entry;
+        return isBuiltInFideApp(app) && app.name === "Executor"
+          ? { ...entry, app: { ...app, name: "Fide" } }
+          : entry;
+      }),
+    },
+    catalog: catalog.map((entry) =>
+      entry.package === FIDE_APP_PACKAGE
+        ? {
+            ...entry,
+            name: "Fide",
+            description: fideDescription,
+            auth: entry.auth.map((method) =>
+              method.label === "Executor API key" ? { ...method, label: "Fide API key" } : method,
+            ),
+          }
+        : entry,
+    ),
+  };
+}
+
 export function describeAppSource(app: GatewayApp): string | null {
+  if (isBuiltInFideApp(app)) return fideDescription;
   if (app.copiedFrom) {
     return app.copiedFrom.name !== app.name ? `Catalog · ${app.copiedFrom.name}` : "Catalog";
   }
@@ -548,51 +593,53 @@ export function mergeResourceDirectories(
   };
 }
 
-export function summarizeBoundAccounts(entry: GatewayResourceApp): {
-  readonly summary: string | null;
-  readonly hasAppScopeControls: boolean;
-  readonly missingAppRequirements: number;
-} {
-  const requirements = listAppAccountRequirements(entry.app);
-  const appReqs = requirements.filter((req) => req.scope === "app");
-  const linkedReqNames = new Set(entry.appLinks.map((link) => link.requirement));
-  const missingAppRequirements = appReqs.filter(
-    (req) => !linkedReqNames.has(req.requirement),
-  ).length;
-
-  const parts: string[] = [];
-  if (entry.appLinks.length > 0) {
-    const labels = entry.appLinks.map((link) => {
-      const display = link.label || link.provider;
-      return link.requirement ? `${display} (${link.requirement})` : display;
+/**
+ * Accounts linked to an app that the caller can see: shared ones and their own, each counted once.
+ * Null when the app needs none, "hidden" when the caller can't use the app and so gets no links.
+ */
+export function appAccounts(
+  entry: GatewayResourceApp,
+  accounts: readonly GatewayResourceAccount[],
+): { readonly shared: readonly string[]; readonly personal: readonly string[] } | "hidden" | null {
+  if (!entry.access.canUse) return "hidden";
+  const shared = new Map(
+    entry.appLinks.map((link) => [link.account, link.label || link.provider] as const),
+  );
+  const personal = entry.linkedAccounts
+    .filter((id) => !shared.has(id))
+    .map((id) => {
+      const found = accounts.find(({ account }) => account.id === id);
+      return found ? found.account.label || found.provider.definition.name : "Personal account";
     });
-    parts.push(`Bound: ${labels.join(", ")}`);
-  } else if (appReqs.length > 0) {
-    parts.push("No shared account bound");
-  }
-
-  if (entry.linkedAccounts.length > 0) {
-    parts.push(
-      entry.linkedAccounts.length === 1
-        ? "1 personal account linked"
-        : `${entry.linkedAccounts.length} personal accounts linked`,
-    );
-  }
-
-  return {
-    summary: parts.length > 0 ? parts.join(" · ") : null,
-    hasAppScopeControls: appReqs.length > 0 || entry.appLinks.length > 0,
-    missingAppRequirements,
-  };
+  if (!shared.size && !personal.length && !listAppAccountRequirements(entry.app).length)
+    return null;
+  return { shared: [...shared.values()], personal };
 }
 
-export function sortGatewayApps(
-  apps: readonly GatewayResourceApp[],
-): readonly GatewayResourceApp[] {
-  return [...apps].toSorted(
+export function groupGatewayApps(apps: readonly GatewayResourceApp[], userId: string | null) {
+  const sections = [
+    { title: "Only me", entries: [] as GatewayResourceApp[] },
+    { title: "Selected groups", entries: [] as GatewayResourceApp[] },
+    { title: "Everyone", entries: [] as GatewayResourceApp[] },
+    { title: "Other private apps", entries: [] as GatewayResourceApp[] },
+  ] as const;
+  const [mine, groups, everyone, other] = sections;
+  for (const entry of apps.toSorted(
     (left, right) =>
       left.app.name.localeCompare(right.app.name) || left.app.id.localeCompare(right.app.id),
-  );
+  )) {
+    const { audience, creator } = entry.access;
+    const section =
+      audience.kind === "everyone"
+        ? everyone
+        : audience.kind === "groups"
+          ? groups
+          : userId && creator === userId
+            ? mine
+            : other;
+    section.entries.push(entry);
+  }
+  return sections.filter((section) => section.entries.length);
 }
 
 export function filterCatalogEntries(

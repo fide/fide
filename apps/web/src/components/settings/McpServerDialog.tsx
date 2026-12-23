@@ -1,4 +1,11 @@
-import type { AgentMcpServer, EnvironmentId, McpServerConfig } from "@t3tools/contracts";
+import { addProjectServerPatch } from "~/fide/projectMcpShortcuts";
+import type {
+  AgentMcpServer,
+  EnvironmentId,
+  McpServerConfig,
+  ProjectId,
+  ServerSettings,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -38,10 +45,11 @@ type Mode =
   | { readonly kind: "edit"; readonly name: string; readonly config: McpServerConfig }
   | { readonly kind: "import"; readonly name: string; readonly server: AgentMcpServer };
 
-/** Adding, editing and importing an environment's MCP servers, which every agent there gets. */
+type ProjectTarget = { id: ProjectId; workspaceRoot: string; settings: ServerSettings };
 export function useMcpServerDialog(options: {
   readonly environmentId: EnvironmentId;
-  /** The environment's server names. */
+  readonly project?: ProjectTarget;
+  readonly environmentLabel: string;
   readonly names: ReadonlySet<string>;
   /** After a server is added, by hand or from an agent's config. */
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
@@ -64,6 +72,8 @@ export function useMcpServerDialog(options: {
             mode={session.mode}
             environmentId={options.environmentId}
             names={options.names}
+            project={options.project}
+            environmentLabel={options.environmentLabel}
             {...(options.onAdded === undefined ? {} : { onAdded: options.onAdded })}
             // A save that finishes after this dialog was replaced leaves the new one open.
             onClose={() => setSession((current) => (current?.id === session.id ? null : current))}
@@ -93,12 +103,16 @@ function initialDraft(mode: Mode): McpServerDraft {
 
 function McpServerForm({
   mode,
+  project,
+  environmentLabel,
   environmentId,
   names,
   onAdded,
   onClose,
 }: {
   readonly mode: Mode;
+  readonly project: ProjectTarget | undefined;
+  readonly environmentLabel: string;
   readonly environmentId: EnvironmentId;
   readonly names: ReadonlySet<string>;
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
@@ -156,7 +170,11 @@ function McpServerForm({
         ? signedOut
         : await save({
             environmentId,
-            input: { patch: { mcpServers: { [name]: config } } },
+            input: {
+              patch: project
+                ? addProjectServerPatch(project.settings, project.id, name, config)
+                : { mcpServers: { [name]: config } },
+            },
           });
     setSaving(false);
     if (result._tag === "Failure") {
@@ -183,10 +201,17 @@ function McpServerForm({
               : gt`Add ${{ server: mode.name }} to T3 Code`}
         </DialogTitle>
         <DialogDescription>
-          {mode.kind === "import" ? (
+          {project ? (
+            <span className="break-all">
+              {project.workspaceRoot} · {environmentLabel}
+            </span>
+          ) : mode.kind === "import" ? (
             <T>Every agent gets it from T3 Code. The agent's own config stays as it is.</T>
           ) : (
-            <T>Every agent in this environment gets it.</T>
+            <>
+              <strong className="block">{environmentLabel}</strong>
+              <T>Every agent in this environment gets it.</T>
+            </>
           )}
         </DialogDescription>
       </DialogHeader>

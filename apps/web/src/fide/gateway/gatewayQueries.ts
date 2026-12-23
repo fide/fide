@@ -6,7 +6,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { mergeResourceDirectories } from "./gatewayApps.logic";
+import { displayDirectory, mergeResourceDirectories } from "./gatewayApps.logic";
 import {
   gatewayClient,
   type GatewayConnectedClients,
@@ -95,12 +95,10 @@ export function combineDirectory(
   if (!catalog.ok && isFatalOptionalError(catalog.error)) return catalog;
   return {
     ok: true,
-    data: {
-      resources: managed.ok
-        ? mergeResourceDirectories(available.data, managed.data)
-        : available.data,
-      catalog: catalog.ok ? catalog.data : [],
-    },
+    data: displayDirectory(
+      managed.ok ? mergeResourceDirectories(available.data, managed.data) : available.data,
+      catalog.ok ? catalog.data : [],
+    ),
   };
 }
 
@@ -129,8 +127,7 @@ export function combineConnections(
     ok: true,
     data: {
       connections: connections.data,
-      resources: resources.data,
-      catalog: catalog.ok ? catalog.data : [],
+      ...displayDirectory(resources.data, catalog.ok ? catalog.data : []),
     },
   };
 }
@@ -236,6 +233,7 @@ export const queriesForSession = Atom.family((_sessionId: string) => {
   );
 
   return Atom.make({
+    mcpConnectionsAtom,
     gatewayConnectedClientsAtom,
     gatewayGroupsAtom,
     gatewayDirectoryAtom,
@@ -253,7 +251,7 @@ export function useGatewayAtoms() {
  * change, since one change can show up in several tabs (an installed app adds account
  * requirements and connection targets).
  */
-function refreshGatewayWorkspace(workspacePublicId: string): void {
+export function refreshGatewayWorkspace(workspacePublicId: string): void {
   const atom = refreshSignalAtom(workspacePublicId);
   appAtomRegistry.set(atom, appAtomRegistry.get(atom) + 1);
 }

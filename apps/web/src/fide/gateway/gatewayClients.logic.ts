@@ -7,7 +7,7 @@ export function describeClientAccess(access: GatewayConnectedClientAccess): stri
     case "tools":
       return `Selected tools in ${access.apps} ${access.apps === 1 ? "app" : "apps"}`;
     case "connection":
-      return `Connection: ${access.name}`;
+      return access.name;
     case "api":
       return "Gateway API";
     case "desktop":
@@ -25,10 +25,14 @@ function clientName(client: GatewayConnectedClient): string {
  */
 export function labelConnectedClients(
   clients: readonly GatewayConnectedClient[],
+  environmentLabels?: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, string> {
   const byName = new Map<string, GatewayConnectedClient[]>();
   for (const client of clients) {
-    const name = clientName(client);
+    const environment = client.environment;
+    const name = environment
+      ? `${clientName(client)} · ${environmentLabels?.get(environment.id) ?? environment.label}`
+      : clientName(client);
     byName.set(name, [...(byName.get(name) ?? []), client]);
   }
   const labels = new Map<string, string>();
@@ -39,7 +43,7 @@ export function labelConnectedClients(
     }
     const byAccess = new Map<string, GatewayConnectedClient[]>();
     for (const client of group) {
-      const key = `${name} (${describeClientAccess(client.access)})`;
+      const key = client.environment ? name : `${name} (${describeClientAccess(client.access)})`;
       byAccess.set(key, [...(byAccess.get(key) ?? []), client]);
     }
     for (const [label, same] of byAccess) {
@@ -53,4 +57,22 @@ export function labelConnectedClients(
     }
   }
   return labels;
+}
+
+// Never group by display name. A renamed or missing connection can still have a grant.
+export function signInsFor(
+  clients: readonly GatewayConnectedClient[],
+  target:
+    | { kind: "full" }
+    | { kind: "connection"; id: string }
+    | { kind: "other"; ids: ReadonlySet<string> },
+) {
+  return clients.filter(({ access }) => {
+    if (target.kind === "full") return access.kind === "all";
+    if (target.kind === "connection")
+      return access.kind === "connection" && access.connection === target.id;
+    return (
+      access.kind !== "all" && (access.kind !== "connection" || !target.ids.has(access.connection))
+    );
+  });
 }

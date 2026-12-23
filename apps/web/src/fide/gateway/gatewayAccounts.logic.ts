@@ -1,41 +1,23 @@
 import { extractAppAccountNeeds } from "./gatewayApps.logic";
 import type {
-  GatewayAccount,
+  GatewayApp,
   GatewayAccountHealth,
   GatewayAccountScope,
-  GatewayProvider,
   GatewayProviderAuthMethod,
   GatewayResourceApp,
   GatewayResourceDirectory,
 } from "./gatewaySchemas";
 
-interface GatewayAccountAppUsage {
-  readonly appId: string;
-  readonly appName: string;
-  readonly requirement?: string;
-}
-
-interface GatewayPersonalAccountItem {
-  readonly account: GatewayAccount;
-  readonly provider: GatewayProvider;
-  readonly health: GatewayAccountHealth | undefined;
-  readonly usedByApps: readonly GatewayAccountAppUsage[];
-}
-
-interface GatewayAppLinkedAccountItem {
+export interface AccountRow {
   readonly accountId: string;
-  readonly providerId: string;
   readonly providerName: string;
   readonly label: string;
-  readonly method: string | undefined;
-  readonly account: GatewayAccount | undefined;
   readonly health: GatewayAccountHealth | undefined;
-  readonly linkedApps: readonly GatewayAccountAppUsage[];
+  readonly linkedApps: readonly GatewayApp[];
 }
-
 interface ClassifiedGatewayAccounts {
-  readonly personal: readonly GatewayPersonalAccountItem[];
-  readonly appLinked: readonly GatewayAppLinkedAccountItem[];
+  readonly personal: readonly AccountRow[];
+  readonly appLinked: readonly AccountRow[];
 }
 
 type GatewayAccountStatusTone = "success" | "warning" | "neutral";
@@ -96,82 +78,39 @@ export function classifyGatewayAccounts(
   const resourceAccountById = new Map(
     resources.accounts.map((entry) => [entry.account.id, entry] as const),
   );
-  const appLinkedMap = new Map<
-    string,
-    {
-      accountId: string;
-      providerId: string;
-      providerName: string;
-      label: string;
-      method: string | undefined;
-      account: GatewayAccount | undefined;
-      health: GatewayAccountHealth | undefined;
-      linkedApps: GatewayAccountAppUsage[];
+  const shared = new Map<string, AccountRow>();
+  const usage = new Map<string, GatewayApp[]>();
+  for (const { app, linkedAccounts, appLinks } of resources.apps) {
+    for (const id of new Set([...linkedAccounts, ...appLinks.map((link) => link.account)])) {
+      const apps = usage.get(id) ?? [];
+      apps.push(app);
+      usage.set(id, apps);
     }
-  >();
-
-  const userAppUsage = new Map<string, GatewayAccountAppUsage[]>();
-
-  for (const entry of resources.apps) {
-    for (const linkedAccountId of entry.linkedAccounts) {
-      const list = userAppUsage.get(linkedAccountId) ?? [];
-      if (!list.some((usage) => usage.appId === entry.app.id)) {
-        list.push({ appId: entry.app.id, appName: entry.app.name });
-      }
-      userAppUsage.set(linkedAccountId, list);
-    }
-
-    for (const appLink of entry.appLinks) {
-      const resourceAccount = resourceAccountById.get(appLink.account);
-      const existing = appLinkedMap.get(appLink.account);
-      const usage: GatewayAccountAppUsage = {
-        appId: entry.app.id,
-        appName: entry.app.name,
-        requirement: appLink.requirement,
-      };
-      if (existing) {
-        if (
-          !existing.linkedApps.some(
-            (candidate) =>
-              candidate.appId === usage.appId && candidate.requirement === usage.requirement,
-          )
-        ) {
-          existing.linkedApps.push(usage);
-        }
-      } else {
-        appLinkedMap.set(appLink.account, {
-          accountId: appLink.account,
-          providerId: resourceAccount?.provider.id ?? appLink.provider,
-          providerName: resourceAccount?.provider.definition.name ?? appLink.provider,
-          label: resourceAccount?.account.label || appLink.label || appLink.account,
-          method: resourceAccount?.account.method,
-          account: resourceAccount?.account,
-          health: resourceAccount?.health,
-          linkedApps: [usage],
-        });
-      }
+    for (const link of appLinks) {
+      if (shared.has(link.account)) continue;
+      const resource = resourceAccountById.get(link.account);
+      shared.set(link.account, {
+        accountId: link.account,
+        providerName: resource?.provider.definition.name ?? link.provider,
+        label: resource?.account.label || link.label,
+        health: resource?.health,
+        linkedApps: usage.get(link.account) ?? [],
+      });
     }
   }
-
-  const personal: GatewayPersonalAccountItem[] = resources.accounts
-    .filter((entry) => !appLinkedMap.has(entry.account.id))
-    .map((entry) => ({
-      account: entry.account,
-      provider: entry.provider,
-      health: entry.health,
-      usedByApps: userAppUsage.get(entry.account.id) ?? [],
+  const compare = (left: AccountRow, right: AccountRow) =>
+    left.providerName.localeCompare(right.providerName) || left.label.localeCompare(right.label);
+  const personal = resources.accounts
+    .filter(({ account }) => !shared.has(account.id))
+    .map(({ account, provider, health }) => ({
+      accountId: account.id,
+      providerName: provider.definition.name,
+      label: account.label,
+      health,
+      linkedApps: usage.get(account.id) ?? [],
     }))
-    .toSorted(
-      (left, right) =>
-        left.provider.definition.name.localeCompare(right.provider.definition.name) ||
-        left.account.label.localeCompare(right.account.label),
-    );
-
-  const appLinked: GatewayAppLinkedAccountItem[] = [...appLinkedMap.values()].toSorted(
-    (left, right) =>
-      left.providerName.localeCompare(right.providerName) || left.label.localeCompare(right.label),
-  );
-
+    .toSorted(compare);
+  const appLinked = [...shared.values()].toSorted(compare);
   return { personal, appLinked };
 }
 
@@ -184,7 +123,7 @@ export function deriveAccountStatus(
   let hasHealthyCheck = false;
   for (const appHealth of health.apps) {
     const check = appHealth.check;
-    if (!check) continue;
+    if (!check?.current) continue;
     if (check.status === "credentials_rejected" || check.status === "forbidden") {
       return {
         label: "Needs attention",
@@ -209,6 +148,16 @@ export function deriveAccountStatus(
   return { label: "Connected", tone: "neutral" };
 }
 
+const plainName = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** Whether two display names read the same, such as `google_calendar` and "Google Calendar". */
+export const sameName = (left: string, right: string) => plainName(left) === plainName(right);
+
+export function displayAccountLabel(label: string) {
+  return label === "Your Executor access" ? "Your Fide access" : label;
+}
+export function accountListLabel(label: string, provider: string) {
+  return !label.trim() || /[^\s@]+@[^\s@]+/.test(label) ? provider : displayAccountLabel(label);
+}
 export function formatAccountSubtitle(health: GatewayAccountHealth | undefined): string | null {
   const info = health?.info;
   if (!info) return null;

@@ -33,7 +33,7 @@ function Account() {
 
   return (
     <div className="grid grid-cols-1 gap-1 text-xs">
-      <FideWorkspaceSelector onBackdrop={false} fullWidth />
+      <FideWorkspaceSelector fullWidth />
       {session.error ? (
         <p className="px-2 text-destructive" role="alert">
           {"Could not load the Fide session."}

@@ -145,3 +145,48 @@ it.effect(
       }
     }),
 );
+
+it.effect("keeps authorization environments separate across workspaces and sessions", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    const grants = vi
+      .spyOn(gatewayClient, "listConnectedClients")
+      .mockImplementation(async (workspace) =>
+        ok({
+          gatewayOrigin: "https://gateway.example",
+          clients: [
+            {
+              id: "grant",
+              name: "T3 Code",
+              icon: null,
+              connectedAt: "2026-12-20T00:00:00Z",
+              lastActiveAt: null,
+              access: { kind: "all" as const },
+              environment: { id: workspace, label: workspace },
+            },
+          ],
+        }),
+      );
+    try {
+      for (const [session, workspace] of [
+        ["one", "alpha"],
+        ["one", "beta"],
+        ["two", "alpha"],
+      ] as const) {
+        const queries = registry.get(queriesForSession(session));
+        const result = yield* AtomRegistry.getResult(
+          registry,
+          queries.gatewayConnectedClientsAtom(workspace),
+        );
+        expect(result).toMatchObject({
+          ok: true,
+          data: { clients: [{ environment: { id: workspace } }] },
+        });
+      }
+      expect(grants.mock.calls.map(([id]) => id)).toEqual(["alpha", "beta", "alpha"]);
+    } finally {
+      registry.dispose();
+      grants.mockRestore();
+    }
+  }),
+);

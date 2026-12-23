@@ -20,7 +20,7 @@ export default function GatewayTools(
     readonly workspace: FideWorkspace;
   } & (
     | { readonly active?: never }
-    | { readonly active: GatewayTab; readonly onOpenAppsTab: () => void }
+    | { readonly active: GatewayTab | "Servers"; readonly onOpenAppsTab: () => void }
   ),
 ) {
   if (!props.active) return <GatewayPrefetch workspace={props.workspace} />;

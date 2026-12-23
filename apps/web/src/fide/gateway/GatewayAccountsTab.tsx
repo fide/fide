@@ -1,18 +1,13 @@
+import { GatewayAccountDialog } from "./GatewayAccountDialog";
+import { ToolsLoading } from "../ToolsLoading";
+import { GatewayTable, gatewayRow } from "./GatewayTable";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { ensureLocalApi } from "~/localApi";
 import { useGatewayAtoms } from "./gatewayQueries";
 import type { FideWorkspace } from "../workspaceApi";
-import { ExternalLinkIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { ExternalLinkIcon, KeyRoundIcon, PlusIcon, ChevronRightIcon } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -44,24 +39,21 @@ import {
   collectBlockedConnectTargets,
   collectConnectTargets,
   deriveAccountStatus,
-  formatAccountSubtitle,
+  type AccountRow,
+  accountListLabel,
+  displayAccountLabel,
   parseSecretFields,
+  sameName,
   type GatewayAccountStatus,
   type GatewayBlockedConnectTarget,
   type GatewayConnectTarget,
 } from "./gatewayAccounts.logic";
-import { GatewayAppIcon } from "./GatewayAppIcon";
-import { catalogIconsByPackage, resolveAppIcon } from "./gatewayAppIcon.logic";
+import { AppIconStack } from "./GatewayAppIcon";
+import { catalogIconsByPackage } from "./gatewayAppIcon.logic";
 import { gatewayClient, type GatewayError } from "./gatewayClient";
 import { useGatewayQuery } from "./gatewayQueries";
-import type { GatewayHostedAccountConnection, GatewayProviderAuthMethod } from "./gatewaySchemas";
+import type { GatewayAccountDetail, GatewayHostedAccountConnection } from "./gatewaySchemas";
 import { GatewayErrorState } from "./GatewayErrorState";
-interface DisconnectTarget {
-  readonly accountId: string;
-  readonly label: string;
-  readonly providerName: string;
-}
-
 function statusBadgeVariant(status: GatewayAccountStatus): "success" | "warning" | "outline" {
   switch (status.tone) {
     case "success":
@@ -73,17 +65,6 @@ function statusBadgeVariant(status: GatewayAccountStatus): "success" | "warning"
   }
 }
 
-function formatAuthMethodKind(
-  methodName: string | undefined,
-  authMap: Readonly<Record<string, GatewayProviderAuthMethod>> | undefined,
-): string | null {
-  if (!methodName) return null;
-  const auth = authMap?.[methodName];
-  if (auth?.type === "oauth2") return "OAuth";
-  if (auth?.type === "secrets") return auth.label || "API key";
-  return methodName;
-}
-
 function errorSummary(error: GatewayError): string {
   if (error.kind === "api_error" && error.description) {
     return error.title ? `${error.title}: ${error.description}` : error.description;
@@ -91,7 +72,8 @@ function errorSummary(error: GatewayError): string {
   return error.message;
 }
 
-function ConnectAccountDialog({
+export function ConnectAccountDialog({
+  replace,
   onOpenChange,
   workspacePublicId,
   targets,
@@ -101,11 +83,16 @@ function ConnectAccountDialog({
 }: {
   readonly onOpenChange: (open: boolean) => void;
   readonly workspacePublicId: string;
+  readonly replace?: { id: string; label: string; method: string } | undefined;
   readonly targets: readonly GatewayConnectTarget[];
   readonly blockedTargets: readonly GatewayBlockedConnectTarget[];
   readonly onConnected: () => void;
   readonly onOpenAppsTab?: (() => void) | undefined;
 }) {
+  // With one possible account there is nothing to choose, so start connecting it right away.
+  const [onlyTarget] = useState(() =>
+    targets.length === 1 && blockedTargets.length === 0 ? targets[0] : undefined,
+  );
   const [selectedTarget, setSelectedTarget] = useState<GatewayConnectTarget | null>(null);
   const [connection, setConnection] = useState<GatewayHostedAccountConnection | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<string>("");
@@ -151,6 +138,7 @@ function ConnectAccountDialog({
       target.appId,
       target.scope,
       target.requirement,
+      replace ? { account: replace.id } : {},
     );
     if (!started.ok) {
       setStartingTargetKey(null);
@@ -166,12 +154,27 @@ function ConnectAccountDialog({
     const methods = Object.keys(fetched.data.provider.definition.auth);
     setSelectedTarget(target);
     setConnection(fetched.data);
-    setSelectedMethod(methods[0] ?? "");
+    setSelectedMethod(replace?.method ?? methods[0] ?? "");
     setAccountLabel("");
     setFieldValues({});
   };
 
-  const authMethods = connection ? Object.entries(connection.provider.definition.auth) : [];
+  const startedRef = useRef(false);
+  const startOnlyTarget = useStableCallback(() => {
+    if (!onlyTarget || startedRef.current) return;
+    startedRef.current = true;
+    void handleSelectTarget(onlyTarget);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opening the dialog starts one server-side connection when there is no choice to make
+  useEffect(() => {
+    startOnlyTarget();
+  }, [startOnlyTarget]);
+
+  const authMethods = connection
+    ? Object.entries(connection.provider.definition.auth).filter(
+        ([method]) => !replace || method === replace.method,
+      )
+    : [];
   const activeMethodEntry =
     authMethods.find(([name]) => name === selectedMethod) ?? authMethods[0] ?? null;
   const activeMethodName = activeMethodEntry?.[0] ?? "";
@@ -263,14 +266,24 @@ function ConnectAccountDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {connection ? `Connect ${connection.provider.definition.name}` : "Connect account"}
+            {replace
+              ? `Reconnect ${displayAccountLabel(replace.label)}`
+              : connection
+                ? `Connect ${connection.provider.definition.name}`
+                : onlyTarget
+                  ? `Connect ${onlyTarget.providerName}`
+                  : "Connect account"}
           </DialogTitle>
           <DialogDescription>
-            {connection && selectedTarget
-              ? selectedTarget.scope === "app"
-                ? `Shared account for ${selectedTarget.appName} (${selectedTarget.requirement}). Everyone who can use this app will use these credentials.`
-                : `Personal account for ${selectedTarget.appName}. Only you can use these credentials.`
-              : "Choose an app account requirement to connect with an API key or OAuth."}
+            {replace
+              ? "Replace this account’s credentials everywhere it is linked. Existing links will stay in place."
+              : connection && selectedTarget
+                ? selectedTarget.scope === "app"
+                  ? `Shared account for ${selectedTarget.appName} (${selectedTarget.requirement}). Anyone who can use the app uses this account through it.`
+                  : `Personal account for ${selectedTarget.appName}. Used only when you or your agents run the app.`
+                : onlyTarget
+                  ? "Connect with an API key or by signing in."
+                  : "Choose which account to connect."}
           </DialogDescription>
         </DialogHeader>
 
@@ -282,7 +295,9 @@ function ConnectAccountDialog({
           ) : null}
 
           {!connection ? (
-            targets.length === 0 && blockedTargets.length === 0 ? (
+            onlyTarget && !error ? (
+              <ToolsLoading label={`Connecting ${onlyTarget.providerName}`} />
+            ) : targets.length === 0 && blockedTargets.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No installed workspace apps with account requirements are available to connect yet.
                 Install an app from the Apps tab first.
@@ -306,7 +321,9 @@ function ConnectAccountDialog({
                           </Badge>
                         </div>
                         <p className="truncate text-xs text-muted-foreground">
-                          {target.appName} · {target.requirement}
+                          For {target.appName}
+                          {!sameName(target.requirement, target.providerName) &&
+                            ` · ${target.requirement}`}
                         </p>
                       </div>
                       <Button
@@ -315,7 +332,7 @@ function ConnectAccountDialog({
                         disabled={startingTargetKey !== null}
                         onClick={() => void handleSelectTarget(target)}
                       >
-                        {busy ? "Starting…" : "Connect"}
+                        {busy ? "Starting…" : replace ? "Reconnect" : "Connect"}
                       </Button>
                     </div>
                   );
@@ -335,7 +352,9 @@ function ConnectAccountDialog({
                         </Badge>
                       </div>
                       <p className="truncate text-xs text-muted-foreground">
-                        {target.appName} · {target.requirement}
+                        For {target.appName}
+                        {!sameName(target.requirement, target.providerName) &&
+                          ` · ${target.requirement}`}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         You can manage this app, but need access to connect your own account. Share
@@ -396,17 +415,19 @@ function ConnectAccountDialog({
                 </div>
               ) : null}
 
-              <div className="space-y-1.5">
-                <Label htmlFor="gateway-account-label">Account label (optional)</Label>
-                <Input
-                  id="gateway-account-label"
-                  size="sm"
-                  placeholder={`${connection.provider.definition.name} account`}
-                  value={accountLabel}
-                  onChange={(event) => setAccountLabel(event.target.value)}
-                />
-              </div>
-
+              {!replace && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="gateway-account-label">Account name (optional)</Label>
+                  <Input
+                    id="gateway-account-label"
+                    size="sm"
+                    placeholder={`${connection.provider.definition.name} account`}
+                    value={accountLabel}
+                    onChange={(event) => setAccountLabel(event.target.value)}
+                  />
+                </div>
+              )}
+              {!activeMethod && <p role="alert">This sign-in method is no longer available.</p>}
               {activeMethod?.type === "secrets" ? (
                 <form
                   id="gateway-secret-account-form"
@@ -531,7 +552,7 @@ function ConnectAccountDialog({
         </DialogPanel>
 
         <DialogFooter>
-          {connection ? (
+          {connection && !onlyTarget ? (
             <Button
               size="sm"
               variant="ghost-muted"
@@ -578,45 +599,14 @@ export function GatewayAccountsTab({
     workspace.publicId,
     useGatewayAtoms().gatewayAccountsAtom(workspace.publicId),
   );
+  const [replacement, setReplacement] = useState<GatewayAccountDetail["account"] | null>(null);
+  const [accountId, setAccountId] = useState<string | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
-  const [disconnectTarget, setDisconnectTarget] = useState<DisconnectTarget | null>(null);
-  const [disconnecting, setDisconnecting] = useState(false);
-  const [disconnectError, setDisconnectError] = useState<string | null>(null);
-
   const reload = query.refresh;
-
-  const handleConfirmDisconnect = async () => {
-    if (!disconnectTarget || disconnecting) return;
-    setDisconnecting(true);
-    setDisconnectError(null);
-    const result = await gatewayClient.disconnectAccount(
-      workspace.publicId,
-      disconnectTarget.accountId,
-    );
-    setDisconnecting(false);
-    if (!result.ok) {
-      const message = errorSummary(result.error);
-      setDisconnectError(message);
-      toastManager.add({
-        type: "error",
-        title: "Could not disconnect account",
-        description: message,
-      });
-      return;
-    }
-    toastManager.add({
-      type: "success",
-      title: `Disconnected ${disconnectTarget.label}`,
-    });
-    setDisconnectTarget(null);
-    setDisconnectError(null);
-    reload();
-  };
-
   if (query.loading) {
     return (
       <SettingsSection title="Accounts">
-        <SettingsRow title="Loading workspace accounts…" />
+        <ToolsLoading label="Loading workspace accounts" />
       </SettingsSection>
     );
   }
@@ -637,8 +627,57 @@ export function GatewayAccountsTab({
 
   const classified = classifyGatewayAccounts(resources);
   const catalogIcons = catalogIconsByPackage(catalog);
-  const appsById = new Map(resources.apps.map((entry) => [entry.app.id, entry.app] as const));
+  const accountRow = ({
+    accountId: id,
+    label,
+    providerName,
+    health,
+    linkedApps: apps,
+  }: AccountRow) => {
+    const name = accountListLabel(label, providerName);
+    const status = deriveAccountStatus(detailsById.get(id)?.health ?? health);
+    const summary = apps.map((app) => app.name).join(", ") || "No linked apps";
+    return (
+      <button
+        type="button"
+        key={id}
+        className={`${gatewayRow} w-full cursor-pointer text-left hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
+        onClick={() => setAccountId(id)}
+      >
+        <span className="min-w-0 truncate text-sm font-medium">{name}</span>
+        <span className="flex min-w-0 items-center @max-[42rem]/gateway:row-start-2">
+          <AppIconStack apps={apps} catalogIcons={catalogIcons} summary={summary} label="Used by" />
+        </span>
+        <span className="@max-[42rem]/gateway:row-start-3">
+          <Badge variant={statusBadgeVariant(status)} size="sm">
+            {status.label}
+          </Badge>
+        </span>
+        <ChevronRightIcon
+          aria-hidden
+          className="size-4 justify-self-end text-muted-foreground @max-[42rem]/gateway:col-start-2 @max-[42rem]/gateway:row-start-1 @max-[42rem]/gateway:row-span-3"
+        />
+      </button>
+    );
+  };
   const connectTargets = collectConnectTargets(resources.apps);
+  const selectedAccount = accountId ? detailsById.get(accountId)?.account : replacement;
+  const linkedTargets = selectedAccount
+    ? connectTargets.filter(
+        (t) =>
+          t.providerId === selectedAccount.provider &&
+          resources.apps.some(
+            (entry) =>
+              entry.app.id === t.appId &&
+              (t.scope === "app"
+                ? entry.appLinks.some(
+                    (link) =>
+                      link.account === selectedAccount.id && link.requirement === t.requirement,
+                  )
+                : entry.linkedAccounts.includes(selectedAccount.id)),
+          ),
+      )
+    : [];
   const blockedTargets = collectBlockedConnectTargets(resources.apps);
   const hasConnectDialogItems = connectTargets.length > 0 || blockedTargets.length > 0;
   const isEmpty = classified.personal.length === 0 && classified.appLinked.length === 0;
@@ -676,7 +715,7 @@ export function GatewayAccountsTab({
       {isEmpty ? (
         <SettingsSection title="Accounts">
           <SettingsRow
-            title="No accounts connected yet. Connect an API key or OAuth account to use with workspace apps."
+            title="No accounts connected yet."
             description={
               connectTargets.length > 0
                 ? "Choose an installed app requirement to add a personal or shared account."
@@ -700,157 +739,61 @@ export function GatewayAccountsTab({
         <>
           <SettingsSection
             title="Personal accounts"
-            description="Only you can use these credentials."
+            description={`Used only when you or your agents run an app. Sharing an app doesn’t share these.${
+              resources.apps.some(({ access }) => access.canManage && !access.canUse)
+                ? " An account you shared through an app you manage but can’t use may also appear here."
+                : ""
+            }`}
           >
             {classified.personal.length === 0 ? (
               <SettingsRow
                 title="No personal accounts"
-                description="Connect a personal API key or OAuth account for apps that use your own credentials."
+                description="Connect an account to use with your apps."
               />
             ) : (
-              classified.personal.map((item) => {
-                const detail = detailsById.get(item.account.id);
-                const health = detail?.health ?? item.health;
-                const status = deriveAccountStatus(health);
-                const subtitle = formatAccountSubtitle(health);
-                const authKind = formatAuthMethodKind(
-                  item.account.method,
-                  item.provider.definition.auth,
-                );
-                const canManage = detail?.canManage === true;
-                const metaParts = [
-                  subtitle,
-                  authKind,
-                  item.usedByApps.length > 0
-                    ? `Used by ${item.usedByApps.map((app) => app.appName).join(", ")}`
-                    : null,
-                ].filter((part): part is string => Boolean(part));
-
-                return (
-                  <SettingsRow
-                    key={item.account.id}
-                    title={
-                      <span className="inline-flex flex-wrap items-center gap-1.5">
-                        <span>{item.account.label || item.provider.definition.name}</span>
-                        <Badge variant="outline" size="sm">
-                          {item.provider.definition.name}
-                        </Badge>
-                        <Badge variant={statusBadgeVariant(status)} size="sm">
-                          {status.label}
-                        </Badge>
-                      </span>
-                    }
-                    description={
-                      [...metaParts, status.detail].filter(Boolean).join(" · ") || undefined
-                    }
-                    control={
-                      canManage ? (
-                        <Button
-                          size="sm"
-                          variant="ghost-muted"
-                          onClick={() => {
-                            setDisconnectError(null);
-                            setDisconnectTarget({
-                              accountId: item.account.id,
-                              label: item.account.label || item.provider.definition.name,
-                              providerName: item.provider.definition.name,
-                            });
-                          }}
-                        >
-                          <Trash2Icon className="size-3.5" aria-hidden />
-                          Disconnect
-                        </Button>
-                      ) : null
-                    }
-                  />
-                );
-              })
+              <GatewayTable kind="accounts">{classified.personal.map(accountRow)}</GatewayTable>
             )}
           </SettingsSection>
-
-          <SettingsSection
-            title="Shared app accounts"
-            description="Bound to an app and shared with everyone who can use it."
-          >
-            {classified.appLinked.length === 0 ? (
-              <SettingsRow
-                title="No shared app accounts"
-                description="Shared accounts bound to workspace apps appear here."
-              />
-            ) : (
-              classified.appLinked.map((item) => {
-                const detail = detailsById.get(item.accountId);
-                const health = detail?.health ?? item.health;
-                const status = deriveAccountStatus(health);
-                const subtitle = formatAccountSubtitle(health);
-                const authKind = formatAuthMethodKind(
-                  item.method,
-                  detail?.provider.definition.auth,
-                );
-                const canManage = detail?.canManage === true;
-                const linkedSummary = `Linked to ${item.linkedApps
-                  .map((app) =>
-                    app.requirement ? `${app.appName} (${app.requirement})` : app.appName,
-                  )
-                  .join(", ")}`;
-                const metaParts = [linkedSummary, subtitle, authKind, status.detail].filter(
-                  (part): part is string => Boolean(part),
-                );
-
-                return (
-                  <SettingsRow
-                    key={item.accountId}
-                    title={
-                      <span className="inline-flex flex-wrap items-center gap-1.5">
-                        {item.linkedApps.flatMap((usage) => {
-                          const app = appsById.get(usage.appId);
-                          return app === undefined
-                            ? []
-                            : [
-                                <GatewayAppIcon
-                                  key={`${usage.appId}:${usage.requirement ?? ""}`}
-                                  source={resolveAppIcon(app, catalogIcons)}
-                                  size="sm"
-                                />,
-                              ];
-                        })}
-                        <span>{item.label}</span>
-                        <Badge variant="outline" size="sm">
-                          {item.providerName}
-                        </Badge>
-                        <Badge variant={statusBadgeVariant(status)} size="sm">
-                          {status.label}
-                        </Badge>
-                      </span>
-                    }
-                    description={metaParts.join(" · ")}
-                    control={
-                      canManage ? (
-                        <Button
-                          size="sm"
-                          variant="ghost-muted"
-                          onClick={() => {
-                            setDisconnectError(null);
-                            setDisconnectTarget({
-                              accountId: item.accountId,
-                              label: item.label,
-                              providerName: item.providerName,
-                            });
-                          }}
-                        >
-                          <Trash2Icon className="size-3.5" aria-hidden />
-                          Disconnect
-                        </Button>
-                      ) : null
-                    }
-                  />
-                );
-              })
-            )}
-          </SettingsSection>
+          {classified.appLinked.length > 0 && (
+            <SettingsSection
+              title="Shared app accounts"
+              description="Anyone who can use the app uses these accounts through it. Only the person who connected an account can change it."
+            >
+              <GatewayTable kind="accounts">{classified.appLinked.map(accountRow)}</GatewayTable>
+            </SettingsSection>
+          )}
         </>
       )}
 
+      {accountId && (
+        <GatewayAccountDialog
+          workspace={workspace.publicId}
+          accountId={accountId}
+          detail={detailsById.get(accountId)}
+          reconnect={
+            selectedAccount && linkedTargets.length
+              ? () => {
+                  setAccountId(null);
+                  setReplacement(selectedAccount);
+                }
+              : undefined
+          }
+          onClose={() => setAccountId(null)}
+          onSaved={reload}
+        />
+      )}
+      {replacement && (
+        <ConnectAccountDialog
+          replace={replacement}
+          targets={linkedTargets}
+          blockedTargets={[]}
+          workspacePublicId={workspace.publicId}
+          onConnected={reload}
+          onOpenChange={(open) => {
+            if (!open) setReplacement(null);
+          }}
+        />
+      )}
       {connectOpen ? (
         <ConnectAccountDialog
           onOpenChange={setConnectOpen}
@@ -861,44 +804,6 @@ export function GatewayAccountsTab({
           onOpenAppsTab={onOpenAppsTab}
         />
       ) : null}
-
-      <AlertDialog
-        open={disconnectTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !disconnecting) {
-            setDisconnectTarget(null);
-            setDisconnectError(null);
-          }
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Disconnect {disconnectTarget?.label}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This removes the saved {disconnectTarget?.providerName} credentials from{" "}
-              {workspace.name}. Apps or connections using this account will stop working until
-              another account is linked.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {disconnectError ? (
-            <p role="alert" className="px-6 text-xs text-destructive">
-              {disconnectError}
-            </p>
-          ) : null}
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" disabled={disconnecting} />}>
-              Cancel
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              disabled={disconnecting}
-              onClick={() => void handleConfirmDisconnect()}
-            >
-              {disconnecting ? "Disconnecting…" : "Disconnect"}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
     </div>
   );
 }

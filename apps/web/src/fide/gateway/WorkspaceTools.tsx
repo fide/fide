@@ -33,11 +33,11 @@ export default function WorkspaceTools({
         ? `${accounts.personal.length} personal · ${accounts.appLinked.length} shared`
         : directoryStatus,
     },
-    Connections: {
+    Servers: {
       icon: Link2Icon,
-      label: "Connections",
+      label: "Workspace servers",
       count: connections.data
-        ? `${connections.data.connections.length} active`
+        ? `${connections.data.connections.length + 1} servers`
         : connections.loading
           ? "Loading…"
           : "Unavailable",
@@ -46,15 +46,15 @@ export default function WorkspaceTools({
   return (
     <SettingsSection title="Tools">
       <p className="py-4 text-sm text-muted-foreground">
-        Manage apps, accounts and connections for {workspace.name} in Settings → Tools.
+        Manage apps, accounts and workspace servers for {workspace.name} in Settings → Tools.
       </p>
-      {gatewayTabs.map((tab) => {
+      {([...gatewayTabs, "Servers"] as const).map((tab) => {
         const { icon: Icon, label, count } = rows[tab];
         return (
           <Link
             key={tab}
             to="/settings/tools"
-            hash={gatewayTabHash(tab)}
+            hash={tab === "Servers" ? "" : gatewayTabHash(tab)}
             onClick={onClose}
             className="flex flex-wrap items-center gap-3 px-2 py-4 hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >

@@ -4,15 +4,17 @@ import type { GatewayError } from "./gatewayClient";
 import {
   audienceKindLabel,
   buildAppAudience,
-  deriveAppStatus,
+  appIssue,
   describeAudienceSaveFailure,
   describeAppAudience,
   describeAppSource,
+  displayDirectory,
   describeGroupAccessLossWarning,
   describeGroupDraftRecovery,
   filterCatalogEntries,
   listAppAccountRequirements,
   mergeResourceDirectories,
+  groupGatewayApps,
   parseAudienceKind,
   rebaseGroupSelection,
   rebuildGroupEditor,
@@ -21,7 +23,7 @@ import {
   reviewGroupSelection,
   sameGroupSelection,
   startGroupEditor,
-  summarizeBoundAccounts,
+  appAccounts,
   toggleGroupSelection,
   validateMcpImportInput,
 } from "./gatewayApps.logic";
@@ -63,12 +65,36 @@ function makeAccess(overrides: Partial<GatewayAppAccess> = {}): GatewayAppAccess
 }
 
 describe("gatewayApps.logic", () => {
+  it("shows Fide for the built-in app without changing custom names or unrelated apps", () => {
+    const copiedFrom = { name: "executor", reference: "r", commit: null };
+    const apps = [
+      makeApp({ name: "Executor", copiedFrom }),
+      makeApp({ name: "My tools", copiedFrom }),
+      makeApp({ name: "Executor" }),
+    ].map((app) => ({ app, access: makeAccess(), linkedAccounts: [], appLinks: [] }));
+    const { resources, catalog } = displayDirectory({ apps, accounts: [], pendingApp: false }, [
+      {
+        id: "r",
+        package: "executor",
+        name: "Executor",
+        description: "Manage apps in Executor.",
+        auth: [],
+        icons: [],
+      },
+    ]);
+    expect(resources.apps.map(({ app }) => app.name)).toEqual(["Fide", "My tools", "Executor"]);
+    expect(apps[0]?.app.name).toBe("Executor");
+    expect(catalog[0]?.name).toBe("Fide");
+    expect(catalog[0]?.description).toBe("Manage your apps and connected accounts in Fide.");
+    expect(describeAppSource(makeApp({ copiedFrom }))).toBe(catalog[0]?.description);
+  });
+
   it("describes audiences, naming visible groups and counting hidden ones", () => {
     const groups = [
       { id: "grp_eng", name: "Engineering" },
       { id: "grp_ops", name: "Ops" },
     ];
-    expect(describeAppAudience({ kind: "private" }, groups)).toBe("Only you");
+    expect(describeAppAudience({ kind: "private" }, groups)).toBe("Only me");
     expect(describeAppAudience({ kind: "everyone" }, groups)).toBe("Everyone");
     expect(describeAppAudience({ kind: "groups", groups: ["grp_eng", "grp_ops"] }, groups)).toBe(
       "Groups: Engineering, Ops",
@@ -94,7 +120,7 @@ describe("gatewayApps.logic", () => {
         currentUserId: "user_1",
         members,
       }),
-    ).toBe("Only you");
+    ).toBe("Only me");
     expect(
       describeAppAudience({ kind: "private" }, [], {
         creatorUserId: "user_2",
@@ -391,28 +417,68 @@ describe("gatewayApps.logic", () => {
     ).toEqual({ message: "Could not reach the gateway.", refresh: false });
   });
 
-  it("derives active, inactive (activatable), and not-active statuses truthfully", () => {
-    expect(deriveAppStatus(makeApp({ activeVersion: "v2" }))).toEqual({
-      label: "Active",
-      tone: "success",
-      active: true,
-      activatableVersion: null,
+  it("names only what stops an app from working", () => {
+    const account = (status: "healthy" | "credentials_rejected", current = true) =>
+      ({
+        account: {
+          id: "acc_1",
+          provider: "github",
+          method: "oauth",
+          label: "Work",
+          description: null,
+          owner: "org_1",
+          createdAt: "2026-12-15T00:00:00.000Z",
+        },
+        provider: { id: "github", definition: { name: "GitHub", auth: {} } },
+        health: {
+          account: "acc_1",
+          info: null,
+          infoCheckedAt: null,
+          apps: [
+            {
+              app: "app_1",
+              checkable: true,
+              check: { status, checkedAt: "2026-12-15T00:00:00.000Z", current },
+            },
+          ],
+        },
+      }) as unknown as GatewayResourceAccount;
+    const entry = (app: Partial<GatewayApp> = {}, linkedAccounts: string[] = []) => ({
+      app: makeApp({
+        requirements: {
+          accounts: {
+            github: {
+              scope: "user",
+              provider: "github",
+              definition: { name: "GitHub", auth: {} },
+              cardinality: "one",
+            },
+          },
+        },
+        ...app,
+      }),
+      access: makeAccess(),
+      linkedAccounts,
+      appLinks: [],
     });
-    expect(deriveAppStatus(makeApp({ activeVersion: null, hostDeployment: "dep_9" }))).toEqual({
-      label: "Inactive",
-      tone: "warning",
-      active: false,
-      activatableVersion: "dep_9",
-    });
-    expect(deriveAppStatus(makeApp({ activeVersion: null }))).toEqual({
-      label: "Not active",
-      tone: "neutral",
-      active: false,
-      activatableVersion: null,
-    });
+    const healthy = [account("healthy")];
+
+    expect(appIssue(entry({ activeVersion: null }), [])).toBe("No version");
+    expect(appIssue(entry({ activeVersion: null, hostDeployment: "dep_9" }), [])).toBe(
+      "Not activated",
+    );
+    expect(appIssue(entry(), healthy)).toBe("Needs account");
+    expect(appIssue(entry({}, ["acc_1"]), healthy)).toBeNull();
+    expect(appIssue(entry({}, ["acc_1"]), [account("credentials_rejected")])).toBe("Sign in again");
+    // An outdated check says nothing about the sign-in now.
+    expect(appIssue(entry({}, ["acc_1"]), [account("credentials_rejected", false)])).toBeNull();
+    // The gateway omits links for an app the caller can manage but not use.
+    expect(
+      appIssue({ ...entry(), access: { ...makeAccess(), canUse: false } }, healthy),
+    ).toBeNull();
   });
 
-  it("summarizes bound app-level accounts and missing requirements", () => {
+  it("lists the linked accounts the caller can see, once each", () => {
     const entry: GatewayResourceApp = {
       app: makeApp({
         requirements: {
@@ -431,17 +497,15 @@ describe("gatewayApps.logic", () => {
       appLinks: [{ requirement: "bot", account: "acc_bot", provider: "github", label: "CI Bot" }],
     };
 
-    expect(summarizeBoundAccounts(entry)).toEqual({
-      summary: "Bound: CI Bot (bot) · 1 personal account linked",
-      hasAppScopeControls: true,
-      missingAppRequirements: 0,
+    expect(appAccounts(entry, [])).toEqual({ shared: ["CI Bot"], personal: ["Personal account"] });
+    expect(appAccounts({ ...entry, linkedAccounts: ["acc_bot"] }, [])).toEqual({
+      shared: ["CI Bot"],
+      personal: [],
     });
-
-    expect(summarizeBoundAccounts({ ...entry, appLinks: [], linkedAccounts: [] })).toEqual({
-      summary: "No shared account bound",
-      hasAppScopeControls: true,
-      missingAppRequirements: 1,
-    });
+    const unlinked = { ...entry, appLinks: [], linkedAccounts: [] };
+    expect(appAccounts(unlinked, [])).toEqual({ shared: [], personal: [] });
+    expect(appAccounts({ ...unlinked, app: makeApp() }, [])).toBeNull();
+    expect(appAccounts({ ...unlinked, access: makeAccess({ canUse: false }) }, [])).toBe("hidden");
   });
 
   it("extracts requirements from accounts.declared for apps 2+ apps", () => {
@@ -625,4 +689,28 @@ describe("gatewayApps.logic", () => {
       url: "https://mcp.linear.app/mcp",
     });
   });
+});
+
+it("groups apps by who can use them and keeps private apps owned by others separate", () => {
+  const entry = (name: string, overrides: Partial<GatewayAppAccess> = {}): GatewayResourceApp => ({
+    app: makeApp({ name }),
+    access: makeAccess(overrides),
+    linkedAccounts: [],
+    appLinks: [],
+  });
+  const other = entry("Other", { creator: "someone", canUse: false });
+  const mine = entry("Mine");
+  const shared = entry("Shared", { audience: { kind: "groups", groups: ["team"] } });
+  const team = entry("Team", { audience: { kind: "everyone" } });
+  const another = entry("Another");
+  expect(groupGatewayApps([other, team, mine, shared, another], "user_1")).toEqual([
+    { title: "Only me", entries: [another, mine] },
+    { title: "Selected groups", entries: [shared] },
+    { title: "Everyone", entries: [team] },
+    { title: "Other private apps", entries: [other] },
+  ]);
+  expect(groupGatewayApps([mine], null)).toEqual([
+    { title: "Other private apps", entries: [mine] },
+  ]);
+  expect(groupGatewayApps([], null)).toEqual([]);
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  accountListLabel,
+  deriveAccountStatus,
   classifyGatewayAccounts,
   collectBlockedConnectTargets,
   collectConnectTargets,
@@ -61,12 +63,17 @@ describe("gatewayAccounts.logic", () => {
   it("counts a shared account once across multiple installed apps", () => {
     const apps = ["first", "second"].map((id) => ({
       ...makeResourceApp(id, id, "app", { canManage: true, canUse: true }),
-      appLinks: [{ requirement: "default", account: "shared", provider: "github", label: "Team" }],
+      appLinks: ["default", "other"].map((requirement) => ({
+        requirement,
+        account: "shared",
+        provider: "github",
+        label: "Team",
+      })),
     }));
     const accounts = classifyGatewayAccounts({ pendingApp: false, apps, accounts: [] });
     expect(accounts.personal).toHaveLength(0);
     expect(accounts.appLinked).toHaveLength(1);
-    expect(accounts.appLinked[0]?.linkedApps).toHaveLength(2);
+    expect(accounts.appLinked[0]?.linkedApps.map((app) => app.id)).toEqual(["first", "second"]);
   });
 
   it("separates connectable targets from manage-only personal account targets", () => {
@@ -88,4 +95,27 @@ describe("gatewayAccounts.logic", () => {
       },
     ]);
   });
+});
+
+it("does not report a past credential check as current after reconnecting", () => {
+  const health = (current: boolean) => ({
+    account: "a",
+    info: null,
+    infoCheckedAt: null,
+    apps: [
+      {
+        app: "github",
+        checkable: true,
+        check: { current, checkedAt: "2026-12-20", status: "healthy" as const },
+      },
+    ],
+  });
+  expect(deriveAccountStatus(health(false)).label).toBe("Connected");
+  expect(deriveAccountStatus(health(true)).label).toBe("Healthy");
+});
+
+it("keeps identity details out of account rows and preserves custom names", () => {
+  expect(accountListLabel("Work <chris@example.com>", "Cal.com")).toBe("Cal.com");
+  expect(accountListLabel("Your Executor access", "Executor")).toBe("Your Fide access");
+  expect(accountListLabel("Executor development", "GitHub")).toBe("Executor development");
 });

@@ -45,7 +45,6 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { FideWorkspaceSelector } from "~/fide/FideAccountMenu";
-import { useFideCloud } from "~/fide/useFideCloud";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -175,10 +174,6 @@ function HistoryNavigationButton({
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
-  const { configured } = useFideCloud();
-  if (configured) {
-    return <FideWorkspaceSelector onBackdrop={onBackdrop} />;
-  }
   return (
     <Link
       aria-label={gt`T3 Code home`}
@@ -349,6 +344,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>
+      <FideWorkspaceSelector fullWidth />
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />
       </div>

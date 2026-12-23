@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   catalogIconsByPackage,
+  isBuiltInFideApp,
   isLoadableIconSrc,
   resolveAppIcon,
   resolveCatalogEntryIcon,
@@ -43,12 +44,14 @@ describe("resolveAppIcon", () => {
         commit: null,
       },
     });
+    expect(isBuiltInFideApp(builtIn)).toBe(true);
     expect(resolveAppIcon(builtIn, catalog)).toEqual({ kind: "fide" });
     expect(resolveAppIcon(app({ slug: "executor" }), catalog)).toEqual({ kind: "generic" });
     const lookalike = app({
       slug: "executor",
       copiedFrom: { reference: "r", name: "@catalog/executor", commit: null },
     });
+    expect(isBuiltInFideApp(lookalike)).toBe(false);
     expect(resolveAppIcon(lookalike, catalog)).toEqual({ kind: "generic" });
   });
 

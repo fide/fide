@@ -37,8 +37,10 @@ import { T3AccountMenu } from "./managementComponents";
 const POPUP_CLASS = "w-60 [--popover:var(--background)]";
 
 interface WorkspaceSelectorProps {
-  readonly onBackdrop: boolean;
+  readonly disabled?: boolean;
   readonly fullWidth?: boolean;
+  readonly beforeLeaveWorkspace?: (() => Promise<boolean>) | undefined;
+  readonly onLeaveWorkspace?: () => void;
 }
 
 export function FideWorkspaceSelector(props: WorkspaceSelectorProps) {
@@ -47,7 +49,12 @@ export function FideWorkspaceSelector(props: WorkspaceSelectorProps) {
   return <WorkspaceSelectorInner {...props} />;
 }
 
-function WorkspaceSelectorInner({ onBackdrop, fullWidth }: WorkspaceSelectorProps) {
+function WorkspaceSelectorInner({
+  fullWidth,
+  disabled = false,
+  beforeLeaveWorkspace,
+  onLeaveWorkspace,
+}: WorkspaceSelectorProps) {
   const {
     convexConfigured,
     session,
@@ -66,15 +73,15 @@ function WorkspaceSelectorInner({ onBackdrop, fullWidth }: WorkspaceSelectorProp
     <>
       <Menu>
         <MenuTrigger
+          disabled={disabled}
           render={
             <Button
               aria-label="Workspaces"
-              variant={onBackdrop ? "media-navigation" : "ghost"}
+              variant="outline"
               size="sm"
               className={cn(
                 "relative z-10 inline-flex min-w-0 shrink items-center [-webkit-app-region:no-drag]",
-                fullWidth ? "w-full" : "max-w-44 md:ml-[var(--workspace-titlebar-content-left)]",
-                onBackdrop && "top-auto translate-y-0",
+                fullWidth ? "w-full" : "max-w-72",
               )}
             />
           }
@@ -88,12 +95,16 @@ function WorkspaceSelectorInner({ onBackdrop, fullWidth }: WorkspaceSelectorProp
           ) : (
             <LayersIcon className="size-3.5 shrink-0 opacity-80" />
           )}
-          <span className={cn("truncate text-sm tracking-tight", fullWidth && "flex-1 text-start")}>
+          <span className={cn("min-w-0 truncate", fullWidth && "flex-1 text-start")}>
             {triggerLabel}
           </span>
-          <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
+          <ChevronDownIcon
+            aria-hidden
+            strokeWidth={1.75}
+            className="-me-0.5 size-3.5 shrink-0 text-muted-foreground opacity-70"
+          />
         </MenuTrigger>
-        <MenuPopup align="start" side="bottom" className={POPUP_CLASS}>
+        <MenuPopup align="start" side={onLeaveWorkspace ? "top" : "bottom"} className={POPUP_CLASS}>
           {session.user ? (
             <>
               <MenuGroup>
@@ -110,7 +121,13 @@ function WorkspaceSelectorInner({ onBackdrop, fullWidth }: WorkspaceSelectorProp
                     workspaces={workspaces}
                     activeId={activeWorkspace?.publicId}
                     disabled={signIn.busy}
-                    selectWorkspace={selectWorkspace}
+                    showBackChevron={Boolean(onLeaveWorkspace)}
+                    selectWorkspace={async (id) => {
+                      if (id === activeWorkspace?.publicId) return;
+                      if (beforeLeaveWorkspace && !(await beforeLeaveWorkspace())) return;
+                      selectWorkspace(id);
+                      onLeaveWorkspace?.();
+                    }}
                   />
                 ) : (
                   <MenuItem disabled>
