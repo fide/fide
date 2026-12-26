@@ -23,7 +23,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
-import { useFideCloud } from "./useFideCloud";
+import { useFide } from "./useFide";
 import { useFideDesktopSignIn } from "./useFideDesktopSignIn";
 import { WorkspaceAvatar } from "./WorkspaceAvatar";
 import {
@@ -44,7 +44,7 @@ interface WorkspaceSelectorProps {
 }
 
 export function FideWorkspaceSelector(props: WorkspaceSelectorProps) {
-  const { configured } = useFideCloud();
+  const { configured } = useFide();
   if (!configured) return null;
   return <WorkspaceSelectorInner {...props} />;
 }
@@ -62,7 +62,7 @@ function WorkspaceSelectorInner({
     workspaces,
     workspace: activeWorkspace,
     selectWorkspace,
-  } = useFideCloud();
+  } = useFide();
   const signIn = useFideDesktopSignIn();
 
   const [managing, setManaging] = useState<ManagementEntry | null>(null);

@@ -277,7 +277,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-import { useFideCloud } from "../fide/useFideCloud";
+import { useFide } from "../fide/useFide";
 import { useFideWorkspaceProjects } from "../fide/FideWorkspaceProjectsProvider";
 import {
   buildWorkspaceProjectContextMenuItem,
@@ -1038,7 +1038,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
-  const { isAuthenticated: fideAuthenticated, workspaces: fideWorkspaces } = useFideCloud();
+  const { isAuthenticated: fideAuthenticated, workspaces: fideWorkspaces } = useFide();
   const {
     status: workspaceProjectsStatus,
     rows: workspaceProjectRows,

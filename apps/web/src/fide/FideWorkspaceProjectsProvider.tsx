@@ -4,7 +4,7 @@ import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useProjects } from "~/state/entities";
-import { useFideCloud } from "./useFideCloud";
+import { useFide } from "./useFide";
 import {
   fideApi,
   fideErrorMessage,
@@ -81,7 +81,7 @@ function FideWorkspaceProjectsInner({
     | null;
   readonly children: ReactNode;
 }) {
-  const { isAuthenticated } = useFideCloud();
+  const { isAuthenticated } = useFide();
   const projects = useProjects();
   const rekeyTrackerRef = useRef(createWorkspaceProjectRekeyTracker());
 
@@ -198,7 +198,7 @@ function FideWorkspaceProjectsQueryBridge({
   readonly retryLoad: () => void;
   readonly children: ReactNode;
 }) {
-  const { isAuthenticated } = useFideCloud();
+  const { isAuthenticated } = useFide();
   const queriedRows = useQuery(
     fideApi.workspaceProjects.listForUser,
     isAuthenticated ? {} : "skip",
@@ -228,7 +228,7 @@ function FideWorkspaceProjectsQueryBridge({
 }
 
 export function FideWorkspaceProjectsProvider({ children }: { readonly children: ReactNode }) {
-  const { convexConfigured, isAuthenticated, session } = useFideCloud();
+  const { convexConfigured, isAuthenticated, session } = useFide();
   const [retryKey, setRetryKey] = useState(0);
   const retryLoad = useStableCallback(() => {
     setRetryKey((current) => current + 1);

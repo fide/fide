@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ensureLocalApi } from "~/localApi";
 import { approvalUrl, confirmationCode } from "./approval";
-import { useFideCloud } from "./useFideCloud";
+import { useFide } from "./useFide";
 
 export interface FideApprovalState {
   readonly code: string;
@@ -9,7 +9,7 @@ export interface FideApprovalState {
 }
 
 export function useFideDesktopSignIn() {
-  const { auth, origin, session, signOut: cloudSignOut } = useFideCloud();
+  const { auth, origin, session, signOut: cloudSignOut } = useFide();
   const [error, setError] = useState("");
   const [approval, setApproval] = useState<FideApprovalState | null>(null);
   const [busy, setBusy] = useState(false);

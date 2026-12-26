@@ -15,7 +15,7 @@ import { GatewayAppDialog, type AppSection } from "./app/GatewayAppDialog";
 import { GatewayTable, gatewayRow } from "./GatewayTable";
 import { useGatewayAtoms } from "./gatewayQueries";
 import type { FideWorkspace } from "../workspaceApi";
-import { useFideCloud } from "../useFideCloud";
+import { useFide } from "../useFide";
 import { ChevronRightIcon } from "lucide-react";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -711,7 +711,7 @@ function AppGroupsEditor({
 }
 
 export function GatewayAppsTab({ workspace }: { readonly workspace: FideWorkspace }) {
-  const { session } = useFideCloud();
+  const { session } = useFide();
   const currentUserId = session.user?.id ?? null;
   const query = useGatewayQuery(
     workspace.publicId,

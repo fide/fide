@@ -1,8 +1,9 @@
-import { useFideCloud } from "../useFideCloud";
+import { useFide } from "../useFide";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -242,7 +243,7 @@ export const queriesForSession = Atom.family((_sessionId: string) => {
   }).pipe(Atom.setIdleTTL(IDLE_TTL));
 });
 export function useGatewayAtoms() {
-  const { session } = useFideCloud();
+  const { session } = useFide();
   return useAtomValue(queriesForSession(session.id ?? "signed-out"));
 }
 

@@ -12,7 +12,7 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogDescription, DialogTitle } from "~/components/ui/dialog";
 import { ToolDetailPopup } from "../ToolDetailDialog";
 import { ToolsLoading } from "../ToolsLoading";
-import { useFideCloud } from "../useFideCloud";
+import { useFide } from "../useFide";
 import { GatewayAppIcon } from "./GatewayAppIcon";
 import { refreshGatewayWorkspace, useGatewayAtoms, useGatewayQuery } from "./gatewayQueries";
 import { connectionHash, gatewayTabHash } from "./gatewayTabs";
@@ -141,7 +141,7 @@ export function McpServerDetails({
 }: DetailsProps) {
   const [open, setOpen] = useState(false);
   const [making, setMaking] = useState(false);
-  const { workspace, session } = useFideCloud();
+  const { workspace, session } = useFide();
   const navigate = useNavigate();
   const endpoint = signIn ? null : mcpToolsEndpoint(transport);
   const appUrl = workspace && session.id && !fide ? mcpAppUrl(transport) : null;
@@ -303,7 +303,7 @@ function ServerDetails({
 }
 
 export function FideMcpServerTitle(props: Props) {
-  const { workspace, session } = useFideCloud();
+  const { workspace, session } = useFide();
   if (
     !workspace ||
     !session.id ||

@@ -16,7 +16,7 @@ export interface FideSessionState {
   readonly refetch: () => Promise<unknown>;
 }
 
-export interface FideCloudContextValue {
+export interface FideContextValue {
   readonly configured: boolean;
   readonly convexConfigured: boolean;
   readonly origin: string | null;
@@ -40,7 +40,7 @@ const EMPTY_SESSION: FideSessionState = {
   refetch: async () => undefined,
 };
 
-const DEFAULT_CONTEXT: FideCloudContextValue = {
+const DEFAULT_CONTEXT: FideContextValue = {
   configured: false,
   convexConfigured: false,
   origin: null,
@@ -52,13 +52,13 @@ const DEFAULT_CONTEXT: FideCloudContextValue = {
   workspace: null,
   selectWorkspace: () => {},
   createWorkspace: async () => {
-    throw new Error("Fide Cloud is not configured.");
+    throw new Error("Fide is not configured.");
   },
   signOut: async () => ({}),
 };
 
-export const FideCloudContext = createContext<FideCloudContextValue>(DEFAULT_CONTEXT);
+export const FideContext = createContext<FideContextValue>(DEFAULT_CONTEXT);
 
-export function useFideCloud(): FideCloudContextValue {
-  return use(FideCloudContext);
+export function useFide(): FideContextValue {
+  return use(FideContext);
 }

@@ -8,14 +8,14 @@ import {
   fideApi,
   fideErrorMessage,
 } from "./workspaceApi";
-import { useFideCloud } from "./useFideCloud";
+import { useFide } from "./useFide";
 import { SettingsRow, SettingsSection, WorkspaceAction } from "./WorkspaceLayout";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 
 function useInviteOrigin() {
-  const { origin } = useFideCloud();
+  const { origin } = useFide();
   if (!origin) throw new Error("Invitations require a configured Fide origin.");
   return origin;
 }
@@ -150,7 +150,7 @@ function InviteMemberForm({
  */
 export function WorkspaceMembers({ workspace }: { readonly workspace: FideWorkspace }) {
   const workspaceId = workspace.publicId;
-  const email = useFideCloud().session.user?.email;
+  const email = useFide().session.user?.email;
   const members = useQuery(fideApi.members.list, { workspaceId });
   const canInvite = workspace.role !== "member";
   const [inviting, setInviting] = useState(false);

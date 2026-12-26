@@ -24,7 +24,7 @@ import {
   MenuSubPopup,
 } from "~/components/ui/menu";
 import { SettingsRow, SettingsSection } from "./WorkspaceLayout";
-import { useFideCloud } from "./useFideCloud";
+import { useFide } from "./useFide";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { T3Wordmark } from "~/components/T3Wordmark";
@@ -228,7 +228,7 @@ function FideManagement({
     isAuthenticated,
     isAuthLoading,
     convexConfigured,
-  } = useFideCloud();
+  } = useFide();
 
   const pages = [
     { id: "account", label: "Profile", icon: <CircleUserIcon /> },
@@ -422,7 +422,7 @@ const socialMethods = {
 };
 
 function MyAccount() {
-  const { session } = useFideCloud();
+  const { session } = useFide();
   const providers = useQuery(fideApi.auth.linkedSocialProviders, {});
   return (
     <SettingsSection title="My account">
@@ -475,7 +475,7 @@ function CreateWorkspace({
   readonly onClose: () => void;
   readonly onCreated: () => void;
 }) {
-  const { createWorkspace } = useFideCloud();
+  const { createWorkspace } = useFide();
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   async function submit() {

@@ -2,7 +2,7 @@ import { useAuth, useClerk } from "@clerk/react";
 import { MessageSquareIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
-import { useFideCloud } from "~/fide/useFideCloud";
+import { useFide } from "~/fide/useFide";
 import { FideManagementDialog } from "~/fide/FideManagementDialog";
 import { createPortal } from "react-dom";
 
@@ -40,7 +40,7 @@ export function useT3ConnectAccountPage(): {
   readonly open: ((page?: T3ConnectAccountPageUrl) => void) | null;
   readonly portals: ReactNode;
 } {
-  const { configured } = useFideCloud();
+  const { configured } = useFide();
   const [selected, setSelected] = useState<T3ConnectAccountPageUrl | null>(null);
   const clerk = useClerk();
   const { isSignedIn } = useAuth();

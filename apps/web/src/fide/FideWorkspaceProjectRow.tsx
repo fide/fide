@@ -3,7 +3,7 @@ import { Button } from "~/components/ui/button";
 import { SettingsRow } from "~/components/settings/settingsLayout";
 import { Checkbox } from "~/components/ui/checkbox";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { useFideCloud } from "./useFideCloud";
+import { useFide } from "./useFide";
 import { useFideWorkspaceProjects } from "./FideWorkspaceProjectsProvider";
 import { WorkspaceAvatar } from "./WorkspaceAvatar";
 import { fideErrorMessage } from "./workspaceApi";
@@ -14,7 +14,7 @@ import {
 } from "./workspaceProjects";
 
 export function FideWorkspaceProjectRow({ group }: { readonly group: WorkspaceProjectGroupLike }) {
-  const { isAuthenticated, workspaces } = useFideCloud();
+  const { isAuthenticated, workspaces } = useFide();
   const { status, rows, retryLoad, toggleGroupWorkspace } = useFideWorkspaceProjects();
   const [busyWorkspaceId, setBusyWorkspaceId] = useState<string | null>(null);
 

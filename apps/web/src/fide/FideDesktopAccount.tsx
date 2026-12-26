@@ -2,11 +2,11 @@ import { LogInIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { FideWorkspaceSelector } from "./FideAccountMenu";
-import { useFideCloud } from "./useFideCloud";
+import { useFide } from "./useFide";
 import { useFideDesktopSignIn } from "./useFideDesktopSignIn";
 
 export default function FideDesktopAccount() {
-  const { configured } = useFideCloud();
+  const { configured } = useFide();
   if (!configured) {
     return (
       <p role="alert" className="text-xs">
@@ -18,7 +18,7 @@ export default function FideDesktopAccount() {
 }
 
 function Account() {
-  const { session } = useFideCloud();
+  const { session } = useFide();
 
   return (
     <div className="grid grid-cols-1 gap-1 text-xs">
@@ -33,7 +33,7 @@ function Account() {
 }
 
 export function FideAccountSignIn() {
-  const { session } = useFideCloud();
+  const { session } = useFide();
   const { approval, busy, error, start, cancel, openBrowser } = useFideDesktopSignIn();
   return (
     <div className="grid grid-cols-1 gap-1 text-xs">

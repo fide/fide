@@ -9,14 +9,14 @@ import { SettingsPageContainer } from "~/components/settings/settingsLayout";
 import { SettingsScopeSentence } from "~/components/settings/SettingsScopeSentence";
 import { Button } from "~/components/ui/button";
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
-import { useFideCloud } from "./useFideCloud";
+import { useFide } from "./useFide";
 import { SkillsPanel } from "./SkillsPanel";
 import { FideWorkspaceSelector } from "./FideAccountMenu";
 import { GatewayTools } from "./gateway/lazyGatewayTools";
 import { skillDetail, gatewayTabs, gatewayTabHash, type GatewayTab } from "./gateway/gatewayTabs";
 
 export function FideTools() {
-  const { workspace, session } = useFideCloud();
+  const { workspace, session } = useFide();
   return (
     <ToolsFilters key={JSON.stringify([session.id, workspace?.publicId])}>
       <ToolsContent />
@@ -25,7 +25,7 @@ export function FideTools() {
 }
 
 function ToolsContent() {
-  const { workspace, session } = useFideCloud();
+  const { workspace, session } = useFide();
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
   if (!workspace || !session.id) return <ToolsSettingsPanel />;
