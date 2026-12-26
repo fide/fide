@@ -16,7 +16,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
-import { FideProvider } from "./fide/FideProvider";
+import { ExtensionProviders } from "./extensions/host";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import type { AppRouter } from "./router";
@@ -47,12 +47,12 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
   return (
     <I18nProvider>
       <AppAtomRegistryProvider>
-        <FideProvider>
+        <ExtensionProviders>
           <AppNotifications router={router} />
           <RouterProvider router={router} />
           <ElectronBrowserHost />
           <QuitHoldOverlay />
-        </FideProvider>
+        </ExtensionProviders>
       </AppAtomRegistryProvider>
     </I18nProvider>
   );

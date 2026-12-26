@@ -1,4 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { FideTools } from "../fide/FideTools";
+import { ToolsSettingsHost } from "../extensions/ToolsHost";
 
-export const Route = createFileRoute("/_chat/settings/tools")({ component: FideTools });
+export const Route = createFileRoute("/_chat/settings/tools")({ component: ToolsSettingsHost });

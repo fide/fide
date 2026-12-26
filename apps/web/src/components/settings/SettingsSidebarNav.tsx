@@ -56,7 +56,7 @@ import {
   SidebarMenuItem,
   SidebarInput,
 } from "../ui/sidebar";
-import { SettingsAccountControls } from "../../fide/SettingsAccountControls";
+import { ExtensionSettingsAccount } from "../../extensions/host";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
@@ -561,15 +561,21 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="max-md:hidden">
-        <SettingsAccountControls>
-          <Suspense fallback={null}>
-            <T3ConnectSidebarSignIn />
-          </Suspense>
-          <Suspense fallback={null}>
-            <T3ConnectSidebarAvatar />
-          </Suspense>
-        </SettingsAccountControls>
+        <ExtensionSettingsAccount Original={T3ConnectSidebarAccountControls} />
       </SidebarFooter>
     </nav>
+  );
+}
+
+function T3ConnectSidebarAccountControls() {
+  return (
+    <>
+      <Suspense fallback={null}>
+        <T3ConnectSidebarSignIn />
+      </Suspense>
+      <Suspense fallback={null}>
+        <T3ConnectSidebarAvatar />
+      </Suspense>
+    </>
   );
 }

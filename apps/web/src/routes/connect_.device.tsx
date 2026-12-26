@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { FideApproval } from "../fide/FideApproval";
+import { ExtensionDeviceApprovalPage } from "../extensions/host";
 
 export const Route = createFileRoute("/connect_/device")({
-  component: FideApproval,
+  component: ExtensionDeviceApprovalPage,
 });

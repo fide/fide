@@ -277,12 +277,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-import { useFide } from "../fide/useFide";
-import { useFideWorkspaceProjects } from "../fide/FideWorkspaceProjectsProvider";
-import {
-  buildWorkspaceProjectContextMenuItem,
-  parseWorkspaceProjectContextMenuAction,
-} from "../fide/workspaceProjects";
+import { useExtensionProjectContextMenu } from "../extensions/host";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -1038,12 +1033,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
-  const { isAuthenticated: fideAuthenticated, workspaces: fideWorkspaces } = useFide();
-  const {
-    status: workspaceProjectsStatus,
-    rows: workspaceProjectRows,
-    toggleGroupWorkspace,
-  } = useFideWorkspaceProjects();
+  const extensionProjectMenu = useExtensionProjectContextMenu();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -1433,12 +1423,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       void (async () => {
-        const workspaceMenuItem = buildWorkspaceProjectContextMenuItem({
-          group,
-          workspaces: fideWorkspaces,
-          rows: workspaceProjectRows,
-          isAuthenticated: fideAuthenticated && workspaceProjectsStatus === "ready",
-        });
+        const extensionMenuItems = extensionProjectMenu.getItems(group);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
@@ -1452,16 +1437,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
-              ...(workspaceMenuItem ? [workspaceMenuItem] : []),
+              ...extensionMenuItems,
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure") return;
-        const targetWorkspaceId = parseWorkspaceProjectContextMenuAction(clicked.value);
-        if (targetWorkspaceId) {
-          void toggleGroupWorkspace(group, targetWorkspaceId, { notifyOnError: true });
+        if (extensionProjectMenu.dispatch(group, clicked.value)) {
           return;
         }
         switch (clicked.value) {
@@ -4515,6 +4498,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      {extensionProjectMenu.bridges}
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

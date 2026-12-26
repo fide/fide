@@ -1,16 +1,16 @@
-import type { ReactNode } from "react";
+import type { ComponentType } from "react";
 import FideDesktopAccount from "./FideDesktopAccount";
 import { useFide } from "./useFide";
 
-export function SettingsAccountControls({ children }: { readonly children: ReactNode }) {
+export function SettingsAccountControls({ Original }: { readonly Original: ComponentType }) {
   const { configured } = useFide();
   if (!configured && !(window.desktopBridge && window.location.protocol === "t3code:")) {
-    return children;
+    return <Original />;
   }
   return (
     <>
       <FideDesktopAccount />
-      {!configured ? children : null}
+      {!configured ? <Original /> : null}
     </>
   );
 }

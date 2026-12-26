@@ -2,8 +2,7 @@ import { useAuth, useClerk } from "@clerk/react";
 import { MessageSquareIcon, ServerIcon, SmartphoneIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
-import { useFide } from "~/fide/useFide";
-import { FideManagementDialog } from "~/fide/FideManagementDialog";
+import { ExtensionAccountDialog } from "~/extensions/host";
 import { createPortal } from "react-dom";
 
 import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
@@ -40,10 +39,10 @@ export function useT3ConnectAccountPage(): {
   readonly open: ((page?: T3ConnectAccountPageUrl) => void) | null;
   readonly portals: ReactNode;
 } {
-  const { configured } = useFide();
-  const [selected, setSelected] = useState<T3ConnectAccountPageUrl | null>(null);
   const clerk = useClerk();
   const { isSignedIn } = useAuth();
+  const [extensionReady, setExtensionReady] = useState(false);
+  const [selected, setSelected] = useState<T3ConnectAccountPageUrl | null>(null);
   const m = useMessages();
   const [targets, setTargets] = useState<PortalTargets>({});
 
@@ -63,22 +62,32 @@ export function useT3ConnectAccountPage(): {
     });
   };
 
-  const portals = T3_CONNECT_ACCOUNT_PAGES.flatMap((page) => {
-    const content = targets[`content:${page.url}`];
-    const icon = targets[`icon:${page.url}`];
-    return [
-      content ? createPortal(page.content, content, `content:${page.url}`) : null,
-      icon ? createPortal(page.icon, icon, `icon:${page.url}`) : null,
-    ];
-  });
+  const portals = (
+    <>
+      {T3_CONNECT_ACCOUNT_PAGES.flatMap((page) => {
+        const content = targets[`content:${page.url}`];
+        const icon = targets[`icon:${page.url}`];
+        return [
+          content ? createPortal(page.content, content, `content:${page.url}`) : null,
+          icon ? createPortal(page.icon, icon, `icon:${page.url}`) : null,
+        ];
+      })}
+      <ExtensionAccountDialog
+        open={selected !== null}
+        initialPage={selected ?? "t3-connect"}
+        onClose={() => setSelected(null)}
+        onReadyChange={setExtensionReady}
+      />
+    </>
+  );
 
-  if (configured) {
-    return {
-      open: isSignedIn ? (page = "t3-connect") => setSelected(page) : null,
-      portals: selected ? (
-        <FideManagementDialog open initialPage={selected} onClose={() => setSelected(null)} />
-      ) : null,
-    };
-  }
-  return { open: isSignedIn ? open : null, portals };
+  const openAccountPage = (page: T3ConnectAccountPageUrl = "t3-connect") => {
+    if (extensionReady) {
+      setSelected(page);
+      return;
+    }
+    open(page);
+  };
+
+  return { open: isSignedIn ? openAccountPage : null, portals };
 }
