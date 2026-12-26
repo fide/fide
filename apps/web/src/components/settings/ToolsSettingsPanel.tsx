@@ -95,12 +95,12 @@ const SUBGRID_ROW =
  * T3 holds for them, and the servers agents load from their own configs, ready to add. With a
  * project selected, the servers that project adds come first.
  */
-export function ToolsSettingsPanel() {
+export function ToolsSettingsPanel({ showScope = true }: { readonly showScope?: boolean } = {}) {
   const gt = useGT();
   const { environment } = useSettingsScope();
   if (environment === null) {
     return (
-      <SettingsPageContainer>
+      <SettingsPageContainer showScope={showScope}>
         <SettingsSection id="mcp-servers" title={gt`MCP servers`}>
           {null}
         </SettingsSection>
@@ -108,11 +108,21 @@ export function ToolsSettingsPanel() {
     );
   }
   return (
-    <ToolsSections key={environment.environmentId} environmentId={environment.environmentId} />
+    <ToolsSections
+      key={environment.environmentId}
+      environmentId={environment.environmentId}
+      showScope={showScope}
+    />
   );
 }
 
-function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function ToolsSections({
+  environmentId,
+  showScope,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly showScope: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const { scope, groups } = useSettingsScope();
@@ -178,7 +188,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     : undefined;
 
   return (
-    <SettingsPageContainer>
+    <SettingsPageContainer showScope={showScope}>
       {canManage && settings && failures.length > 0 ? (
         <SettingsSection id="mcp-failures" title={gt`Needs attention`}>
           {failures.map((failure) => {
