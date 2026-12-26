@@ -94,6 +94,7 @@ import {
   projectMcpServerConfigs,
   removeMcpServer,
   removeMcpServerCopy,
+  saveMcpServerPatch,
   type McpServerNote,
   type McpServerNoteTone,
   type McpServerSource,
@@ -183,13 +184,11 @@ function ToolsSections({
       : [],
   );
   const configs = settings?.mcpServers ?? {};
-  const names = new Set(Object.keys(configs));
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
   const servers = useFideMcpServerDialog({
     environmentLabel,
     environmentId,
-    names,
     onAdded: (name, config) => {
       if (config.transport.type === "http") setSignInNext(name);
     },
@@ -319,6 +318,9 @@ function ToolsSections({
             lockedReason={(name) =>
               isManagedSettingPath(policy, path + "." + name) ? managed : undefined
             }
+            {...(config?.environment.capabilities.projectMcpServerEdits === true
+              ? { onEdit: (name, config) => servers.edit(name, config, project.id) }
+              : {})}
             sectionId={`project-mcp-servers-${project.id}`}
             title={mcpSectionLabels.project}
             description={<span className="block break-all">{project.workspaceRoot}</span>}
@@ -479,10 +481,6 @@ function McpServerRows({
     environmentId,
     ...(project && { project }),
     environmentLabel,
-    names: new Set([
-      ...Object.keys(project?.settings.mcpServers ?? {}),
-      ...Object.keys(project?.settings.projectSettingsOverrides[project.id]?.mcpServers ?? {}),
-    ]),
     onAdded: setAdded,
   });
   const projectId = project?.id;
@@ -900,7 +898,9 @@ function McpGatewayServerRow({
               setToggling(true);
               void save({
                 environmentId,
-                input: { patch: { mcpServers: { [server.name]: { ...config, enabled } } } },
+                input: {
+                  patch: saveMcpServerPatch(server.name, { ...config, enabled }, projectId),
+                },
               }).finally(() => setToggling(false));
             }}
           />
@@ -1201,7 +1201,10 @@ function AgentMcpServerRows({
       <SettingsRow
         title={<T>No MCP servers found</T>}
         description={
-          <T>None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.</T>
+          <T>
+            None of Claude, Codex, Grok Build, GitHub Copilot, Kiro, Antigravity or fx names one in
+            its config.
+          </T>
         }
       />,
     );
