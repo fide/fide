@@ -32,13 +32,17 @@ function createStorageStub(initial: Record<string, string> = {}): Storage {
   };
 }
 
-async function bootWithFailingMainChunk(storage: Storage) {
+async function bootWithFailingMainChunk(storage: Storage, desktopBridge?: unknown) {
   vi.resetModules();
   mocks.showBootError.mockClear();
   const reload = vi.fn().mockName("location.reload");
   vi.stubGlobal(
     "window",
-    Object.assign(new EventTarget(), { sessionStorage: storage, location: { reload } }),
+    Object.assign(new EventTarget(), {
+      sessionStorage: storage,
+      location: { reload },
+      desktopBridge,
+    }),
   );
   try {
     const { boot } = await import("./bootstrap");
@@ -50,6 +54,18 @@ async function bootWithFailingMainChunk(storage: Storage) {
 }
 
 describe("bootstrap", () => {
+  it("stops before loading main if the desktop profile requires a migration", async () => {
+    vi.stubGlobal("indexedDB", {
+      databases: async () => [{ name: "t3code:connection-runtime", version: 4 }],
+    });
+    const { reload, showBootError } = await bootWithFailingMainChunk(createStorageStub(), {});
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(showBootError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("t3code:connection-runtime") }),
+    );
+  });
+
   it("reloads once instead of showing the boot error when the main chunk fails to load", async () => {
     const { reload, showBootError } = await bootWithFailingMainChunk(createStorageStub());
 

@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { approvalUrl, confirmationCode } from "./approval";
 import { desktopClerkNavigation } from "./clerkNavigation";
-import { createDesktopAuth } from "./desktopAuth";
+import { createDesktopAuth, scheduleSessionCheck } from "./desktopAuth";
 
 const origin = "https://fide.example";
 
@@ -30,13 +30,17 @@ it("uses HttpOnly cookies with the desktop header and never writes localStorage"
       credentials: init.credentials,
       header: headers.get("x-fide-client"),
     });
+    if (String(url).endsWith("/get-session") && init.credentials === "include") {
+      return Response.json({ session: { id: "desktop" }, user: { id: "member" } });
+    }
     return Response.json({});
   });
   try {
     const client = createDesktopAuth(origin);
     await client.$fetch("/frontend/poll", { method: "POST", body: {} });
-    await client.$fetch("/get-session");
-    await client.signOut();
+    const reloaded = createDesktopAuth(origin);
+    expect((await reloaded.getSession()).data?.session.id).toBe("desktop");
+    await reloaded.signOut();
     expect(calls).toEqual([
       {
         url: "https://fide.example/fide/api/auth/t3/frontend/poll",
@@ -69,4 +73,26 @@ it("keeps T3 sign-out in the renderer while forwarding other Clerk navigations",
   expect(windowNavigate).not.toHaveBeenCalled();
   routerPush("/approve-agent", { windowNavigate });
   expect(windowNavigate).toHaveBeenCalledExactlyOnceWith("/approve-agent");
+});
+
+it("rechecks a long session at its renewed expiry and cancels on sign-out", () => {
+  vi.useFakeTimers({ now: 0 });
+  try {
+    const day = 86_400_000;
+    const refetch = vi.fn(async () => undefined);
+    const cancel = scheduleSessionCheck(90 * day, refetch);
+    vi.advanceTimersByTime(30 * day);
+    cancel();
+    scheduleSessionCheck(120 * day, refetch);
+    vi.advanceTimersByTime(90 * day - 1);
+    expect(refetch).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    const signOut = scheduleSessionCheck(121 * day, refetch);
+    signOut();
+    vi.advanceTimersByTime(day);
+    expect(refetch).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

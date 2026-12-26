@@ -1,5 +1,4 @@
 import { LogInIcon } from "lucide-react";
-import { useEffect } from "react";
 import { Button } from "~/components/ui/button";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { FideWorkspaceSelector } from "./FideAccountMenu";
@@ -20,16 +19,6 @@ export default function FideDesktopAccount() {
 
 function Account() {
   const { session } = useFideCloud();
-
-  const { refetch, expiresAt } = session;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh the account indicator when the session reaches its expiry
-  useEffect(() => {
-    if (!expiresAt) return;
-    const delay = new Date(expiresAt).getTime() - Date.now();
-    if (delay > 2_147_483_647) return;
-    const timer = setTimeout(() => void refetch(), Math.max(1000, delay));
-    return () => clearTimeout(timer);
-  }, [expiresAt, refetch]);
 
   return (
     <div className="grid grid-cols-1 gap-1 text-xs">

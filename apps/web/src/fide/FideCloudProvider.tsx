@@ -5,8 +5,10 @@ import { Suspense, type ReactNode, useEffect, useState } from "react";
 import { RenderErrorBoundary } from "~/components/RenderErrorBoundary";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { ClerkProfile, T3Account, T3AccountMenu, WorkspaceTools } from "./managementComponents";
+import { FideWorkspaceProjectsProvider } from "./FideWorkspaceProjectsProvider";
 import { GatewayTools } from "./gateway/lazyGatewayTools";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { scheduleSessionCheck } from "./desktopAuth";
 import { singletonAuth, singletonConvex, type DesktopAuthClient } from "./fideClients";
 import { fideOrigin } from "./fideConfig";
 import {
@@ -81,6 +83,13 @@ function FideWorkspaceBridgeInner({
   const isSignedIn = Boolean(rawSession.data?.user);
   const queryActive = isSignedIn && convexIsAuthenticated;
 
+  const expiresAt = rawSession.data?.session.expiresAt;
+  const { refetch } = rawSession;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- recheck the cookie even when Settings is closed
+  useEffect(() => {
+    if (expiresAt) return scheduleSessionCheck(new Date(expiresAt).getTime(), refetch);
+  }, [expiresAt, refetch]);
+
   const [selectedId, setSelectedId] = useState<string | null>(() => readLastWorkspaceId());
 
   // Clear workspace data immediately when signed out so no stale memberships remain.
@@ -125,7 +134,6 @@ function FideWorkspaceBridgeInner({
           name: rawSession.data.user.name,
         }
       : null,
-    expiresAt: rawSession.data?.session.expiresAt ?? null,
     isPending: rawSession.isPending,
     error: rawSession.error,
     refetch: rawSession.refetch,
@@ -165,7 +173,7 @@ function FideWorkspaceBridgeInner({
 
   return (
     <FideCloudContext value={value}>
-      {children}
+      <FideWorkspaceProjectsProvider>{children}</FideWorkspaceProjectsProvider>
       {queryActive && session.id ? (
         <RenderErrorBoundary
           resetKeys={[session.id, workspace?.publicId, workspace?.role]}

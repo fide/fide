@@ -39,6 +39,16 @@ export interface FideInvite {
   readonly expiresAt: number;
 }
 
+export type FideWorkspaceProjectKind = "repository" | "local";
+
+export interface FideWorkspaceProject {
+  readonly workspacePublicId: string;
+  readonly projectKey: string;
+  readonly kind: FideWorkspaceProjectKind;
+  readonly label: string;
+  readonly addedAt: number;
+}
+
 export type FideAcceptInviteResult =
   | { readonly status: "accepted"; readonly publicId: string; readonly slug: string }
   | {
@@ -106,6 +116,25 @@ export interface FideApi {
     readonly requestVerification: Action<{ token: string }, { invitedEmail: string }>;
     readonly accept: Mutation<{ token: string; verificationCode?: string }, FideAcceptInviteResult>;
   };
+  readonly workspaceProjects: {
+    readonly listForUser: Query<Record<string, never>, FideWorkspaceProject[]>;
+    readonly add: Mutation<{
+      workspacePublicId: string;
+      projectKey: string;
+      kind: FideWorkspaceProjectKind;
+      label: string;
+    }>;
+    readonly remove: Mutation<{ workspacePublicId: string; projectKey: string }>;
+    readonly rekey: Mutation<
+      {
+        fromProjectKey: string;
+        toProjectKey: string;
+        toKind: FideWorkspaceProjectKind;
+        label?: string;
+      },
+      { moved: number; merged: number }
+    >;
+  };
 }
 
 /** Fide workspace, member, and invite functions. Use them with `convex/react` hooks. */
@@ -131,6 +160,12 @@ export const fideApi: FideApi = {
     revoke: makeFunctionReference("invites:revoke"),
     requestVerification: makeFunctionReference("invites:requestVerification"),
     accept: makeFunctionReference("invites:accept"),
+  },
+  workspaceProjects: {
+    listForUser: makeFunctionReference("workspaceProjects:listForUser"),
+    add: makeFunctionReference("workspaceProjects:add"),
+    remove: makeFunctionReference("workspaceProjects:remove"),
+    rekey: makeFunctionReference("workspaceProjects:rekey"),
   },
 };
 

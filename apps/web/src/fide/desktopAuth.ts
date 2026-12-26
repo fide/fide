@@ -10,3 +10,20 @@ export function createDesktopAuth(origin: string) {
     },
   });
 }
+
+// A rolling session can outlast the browser's signed 32-bit timeout limit.
+export function scheduleSessionCheck(expiresAt: number, refetch: () => Promise<unknown>) {
+  let timer: ReturnType<typeof setTimeout>;
+  function schedule() {
+    const remaining = expiresAt - Date.now();
+    timer = setTimeout(
+      () => {
+        if (Date.now() < expiresAt) schedule();
+        else void refetch();
+      },
+      Math.min(2_147_483_647, Math.max(0, remaining)),
+    );
+  }
+  schedule();
+  return () => clearTimeout(timer);
+}

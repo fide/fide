@@ -277,6 +277,12 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import { useFideCloud } from "../fide/useFideCloud";
+import { useFideWorkspaceProjects } from "../fide/FideWorkspaceProjectsProvider";
+import {
+  buildWorkspaceProjectContextMenuItem,
+  parseWorkspaceProjectContextMenuAction,
+} from "../fide/workspaceProjects";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -1032,6 +1038,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
+  const { isAuthenticated: fideAuthenticated, workspaces: fideWorkspaces } = useFideCloud();
+  const {
+    status: workspaceProjectsStatus,
+    rows: workspaceProjectRows,
+    toggleGroupWorkspace,
+  } = useFideWorkspaceProjects();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -1421,6 +1433,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       void (async () => {
+        const workspaceMenuItem = buildWorkspaceProjectContextMenuItem({
+          group,
+          workspaces: fideWorkspaces,
+          rows: workspaceProjectRows,
+          isAuthenticated: fideAuthenticated && workspaceProjectsStatus === "ready",
+        });
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
@@ -1434,12 +1452,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...(workspaceMenuItem ? [workspaceMenuItem] : []),
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure") return;
+        const targetWorkspaceId = parseWorkspaceProjectContextMenuAction(clicked.value);
+        if (targetWorkspaceId) {
+          void toggleGroupWorkspace(group, targetWorkspaceId, { notifyOnError: true });
+          return;
+        }
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);

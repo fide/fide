@@ -282,9 +282,12 @@ export function showBootError(error: unknown) {
   const message = element("div", {}, [
     element("h1", { textContent: "T3 Code failed to start" }),
     element("p", {
-      textContent: offline
-        ? "This browser appears to be offline. Check the connection, then reload."
-        : "We are not sure why. Try a reload first.",
+      textContent:
+        error instanceof Error && error.name === "DesktopCompatibilityError"
+          ? error.message
+          : offline
+            ? "This browser appears to be offline. Check the connection, then reload."
+            : "We are not sure why. Try a reload first.",
     }),
   ]);
   message.setAttribute("role", "alert");

@@ -57,6 +57,7 @@ import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
+import { FideWorkspaceProjectRow } from "~/fide/FideWorkspaceProjectRow";
 import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
@@ -717,6 +718,7 @@ function ProjectDetail({
               />
             </>
           ) : null}
+          <FideWorkspaceProjectRow group={group} />
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />

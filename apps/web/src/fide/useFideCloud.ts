@@ -11,7 +11,6 @@ interface FideSessionUser {
 export interface FideSessionState {
   readonly id: string | null;
   readonly user: FideSessionUser | null;
-  readonly expiresAt: string | Date | null;
   readonly isPending: boolean;
   readonly error: unknown;
   readonly refetch: () => Promise<unknown>;
@@ -36,7 +35,6 @@ export interface FideCloudContextValue {
 const EMPTY_SESSION: FideSessionState = {
   id: null,
   user: null,
-  expiresAt: null,
   isPending: false,
   error: null,
   refetch: async () => undefined,
