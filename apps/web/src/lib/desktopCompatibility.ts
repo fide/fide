@@ -24,7 +24,7 @@ export async function checkDesktopStorage() {
   }
   if (typeof globalThis.indexedDB?.databases !== "function") {
     throw compatibilityError(
-      "Fide cannot inspect desktop storage. Switch to the bundled frontend.",
+      "This custom frontend cannot inspect desktop storage. Switch to the bundled frontend.",
     );
   }
   for (const { name, version } of await indexedDB.databases()) {
@@ -32,7 +32,7 @@ export async function checkDesktopStorage() {
     const expected = databaseVersions.get(name);
     if (expected !== undefined && version !== expected) {
       throw compatibilityError(
-        `Fide expected ${name} version ${expected}, found ${version}. Switch to the bundled frontend before opening this profile.`,
+        `This custom frontend expected ${name} version ${expected}, found ${version}. Switch to the bundled frontend before opening this profile.`,
       );
     }
   }

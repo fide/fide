@@ -4,7 +4,7 @@ import { clerkUIScriptUrl } from "@clerk/react/internal";
 import type { ReactNode } from "react";
 
 import { ManagedRelayAuthProvider } from "../../cloud/managedAuth";
-import { desktopClerkNavigation } from "../../fide/clerkNavigation";
+import { desktopClerkNavigation } from "../../lib/clerkNavigation";
 import { clerkAppearance } from "./clerkAppearance";
 import { preloadClerkScript } from "./preloadClerkScript";
 

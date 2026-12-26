@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { approvalUrl, confirmationCode } from "./approval";
-import { desktopClerkNavigation } from "./clerkNavigation";
+import { desktopClerkNavigation } from "../lib/clerkNavigation";
 import { createDesktopAuth, scheduleSessionCheck } from "./desktopAuth";
 
 const origin = "https://fide.example";

@@ -1,4 +1,4 @@
-import { checkDesktopStorage } from "./fide/desktopCompatibility";
+import { checkDesktopStorage } from "./lib/desktopCompatibility";
 import { showBootError } from "./lib/bootError";
 import { chunkLoadState, handleChunkLoadErrors } from "./lib/chunkReloadGuard";
 
