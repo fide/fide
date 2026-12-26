@@ -14,7 +14,6 @@ import {
   mcpServerTransportSummary,
   suggestMcpServerName,
   type AgentMcpServer,
-  type AgentMcpServerSource,
   type McpServerConfig,
 } from "@t3tools/contracts/agentTools";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
@@ -30,7 +29,7 @@ import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { BuildingIcon, CheckIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { BuildingIcon, CheckIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
@@ -45,18 +44,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { mcpFailuresByEnvironmentAtom } from "~/state/presentation";
 import { McpSessionSignIn } from "~/components/chat/McpSignInAction";
 import { useMcpSignInDialog } from "~/components/chat/McpSignInDialog";
-import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
-import { ManagedControl } from "~/components/ManagedPolicy";
 import { McpServerIcon } from "~/components/McpServerIcon";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "~/components/ui/alert-dialog";
 import { Button, InlineButton } from "~/components/ui/button";
 import {
   Select,
@@ -68,7 +56,17 @@ import {
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
-import { useFideMcpServerDialog } from "./FideMcpServerDialog";
+import { useMcpServerDialog } from "~/components/settings/McpServerDialog";
+import {
+  RemoveMcpServer,
+  McpServerNoteBadge,
+  ServerAddressText,
+  EditControl,
+  McpServerTitle,
+  AgentIcons,
+  AgentOption,
+} from "~/components/settings/ToolsSettingsPanel";
+import { addProjectServerPatch } from "./projectMcpShortcuts";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { useSettingsScope } from "~/components/settings/SettingsScopeContext";
 import {
@@ -88,16 +86,10 @@ import {
   mcpFailureSource,
   mcpFailuresInScope,
   mcpServerNote,
-  mcpServerNoteCopy,
   offersMcpSignIn,
   projectCheckouts,
   projectMcpServerConfigs,
-  removeMcpServer,
-  removeMcpServerCopy,
   saveMcpServerPatch,
-  type McpServerNote,
-  type McpServerNoteTone,
-  type McpServerSource,
 } from "@t3tools/client-runtime/tools-settings";
 
 const TOOLS_GRID_ACTIONS =
@@ -186,7 +178,7 @@ function ToolsSections({
   const configs = settings?.mcpServers ?? {};
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
-  const servers = useFideMcpServerDialog({
+  const servers = useMcpServerDialog({
     environmentLabel,
     environmentId,
     onAdded: (name, config) => {
@@ -477,9 +469,17 @@ function McpServerRows({
 }) {
   const m = useMessages();
   const [added, setAdded] = useState<string | null>(null);
-  const projectDialog = useFideMcpServerDialog({
+  const projectDialog = useMcpServerDialog({
     environmentId,
-    ...(project && { project }),
+    ...(project && {
+      addToProject: {
+        workspaceRoot: project.workspaceRoot,
+        reservedNames: Object.keys(
+          project.settings.projectSettingsOverrides[project.id]?.mcpServers ?? {},
+        ),
+        scopePatch: (patch) => addProjectServerPatch(project.settings, project.id, patch),
+      },
+    }),
     environmentLabel,
     onAdded: setAdded,
   });
@@ -649,92 +649,6 @@ function McpServerRows({
         </div>
       </div>
     </>,
-  );
-}
-
-function RemoveMcpServer({
-  environmentId,
-  name,
-  source,
-  projectLabel,
-  disabled,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly name: string;
-  readonly source: McpServerSource;
-  readonly projectLabel?: string | undefined;
-  readonly disabled: boolean;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
-  const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
-  const [removing, setRemoving] = useState<"confirm" | "busy" | null>(null);
-  const remove = async () => {
-    setRemoving("busy");
-    const result = await removeMcpServer(name, source, {
-      signOut: (input) => signOut({ environmentId, input }),
-      save: (patch) => save({ environmentId, input: { patch } }),
-    });
-    setRemoving(null);
-    toastManager.add(
-      result._tag === "Failure"
-        ? {
-            type: "error",
-            title: gt`Couldn't remove ${{ server: name }}`,
-            description: formatEnvironmentQueryError(result.cause, m),
-          }
-        : { type: "success", title: gt`Removed ${{ server: name }}` },
-    );
-  };
-
-  return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={disabled}
-        aria-label={gt`Remove ${{ server: name }} from T3 Code`}
-        onClick={() => setRemoving("confirm")}
-      >
-        <Trash2Icon aria-hidden />
-        <T>Remove</T>
-      </Button>
-      <AlertDialog
-        open={removing !== null}
-        onOpenChange={(open) => {
-          if (!open && removing !== "busy") setRemoving(null);
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{gt`Remove ${{ server: name }}?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {projectLabel === undefined ? null : (
-                <span className="block break-all">{projectLabel}</span>
-              )}
-              {m(removeMcpServerCopy(source))}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose
-              disabled={removing === "busy"}
-              render={<Button variant="outline" disabled={removing === "busy"} />}
-            >
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              disabled={removing === "busy"}
-              onClick={() => void remove()}
-            >
-              {removing === "busy" && <Spinner size="sm" />}
-              <T>Remove</T>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
-    </>
   );
 }
 
@@ -971,7 +885,7 @@ function McpGatewayServerRow({
         </div>
 
         <div className="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
-          <ServerAddressText summary={server.summary} />
+          <ServerAddressText summary={maskSecrets(server.summary)} />
         </div>
 
         <div className="hidden min-w-0 @min-[42rem]/tools-table:block">
@@ -991,92 +905,6 @@ function McpGatewayServerRow({
       </div>
       {dialog}
     </>
-  );
-}
-
-const NOTE_DOT_CLASSNAME: Readonly<Record<McpServerNoteTone, string>> = {
-  ready: "bg-muted-foreground/45",
-  muted: "bg-muted-foreground/30",
-  warning: "bg-warning",
-  error: "bg-destructive",
-};
-
-function McpServerNoteBadge({
-  note,
-  project,
-}: {
-  readonly note: McpServerNote;
-  /** One of a project's own servers, which only that project's agents get. */
-  readonly project: boolean;
-}) {
-  const m = useMessages();
-  const copy = mcpServerNoteCopy(note, project);
-  const label = m(copy.label);
-  const detail = m(copy.detail);
-  return (
-    <SharedTooltipTrigger
-      render={
-        <span
-          tabIndex={0}
-          className="inline-flex max-w-full cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        />
-      }
-      label={detail}
-    >
-      <span
-        aria-hidden
-        className={cn("size-2 shrink-0 rounded-full", NOTE_DOT_CLASSNAME[note.tone])}
-      />
-      <span className="truncate">{label}</span>
-    </SharedTooltipTrigger>
-  );
-}
-
-function ServerAddressText({ summary }: { readonly summary: string }) {
-  const text = maskSecrets(summary);
-  return (
-    <SharedTooltipTrigger
-      render={<span className="block truncate font-mono text-xs leading-5 text-muted-foreground" />}
-      label={text}
-      align="start"
-      variant="code"
-    >
-      {text}
-    </SharedTooltipTrigger>
-  );
-}
-
-/** Wraps an unavailable edit control so hover and keyboard focus still explain why it is off. */
-function EditControl({
-  lockedReason,
-  disabledReason,
-  children,
-}: {
-  readonly lockedReason: string | undefined;
-  readonly disabledReason: string | undefined;
-  readonly children: ReactNode;
-}) {
-  if (lockedReason !== undefined) {
-    return <ManagedControl reason={lockedReason}>{children}</ManagedControl>;
-  }
-  if (disabledReason === undefined) return children;
-  return (
-    <SharedTooltipTrigger
-      render={
-        <span
-          tabIndex={0}
-          role="group"
-          aria-disabled="true"
-          aria-label={disabledReason}
-          className="inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        />
-      }
-      label={disabledReason}
-    >
-      <span inert className="inline-flex">
-        {children}
-      </span>
-    </SharedTooltipTrigger>
   );
 }
 
@@ -1348,7 +1176,7 @@ function AgentMcpServerRows({
 
               <div className="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
                 {summary !== undefined ? (
-                  <ServerAddressText summary={summary} />
+                  <ServerAddressText summary={maskSecrets(summary)} />
                 ) : server.unsupported === "sse" ? (
                   <span className="block truncate text-xs leading-5 text-muted-foreground">
                     <T>SSE transport</T>
@@ -1400,85 +1228,5 @@ function AgentMcpServerRows({
       </div>
     </div>,
     filter,
-  );
-}
-
-/** A server's name with its icon: the one it advertises or its site's, else what kind it is. */
-function McpServerTitle({
-  name,
-  icon,
-  command,
-  dimmed = false,
-}: {
-  readonly name: string;
-  readonly icon: string | undefined;
-  readonly command: boolean;
-  readonly dimmed?: boolean;
-}) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <McpServerIcon
-        icon={icon}
-        command={command}
-        className={cn("size-4", dimmed && "opacity-55")}
-      />
-      <SharedTooltipTrigger
-        render={
-          <span
-            className={cn(
-              "min-w-0 truncate text-sm leading-5 font-medium",
-              dimmed ? "text-muted-foreground" : "text-foreground",
-            )}
-          />
-        }
-        label={name}
-        align="start"
-      >
-        {name}
-      </SharedTooltipTrigger>
-    </span>
-  );
-}
-
-/** The agents whose configs name a server, once each; their names follow in the text. */
-function AgentIcons({
-  sources,
-  dimmed = false,
-}: {
-  readonly sources: ReadonlyArray<AgentMcpServerSource>;
-  readonly dimmed?: boolean;
-}) {
-  const agents = [...new Map(sources.map((source) => [source.driver, source])).values()];
-  return (
-    <span
-      aria-hidden
-      className={cn("inline-flex shrink-0 items-center gap-1", dimmed && "opacity-60")}
-    >
-      {agents.map((source) => (
-        <ProviderInstanceIcon
-          key={source.driver}
-          driverKind={source.driver}
-          displayName={source.agent}
-          badgeContent="none"
-          iconClassName="size-3.5"
-        />
-      ))}
-    </span>
-  );
-}
-
-/** An agent with its logo, as the filter lists it. */
-function AgentOption({ source }: { readonly source: AgentMcpServerSource | undefined }) {
-  if (source === undefined) return null;
-  return (
-    <span className="inline-flex items-center gap-2">
-      <ProviderInstanceIcon
-        driverKind={source.driver}
-        displayName={source.agent}
-        badgeContent="none"
-        iconClassName="size-3.5"
-      />
-      {source.agent}
-    </span>
   );
 }

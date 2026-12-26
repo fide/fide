@@ -580,7 +580,7 @@ function McpServerRows({
   );
 }
 
-function RemoveMcpServer({
+export function RemoveMcpServer({
   environmentId,
   name,
   source,
@@ -916,7 +916,7 @@ const NOTE_DOT_CLASSNAME: Readonly<Record<McpServerNoteTone, string>> = {
   error: "bg-destructive",
 };
 
-function McpServerNoteBadge({
+export function McpServerNoteBadge({
   note,
   project,
 }: {
@@ -947,7 +947,7 @@ function McpServerNoteBadge({
   );
 }
 
-function ServerAddressText({ summary }: { readonly summary: string }) {
+export function ServerAddressText({ summary }: { readonly summary: string }) {
   return (
     <SharedTooltipTrigger
       render={<span className="block truncate font-mono text-xs leading-5 text-muted-foreground" />}
@@ -961,7 +961,7 @@ function ServerAddressText({ summary }: { readonly summary: string }) {
 }
 
 /** Wraps an unavailable edit control so hover and keyboard focus still explain why it is off. */
-function EditControl({
+export function EditControl({
   lockedReason,
   disabledReason,
   children,
@@ -1298,7 +1298,7 @@ function AgentMcpServerRows({
 }
 
 /** A server's name with its icon: the one it advertises or its site's, else what kind it is. */
-function McpServerTitle({
+export function McpServerTitle({
   name,
   icon,
   command,
@@ -1335,7 +1335,7 @@ function McpServerTitle({
 }
 
 /** The agents whose configs name a server, once each; their names follow in the text. */
-function AgentIcons({
+export function AgentIcons({
   sources,
   dimmed = false,
 }: {
@@ -1362,7 +1362,7 @@ function AgentIcons({
 }
 
 /** An agent with its logo, as the filter lists it. */
-function AgentOption({ source }: { readonly source: AgentMcpServerSource | undefined }) {
+export function AgentOption({ source }: { readonly source: AgentMcpServerSource | undefined }) {
   if (source === undefined) return null;
   return (
     <span className="inline-flex items-center gap-2">

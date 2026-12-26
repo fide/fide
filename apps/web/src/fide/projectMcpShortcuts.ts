@@ -1,4 +1,3 @@
-import type { McpServerConfig } from "@t3tools/contracts/agentTools";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { projectMcpServerConfigs } from "@t3tools/client-runtime/tools-settings";
@@ -31,9 +30,14 @@ export function projectMcpShortcuts<
 export function addProjectServerPatch(
   settings: Pick<ServerSettings, "projectSettingsOverrides">,
   id: ProjectId,
-  name: string,
-  server: McpServerConfig,
+  patch: ServerSettingsPatch,
 ): ServerSettingsPatch {
+  const entries = Object.entries(patch.mcpServers ?? {});
+  const entry = entries[0];
+  if (entries.length !== 1 || !entry?.[1]) {
+    throw new Error("Expected a single MCP server to add to this project.");
+  }
+  const [name, server] = entry;
   const current = settings.projectSettingsOverrides[id];
   return {
     projectSettingsOverrides: {
